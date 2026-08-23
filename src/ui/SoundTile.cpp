@@ -186,7 +186,8 @@ void SoundTile::paintEvent(QPaintEvent *)
                      QFontMetrics(font()).elidedText(m_title, Qt::ElideRight,
                                                      titleRect.width()));
 
-    // --- пометки, справа налево ---
+    // --- пометки ---
+    // Слева клавиша, справа громкость и длительность.
     painter.setFont(badgeFont);
     int used = 0;
 
@@ -198,15 +199,6 @@ void SoundTile::paintEvent(QPaintEvent *)
         used += badgeMetrics.horizontalAdvance(m_duration) + 8;
     }
 
-    if (!m_shortcut.isEmpty()) {
-        QColor color = textColor;
-        color.setAlphaF(0.65f);
-        painter.setPen(color);
-        painter.drawText(badgeRect.adjusted(0, 0, -used, 0),
-                         Qt::AlignRight | Qt::AlignVCenter, m_shortcut);
-        used += badgeMetrics.horizontalAdvance(m_shortcut) + 8;
-    }
-
     // Своя громкость подписывается только если отличается от обычной —
     // иначе «100 %» стояло бы на каждой плитке.
     if (m_gain != 100) {
@@ -216,6 +208,19 @@ void SoundTile::paintEvent(QPaintEvent *)
         painter.setPen(color);
         painter.drawText(badgeRect.adjusted(0, 0, -used, 0),
                          Qt::AlignRight | Qt::AlignVCenter, gainText);
+    }
+
+    // Клавиша — у левого края, под названием, а не в общей куче справа.
+    //
+    // Она отвечает на другой вопрос, чем громкость и длительность: те
+    // описывают сам звук, а клавиша говорит, чем его запускают. Разнесены
+    // по разным краям — и строка читается двумя короткими взглядами
+    // вместо одного длинного.
+    if (!m_shortcut.isEmpty()) {
+        QColor color = textColor;
+        color.setAlphaF(0.65f);
+        painter.setPen(color);
+        painter.drawText(badgeRect, Qt::AlignLeft | Qt::AlignVCenter, m_shortcut);
     }
 }
 
