@@ -1,0 +1,317 @@
+#include "core/Settings.h"
+
+#include <KConfigGroup>
+
+#include <QDir>
+#include <QFile>
+#include <QStandardPaths>
+
+#include <algorithm>
+
+namespace sp {
+namespace {
+
+constexpr const char *kGroup = "General";
+
+/// Папка со звуками по умолчанию.
+const QString kDefaultFolder = QStringLiteral("/data/soundpad");
+
+float clampVolume(float v)
+{
+    return std::clamp(v, 0.0f, 2.0f);
+}
+
+} // namespace
+
+Settings::Settings(QObject *parent)
+    : QObject(parent)
+{
+    // Перенос настроек со старого имени. Программа называлась Soundpad,
+    // и терять при переименовании точки старта, порядок плиток и
+    // громкости было бы дико.
+    const QString configDir = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+    const QString oldRc = configDir + QStringLiteral("/soundpadrc");
+    const QString newRc = configDir + QStringLiteral("/pipecastrc");
+    if (!QFile::exists(newRc) && QFile::exists(oldRc)) {
+        QFile::copy(oldRc, newRc);
+    }
+
+    const QString oldData = configDir + QStringLiteral("/soundpad/sounds.json");
+    const QString newData = configDir + QStringLiteral("/pipecast/sounds.json");
+    if (!QFile::exists(newData) && QFile::exists(oldData)) {
+        QDir().mkpath(configDir + QStringLiteral("/pipecast"));
+        QFile::copy(oldData, newData);
+    }
+
+    m_config = KSharedConfig::openConfig(QStringLiteral("pipecastrc"));
+}
+
+QString Settings::soundFolder() const
+{
+    return KConfigGroup(m_config, kGroup).readEntry("SoundFolder", kDefaultFolder);
+}
+
+void Settings::setSoundFolder(const QString &path)
+{
+    if (path == soundFolder()) {
+        return;
+    }
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("SoundFolder", path);
+    m_config->sync();
+    Q_EMIT soundFolderChanged();
+}
+
+float Settings::micVolume() const
+{
+    return clampVolume(KConfigGroup(m_config, kGroup).readEntry("MicVolume", 1.0));
+}
+
+void Settings::setMicVolume(float value)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("MicVolume", static_cast<double>(clampVolume(value)));
+    m_config->sync();
+    Q_EMIT volumesChanged();
+}
+
+float Settings::monitorVolume() const
+{
+    return clampVolume(KConfigGroup(m_config, kGroup).readEntry("MonitorVolume", 1.0));
+}
+
+void Settings::setMonitorVolume(float value)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("MonitorVolume", static_cast<double>(clampVolume(value)));
+    m_config->sync();
+    Q_EMIT volumesChanged();
+}
+
+bool Settings::volumesLinked() const
+{
+    return KConfigGroup(m_config, kGroup).readEntry("VolumesLinked", true);
+}
+
+void Settings::setVolumesLinked(bool linked)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("VolumesLinked", linked);
+    m_config->sync();
+}
+
+int Settings::memoryBudgetMb() const
+{
+    return std::max(64, KConfigGroup(m_config, kGroup).readEntry("MemoryBudgetMb", 1024));
+}
+
+void Settings::setMemoryBudgetMb(int mb)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("MemoryBudgetMb", std::max(64, mb));
+    m_config->sync();
+}
+
+bool Settings::monitorEnabled() const
+{
+    return KConfigGroup(m_config, kGroup).readEntry("MonitorEnabled", true);
+}
+
+void Settings::setMonitorEnabled(bool enabled)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("MonitorEnabled", enabled);
+    m_config->sync();
+    Q_EMIT volumesChanged();
+}
+
+bool Settings::singleSoundMode() const
+{
+    return KConfigGroup(m_config, kGroup).readEntry("SingleSoundMode", false);
+}
+
+void Settings::setSingleSoundMode(bool enabled)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("SingleSoundMode", enabled);
+    m_config->sync();
+}
+
+QString Settings::lastCategory() const
+{
+    return KConfigGroup(m_config, kGroup).readEntry("LastCategory", QString());
+}
+
+bool Settings::hasLastCategory() const
+{
+    // Пустая строка — это валидный выбор («Все»), поэтому «выбирали или
+    // нет» приходится спрашивать у конфига отдельно.
+    return KConfigGroup(m_config, kGroup).hasKey("LastCategory");
+}
+
+void Settings::setLastCategory(const QString &category)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("LastCategory", category);
+    m_config->sync();
+}
+
+QStringList Settings::categoryOrder() const
+{
+    return KConfigGroup(m_config, kGroup).readEntry("CategoryOrder", QStringList());
+}
+
+void Settings::setCategoryOrder(const QStringList &order)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("CategoryOrder", order);
+    m_config->sync();
+}
+
+QByteArray Settings::windowGeometry() const
+{
+    return KConfigGroup(m_config, kGroup).readEntry("WindowGeometry", QByteArray());
+}
+
+void Settings::setWindowGeometry(const QByteArray &geometry)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("WindowGeometry", geometry);
+    m_config->sync();
+}
+
+int Settings::broadcastLevel() const
+{
+    // 100 % подобрано на слух: при нём собеседник слышит ровно то же,
+    // что и ты. Тише — не дотягивает до порога активации микрофона,
+    // громче — перегруз.
+    return std::clamp(KConfigGroup(m_config, kGroup).readEntry("BroadcastLevel", 100),
+                      0, 150);
+}
+
+void Settings::setBroadcastLevel(int percent)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("BroadcastLevel", std::clamp(percent, 0, 150));
+    m_config->sync();
+}
+
+int Settings::speechRate() const
+{
+    // 135 подобрано на слух: русский становится разборчивым, а робот
+    // остаётся роботом — в этом половина смысла.
+    return std::clamp(KConfigGroup(m_config, kGroup).readEntry("SpeechRate", 135), 80, 260);
+}
+
+void Settings::setSpeechRate(int wordsPerMinute)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("SpeechRate", std::clamp(wordsPerMinute, 80, 260));
+    m_config->sync();
+}
+
+bool Settings::speechBarOpen() const
+{
+    return KConfigGroup(m_config, kGroup).readEntry("SpeechBarOpen", false);
+}
+
+void Settings::setSpeechBarOpen(bool open)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("SpeechBarOpen", open);
+    m_config->sync();
+}
+
+QString Settings::speechVoice() const
+{
+    return KConfigGroup(m_config, kGroup).readEntry("SpeechVoice", QString());
+}
+
+void Settings::setSpeechVoice(const QString &id)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("SpeechVoice", id);
+    m_config->sync();
+}
+
+QStringList Settings::speechHistory() const
+{
+    return KConfigGroup(m_config, kGroup).readEntry("SpeechHistory", QStringList());
+}
+
+void Settings::setSpeechHistory(const QStringList &phrases)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("SpeechHistory", phrases);
+    m_config->sync();
+}
+
+QStringList Settings::broadcastAllowed() const
+{
+    // Пусто по умолчанию: пока ничего не разрешено, в эфир не уходит
+    // ничего. Один раз включил нужное — запомнится.
+    return KConfigGroup(m_config, kGroup).readEntry("BroadcastAllowed", QStringList());
+}
+
+void Settings::setBroadcastAllowed(const QStringList &apps)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("BroadcastAllowed", apps);
+    m_config->sync();
+}
+
+QString Settings::colorScheme() const
+{
+    return KConfigGroup(m_config, kGroup).readEntry("ColorScheme", QStringLiteral("violet"));
+}
+
+void Settings::setColorScheme(const QString &id)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("ColorScheme", id);
+    m_config->sync();
+}
+
+bool Settings::numpadNeedsNumLock() const
+{
+    return KConfigGroup(m_config, kGroup).readEntry("NumpadNeedsNumLock", false);
+}
+
+void Settings::setNumpadNeedsNumLock(bool required)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("NumpadNeedsNumLock", required);
+    m_config->sync();
+}
+
+QHash<QString, QString> Settings::hotkeyBindings() const
+{
+    // Отдельная группа, а не одна строка со списком: имена звуков лезут
+    // в идентификатор действия, и разделитель в них рано или поздно
+    // встретится. Пусть каждый бинд будет своим ключом.
+    const KConfigGroup group(m_config, "Hotkeys");
+
+    QHash<QString, QString> result;
+    for (const QString &key : group.keyList()) {
+        const QString combo = group.readEntry(key, QString());
+        if (!combo.isEmpty()) {
+            result.insert(key, combo);
+        }
+    }
+    return result;
+}
+
+void Settings::setHotkeyBindings(const QHash<QString, QString> &bindings)
+{
+    m_config->deleteGroup("Hotkeys");
+
+    KConfigGroup group(m_config, "Hotkeys");
+    for (auto it = bindings.constBegin(); it != bindings.constEnd(); ++it) {
+        if (!it.value().isEmpty()) {
+            group.writeEntry(it.key(), it.value());
+        }
+    }
+    m_config->sync();
+}
+
+} // namespace sp

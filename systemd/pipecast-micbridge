@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Заводит живой голос в виртуальный микрофон Pipecast.
+#
+# Источник читается из ~/.config/pipecast/micsource — обычно это
+# easyeffects_source, чтобы в эфир шёл голос уже после обработки.
+#
+# Почему здесь столько ожидания
+# -----------------------------
+# Первая версия цеплялась к источнику сразу, как только он появлялся.
+# На загрузке это роняло EasyEffects: он падал с SIGSEGV внутри
+# lsp-plugins-lv2 на всех трёх загрузках подряд, и микрофон приходилось
+# поднимать руками.
+#
+# Причина не в самом подключении — в устоявшейся системе перезапуск
+# EasyEffects с работающим мостом проходит нормально (проверено, 3 из 3).
+# Дело в загрузочной толчее: мост, EasyEffects и PipeWire поднимаются
+# одновременно, и EasyEffects успевает создать свой источник раньше,
+# чем достраивает цепочку плагинов. Подключение именно в это окно его
+# и убивает.
+#
+# Поэтому мост намеренно никуда не спешит: он ждёт, пока источник не
+# просто появится, а продержится на месте несколько секунд подряд.
+# Опоздать на пару секунд не страшно — звуки всё равно нельзя проиграть
+# раньше, чем ты откроешь Pipecast.
+
+set -euo pipefail
+
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/pipecast"
+SOURCE_FILE="$CONFIG_DIR/micsource"
+
+# Сколько ждать после старта сервиса, прежде чем вообще смотреть на
+# источник. Даёт PipeWire и EasyEffects разойтись по времени с нами.
+SETTLE_DELAY="${PIPECAST_BRIDGE_DELAY:-8}"
+
+# Сколько секунд подряд источник должен быть на месте, чтобы считать
+# его действительно готовым, а не наполовину созданным.
+STABLE_SECONDS="${PIPECAST_BRIDGE_STABLE:-5}"
+
+# Сколько всего ждать появления источника, прежде чем сдаться.
+# После выхода systemd поднимет нас заново и ожидание начнётся сначала.
+MAX_WAIT="${PIPECAST_BRIDGE_TIMEOUT:-120}"
+
+source_present() {
+    pactl list short sources 2>/dev/null | awk '{print $2}' | grep -qx "$1"
+}
+
+SOURCE="$(cat "$SOURCE_FILE" 2>/dev/null || true)"
+[[ -n "$SOURCE" ]] || SOURCE="$(pactl get-default-source 2>/dev/null || true)"
+
+# Подключаться «к чему попало» опаснее, чем кажется: если источником
+# окажется сам виртуальный микрофон, получится петля, и собеседник
+# услышит нарастающий вой вместо голоса.
+if [[ -z "$SOURCE" || "$SOURCE" == "pipecast_mic" ]]; then
+    echo "Не определён настоящий микрофон (получено: '${SOURCE:-пусто}')." >&2
+    echo "Укажи его в $SOURCE_FILE" >&2
+    exit 1
+fi
+
+echo "Источник: $SOURCE. Выжидаю ${SETTLE_DELAY} с перед подключением."
+sleep "$SETTLE_DELAY"
+
+stable=0
+waited=0
+while (( waited < MAX_WAIT )); do
+    if source_present "$SOURCE"; then
+        (( ++stable ))
+        (( stable >= STABLE_SECONDS )) && break
+    elif (( stable > 0 )); then
+        # Источник мигнул — значит его хозяин ещё перестраивается.
+        # Отсчёт начинаем заново, лезть туда сейчас нельзя.
+        echo "Источник '$SOURCE' пропал после ${stable} с — жду заново."
+        stable=0
+    fi
+    sleep 1
+    (( ++waited ))
+done
+
+if (( stable < STABLE_SECONDS )); then
+    echo "Источник '$SOURCE' не стабилизировался за ${MAX_WAIT} с." >&2
+    exit 1
+fi
+
+echo "Источник стабилен ${STABLE_SECONDS} с, подключаюсь."
+
+exec pw-loopback \
+    -n pipecast_bridge \
+    --capture-props="{
+        node.name           = pipecast_passthru_in
+        media.class         = Stream/Input/Audio
+        audio.position      = [ FL FR ]
+        target.object       = \"$SOURCE\"
+        node.dont-reconnect = true
+        stream.capture.sink = false
+    }" \
+    --playback-props='{
+        node.name           = pipecast_passthru_out
+        media.class         = Stream/Output/Audio
+        audio.position      = [ FL FR ]
+        target.object       = pipecast_mic_sink
+        node.dont-reconnect = true
+    }'

@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.pipecast</id>
+
+  <name>Pipecast</name>
+  <summary>Soundboard and system audio relay for PipeWire</summary>
+  <summary xml:lang="ru">Саундпад и ретранслятор системного звука для PipeWire</summary>
+
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+
+  <description>
+    <p>
+      Pipecast plays your sounds into a virtual microphone, so the people you
+      talk to hear them as if you were speaking. It also relays the audio of
+      chosen applications into the same microphone — per application, so the
+      voice chat itself is never sent back and nobody hears their own echo.
+    </p>
+    <p>Highlights:</p>
+    <ul>
+      <li>Global hotkeys that keep typing — a key bound to a sound still types</li>
+      <li>Named start points, so a long track begins where you want it</li>
+      <li>Separate volumes for the microphone and for yourself</li>
+      <li>Per-application relay of system audio</li>
+      <li>Text to speech straight into the microphone</li>
+    </ul>
+    <p xml:lang="ru">
+      Pipecast играет твои звуки в виртуальный микрофон, так что собеседники
+      слышат их как твой голос. Он же умеет отправлять туда звук выбранных
+      приложений — поимённо, чтобы сам голосовой чат в эфир не попадал и никто
+      не слышал собственное эхо.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">io.github.pipecast.desktop</launchable>
+
+  <!-- Адрес репозитория. Поправить, когда проект переедет на своё место. -->
+  <url type="homepage">https://github.com/Lukider228/pipecast</url>
+  <url type="bugtracker">https://github.com/Lukider228/pipecast/issues</url>
+
+  <developer id="io.github.pipecast">
+    <name>Lukider</name>
+  </developer>
+
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+  </categories>
+
+  <keywords>
+    <keyword>soundboard</keyword>
+    <keyword>microphone</keyword>
+    <keyword>pipewire</keyword>
+    <keyword>voice</keyword>
+    <keyword translate="no">soundpad</keyword>
+  </keywords>
+
+  <!-- Скриншотов намеренно нет: показывать чужие звуки и чужие разговоры
+       нельзя, а постановочные выглядят фальшиво. Появятся, когда будет
+       что показать без чужого содержимого. -->
+
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+
+  <requires>
+    <display_length compare="ge">760</display_length>
+  </requires>
+
+  <content_rating type="oars-1.1"/>
+
+  <releases>
+    <release version="0.1.0" date="2026-08-23">
+      <description>
+        <p>First public release.</p>
+        <p xml:lang="ru">Первый публичный выпуск.</p>
+      </description>
+    </release>
+  </releases>
+</component>

@@ -1,0 +1,38 @@
+[Unit]
+Description=Pipecast: проброс живого микрофона в виртуальный
+Documentation=file://@LIBEXEC@/pipecast-micbridge
+
+# Без этого сервиса собеседник слышит звуки, но не слышит тебя.
+After=pipecast-virtualmic.service
+BindsTo=pipecast-virtualmic.service
+PartOf=graphical-session.target
+
+# Пропускаем EasyEffects вперёд.
+#
+# Мост цепляется к его источнику, и на загрузке это роняло EasyEffects
+# с SIGSEGV: он создаёт источник раньше, чем достраивает цепочку
+# LV2-плагинов, а подключение в это окно его убивает. Ordering-зависимость
+# уводит нас из загрузочной толчеи; сам скрипт вдобавок ждёт, пока
+# источник продержится несколько секунд подряд.
+#
+# Только After, без Requires: если EasyEffects не установлен или
+# отключён, мост должен спокойно работать с обычным микрофоном,
+# а не отказываться стартовать.
+After=app-com.github.wwmm.easyeffects@autostart.service
+
+[Service]
+Type=exec
+ExecStart=@LIBEXEC@/pipecast-micbridge
+
+# Мост намеренно падает, если исходный микрофон исчез (перезапустился
+# EasyEffects), вместо того чтобы подцепиться к случайному устройству.
+# systemd поднимает его заново, и он дожидается возвращения источника.
+# Так голос восстанавливается сам, без участия человека.
+#
+# RestartSec с запасом: пересоздавать поток в момент, когда источник
+# ещё скачет, — то же самое, из-за чего всё и падало.
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

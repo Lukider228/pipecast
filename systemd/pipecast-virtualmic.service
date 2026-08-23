@@ -1,0 +1,26 @@
+[Unit]
+Description=Pipecast: виртуальный микрофон
+Documentation=file://@LIBEXEC@/pipecast-virtualmic
+
+# Виртуальный микрофон живёт как отдельный сервис, а не создаётся
+# приложением. Поэтому «Pipecast Microphone» не исчезает из Discord,
+# когда Pipecast закрывают, пересобирают или он падает.
+#
+# И, в отличие от конфига в pipewire.conf.d, для его появления не нужно
+# перезапускать PipeWire — а тот перезапуск ронял EasyEffects и молча
+# оставлял пользователя без микрофона.
+After=pipewire.service pipewire-pulse.service wireplumber.service
+Wants=pipewire.service
+PartOf=graphical-session.target
+
+[Service]
+Type=exec
+ExecStart=@LIBEXEC@/pipecast-virtualmic
+
+# Сервис обязан пережить что угодно: устройство, которое исчезает
+# посреди разговора, — это ровно та беда, от которой мы уходим.
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

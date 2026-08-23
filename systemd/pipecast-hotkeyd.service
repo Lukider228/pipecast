@@ -1,0 +1,59 @@
+[Unit]
+Description=Pipecast: сквозные горячие клавиши
+Documentation=https://github.com/Lukider228/pipecast
+After=multi-user.target
+
+# Сломанная служба не должна перезапускаться вечно: так она молотит
+# впустую и засыпает систему дампами вместо того, чтобы честно упасть
+# и показаться в systemctl status. Директивы именно здесь, в [Unit]:
+# в [Service] systemd их игнорирует.
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+# @UID@ подставляет scripts/install-hotkeyd.sh при установке: служба
+# разговаривает только с тем, кто её поставил.
+ExecStart=/usr/local/libexec/pipecast/pipecast-hotkeyd --uid @UID@
+Restart=always
+RestartSec=2
+
+# Сокет живёт в /run/pipecast, systemd создаёт и убирает каталог сам.
+RuntimeDirectory=pipecast
+RuntimeDirectoryMode=0755
+
+# Права режем до того минимума, при котором служба ещё работает.
+# Читать /dev/input она обязана — в этом вся её задача; всё остальное
+# закрыто, чтобы из неё нельзя было сделать ничего другого.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @debug @swap @reboot @module
+# Третья строка обязательна, не убирать. @privileged включает в себя
+# @chown, а служба меняет владельца сокета, чтобы к нему не мог
+# подключиться никто, кроме хозяина. Без этой строки процесс умирает
+# по SIGSYS на первом же chown, ещё до того как начнёт работать.
+SystemCallFilter=@chown
+
+# Из всех прав root-а нужны только два: открыть устройства ввода.
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_CHOWN
+AmbientCapabilities=CAP_DAC_READ_SEARCH CAP_CHOWN
+
+[Install]
+WantedBy=multi-user.target

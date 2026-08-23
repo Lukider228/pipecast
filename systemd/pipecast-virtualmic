@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Создаёт виртуальный микрофон Pipecast.
+#
+# Запускается systemd-юнитом pipecast-virtualmic.service и живёт всё
+# время сессии. Пока процесс жив — устройство «Pipecast Microphone»
+# существует, и Discord его не теряет.
+#
+# Вся возня с кавычками вынесена сюда из юнита намеренно: systemd
+# разбирает кавычки в ExecStart по своим правилам, и вложенные кавычки
+# в свойствах PipeWire там ломаются молча и неочевидно.
+
+set -euo pipefail
+
+exec pw-loopback \
+    -n pipecast_vmic \
+    --capture-props='{
+        node.name        = pipecast_mic_sink
+        node.description = "Pipecast (internal, do not select)"
+        media.class      = Audio/Sink
+        audio.position   = [ FL FR ]
+        priority.session = 10
+    }' \
+    --playback-props='{
+        node.name        = pipecast_mic
+        node.description = "Pipecast Microphone"
+        media.class      = Audio/Source
+        audio.position   = [ FL FR ]
+        priority.session = 10
+    }'
