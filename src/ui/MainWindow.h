@@ -16,6 +16,7 @@ namespace sp {
 class AudioEngine;
 class BroadcastPage;
 class BroadcastRouter;
+class CatalogWindow;
 class CategoryBar;
 class DecodeManager;
 class HotkeyClient;
@@ -77,6 +78,9 @@ private:
     void registerShortcuts();
     /// Перечитать бинды сквозных клавиш и отдать их службе.
     void applyHotkeyBindings();
+    /// Запустить главный тик, если он стоит. Тик нужен, только пока
+    /// что-то звучит или дорисовывается вейвформа.
+    void ensureTicking();
     /// Читаемое имя клавиши этого звука для подписи на плитке.
     QString shortcutLabelFor(const QString &soundPath) const;
     /// Перенести клавишу звука на новый путь после переименования.
@@ -96,6 +100,7 @@ private:
 
     void applyVolumes();
     void openSettings();
+    void openCatalog();
     void refreshCurrentSound();
 
     Settings        *m_settings   = nullptr;
@@ -115,6 +120,8 @@ private:
     QToolButton    *m_modeButton   = nullptr;
     QToolButton    *m_addButton    = nullptr;
     QToolButton    *m_folderButton = nullptr;
+    QToolButton    *m_catalogButton = nullptr;
+    CatalogWindow  *m_catalog      = nullptr;
     QWidget        *m_bottomBar    = nullptr;
     QWidget        *m_topSpacer    = nullptr;
     SoundGrid      *m_grid         = nullptr;

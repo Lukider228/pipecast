@@ -21,6 +21,19 @@ constexpr int kMoveDurationMs = 180;
 
 } // namespace
 
+void SoundGrid::setStyle(Style style)
+{
+    if (m_style == style) {
+        return;
+    }
+    m_style = style;
+
+    for (SoundTile *tile : m_tiles) {
+        tile->setSquare(style == Style::Squares);
+    }
+    relayout(false);
+}
+
 SoundGrid::SoundGrid(QWidget *parent)
     : QScrollArea(parent)
 {
@@ -44,7 +57,7 @@ SoundGrid::SoundGrid(QWidget *parent)
 int SoundGrid::columnCount() const
 {
     const int width = viewport()->width();
-    return std::max(1, (width - kGap) / (kMinTileWidth + kGap));
+    return std::max(1, (width - kGap) / (minTileWidth() + kGap));
 }
 
 int SoundGrid::tileWidth() const
@@ -61,14 +74,14 @@ QPoint SoundGrid::slotPosition(int index) const
     const int column = index % columns;
     const int row = index / columns;
     return {kGap + column * (tileWidth() + kGap),
-            kGap + row * (kTileHeight + kGap)};
+            kGap + row * (tileHeight() + kGap)};
 }
 
 int SoundGrid::slotAt(const QPoint &point) const
 {
     const int columns = columnCount();
     const int column = std::clamp((point.x() - kGap) / (tileWidth() + kGap), 0, columns - 1);
-    const int row = std::max(0, (point.y() - kGap) / (kTileHeight + kGap));
+    const int row = std::max(0, (point.y() - kGap) / (tileHeight() + kGap));
 
     return std::clamp(row * columns + column, 0, int(m_tiles.size()) - 1);
 }
@@ -77,7 +90,7 @@ void SoundGrid::updateCanvasHeight()
 {
     const int columns = columnCount();
     const int rows = (int(m_tiles.size()) + columns - 1) / columns;
-    const int height = kGap + rows * (kTileHeight + kGap);
+    const int height = kGap + rows * (tileHeight() + kGap);
     m_canvas->resize(viewport()->width(), std::max(height, viewport()->height()));
 }
 
@@ -94,7 +107,7 @@ void SoundGrid::relayout(bool animated)
         }
 
         const QPoint target = slotPosition(i);
-        tile->resize(width, kTileHeight);
+        tile->resize(width, tileHeight());
 
         if (!animated || !tile->isVisible()) {
             tile->move(target);
@@ -155,6 +168,8 @@ void SoundGrid::setItems(const QList<GridItem> &items)
         tile->setData(item.path, item.title, item.duration, item.hasCue);
         tile->setGainPercent(item.gainPercent);
         tile->setShortcut(item.shortcut);
+        tile->setImagePath(item.imagePath);
+        tile->setSquare(m_style == Style::Squares);
         tile->setSelected(item.path == m_selected);
         tile->setPlaying(item.path == m_playing);
     }
@@ -189,6 +204,16 @@ void SoundGrid::updateShortcut(const QString &path, const QString &text)
     for (SoundTile *tile : m_tiles) {
         if (tile->path() == path) {
             tile->setShortcut(text);
+            return;
+        }
+    }
+}
+
+void SoundGrid::updateImage(const QString &path, const QString &imagePath)
+{
+    for (SoundTile *tile : m_tiles) {
+        if (tile->path() == path) {
+            tile->setImagePath(imagePath);
             return;
         }
     }
@@ -338,6 +363,7 @@ bool SoundGrid::eventFilter(QObject *watched, QEvent *event)
             // Переименование и перенос делают поштучно и редко.
             QMenu menu;
             QAction *key    = menu.addAction(tr("Горячая клавиша…"));
+            QAction *image  = menu.addAction(tr("Картинка…"));
             menu.addSeparator();
             QAction *rename = menu.addAction(tr("Переименовать…"));
             QAction *move   = menu.addAction(tr("Переместить в категорию…"));
@@ -348,11 +374,20 @@ bool SoundGrid::eventFilter(QObject *watched, QEvent *event)
                 Q_EMIT moveToCategoryRequested(tile->path());
             } else if (chosen == key) {
                 Q_EMIT shortcutRequested(tile->path());
+            } else if (chosen == image) {
+                Q_EMIT imageRequested(tile->path());
             }
             return true;
         }
         if (mouse->button() != Qt::LeftButton) {
             break;
+        }
+
+        // Нижняя строка квадратной плитки — приглашение назначить
+        // клавишу. Ведёт себя как кнопка и не запускает звук.
+        if (tile->isShortcutArea(mouse->position().toPoint())) {
+            Q_EMIT shortcutRequested(tile->path());
+            return true;
         }
 
         setSelectedPath(tile->path());

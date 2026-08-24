@@ -260,6 +260,32 @@ void Settings::setBroadcastAllowed(const QStringList &apps)
     m_config->sync();
 }
 
+int Settings::catalogVolume() const
+{
+    return std::clamp(KConfigGroup(m_config, kGroup).readEntry("CatalogVolume", 70), 0, 150);
+}
+
+void Settings::setCatalogVolume(int percent)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("CatalogVolume", std::clamp(percent, 0, 150));
+    m_config->sync();
+}
+
+QString Settings::tileStyle() const
+{
+    const QString value = KConfigGroup(m_config, kGroup)
+                              .readEntry("TileStyle", QStringLiteral("rows"));
+    return value == QLatin1String("squares") ? value : QStringLiteral("rows");
+}
+
+void Settings::setTileStyle(const QString &style)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("TileStyle", style);
+    m_config->sync();
+}
+
 QString Settings::colorScheme() const
 {
     return KConfigGroup(m_config, kGroup).readEntry("ColorScheme", QStringLiteral("violet"));

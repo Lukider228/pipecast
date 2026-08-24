@@ -16,7 +16,6 @@
 #include <QLockFile>
 #include <QMessageBox>
 #include <QStandardPaths>
-#include <QTimer>
 
 int main(int argc, char **argv)
 {
@@ -97,16 +96,13 @@ int main(int argc, char **argv)
                 .arg(QString::fromStdString(engineError)));
     }
 
-    // Виртуальный микрофон могут поднять или уронить в любой момент —
-    // перезапустили PipeWire, закрыли EasyEffects. Периодический опрос
-    // стоит копейки и позволяет сказать об этом раньше, чем собеседник
-    // спросит «тебя не слышно».
-    QTimer micWatch;
-    micWatch.setInterval(4000);
-    QObject::connect(&micWatch, &QTimer::timeout, &virtualMic, [&virtualMic] {
-        virtualMic.check();
-    });
-    micWatch.start();
+    // Опроса состояния микрофона здесь нет намеренно.
+    //
+    // Раньше стоял таймер на четыре секунды: он запускал pactl и спрашивал,
+    // жив ли микрофон. Но состояние микрофона — это состояние звукового
+    // графа, а за графом уже следит PipeWireGraph и сообщает об изменениях
+    // сам. MainWindow пересчитывает статус по его событию, и делает это
+    // точнее: не через четыре секунды после поломки, а в тот же миг.
 
     // Клавиши регистрируем после показа окна: портал может захотеть
     // показать диалог подтверждения, и ему нужен уже живой интерфейс.

@@ -46,6 +46,7 @@ BroadcastRouter::BroadcastRouter(Settings *settings, QObject *parent)
     // приложение со звуком, и только тогда мы что-то делаем.
     m_graph = new PipeWireGraph(this);
     connect(m_graph, &PipeWireGraph::changed, this, &BroadcastRouter::rebuild);
+    connect(m_graph, &PipeWireGraph::changed, this, &BroadcastRouter::graphChanged);
 
     QString error;
     if (!m_graph->start(&error)) {

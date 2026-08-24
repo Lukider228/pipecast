@@ -9,6 +9,8 @@
 #include <QTimer>
 #include <QStandardPaths>
 
+#include <algorithm>
+
 namespace sp {
 namespace {
 
@@ -34,6 +36,93 @@ QString run(const QString &program, const QStringList &args, int timeoutMs = 300
 VirtualMic::VirtualMic(QObject *parent)
     : QObject(parent)
 {
+}
+
+QList<VirtualMic::SourceInfo> VirtualMic::inputSources()
+{
+    const QString output = run(QStringLiteral("pactl"),
+                               {QStringLiteral("list"), QStringLiteral("sources")});
+
+    QList<SourceInfo> sources;
+    SourceInfo current;
+
+    for (const QString &raw : output.split(QLatin1Char('\n'))) {
+        const QString line = raw.trimmed();
+
+        if (line.startsWith(QLatin1String("Name:"))) {
+            current = SourceInfo{};
+            current.name = line.mid(5).trimmed();
+        } else if (line.startsWith(QLatin1String("Description:")) && !current.name.isEmpty()) {
+            current.description = line.mid(12).trimmed();
+
+            const bool isMonitor = current.name.endsWith(QLatin1String(".monitor"));
+            const bool isOurs = current.name.startsWith(QLatin1String("pipecast"));
+
+            if (!isMonitor && !isOurs) {
+                // Признак обработки — имя цепочки, а не догадки по описанию.
+                current.processed = current.name.contains(QLatin1String("easyeffects"))
+                                 || current.name.contains(QLatin1String("noise"))
+                                 || current.name.contains(QLatin1String("filter"));
+                sources.append(current);
+            }
+            current = SourceInfo{};
+        }
+    }
+
+    // Обработанные наверх: их и надо выбирать в обычном случае.
+    std::stable_sort(sources.begin(), sources.end(),
+                     [](const SourceInfo &a, const SourceInfo &b) {
+        return a.processed && !b.processed;
+    });
+
+    return sources;
+}
+
+QString VirtualMic::configuredSource()
+{
+    QFile file(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+               + QStringLiteral("/pipecast/micsource"));
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return {};
+    }
+    return QString::fromUtf8(file.readAll()).trimmed();
+}
+
+bool VirtualMic::setConfiguredSource(const QString &name, QString *error)
+{
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+                        + QStringLiteral("/pipecast");
+    QDir().mkpath(dir);
+
+    QFile file(dir + QStringLiteral("/micsource"));
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        if (error) {
+            *error = QObject::tr("Не удалось записать %1").arg(file.fileName());
+        }
+        return false;
+    }
+    file.write(name.toUtf8() + '\n');
+    return true;
+}
+
+bool VirtualMic::restartBridge(QString *error)
+{
+    QProcess process;
+    process.start(QStringLiteral("systemctl"),
+                  {QStringLiteral("--user"), QStringLiteral("restart"),
+                   QStringLiteral("pipecast-micbridge")});
+    process.waitForFinished(10000);
+
+    if (process.exitCode() != 0) {
+        if (error) {
+            *error = QString::fromUtf8(process.readAllStandardError()).trimmed();
+            if (error->isEmpty()) {
+                *error = QObject::tr("systemctl вернул код %1").arg(process.exitCode());
+            }
+        }
+        return false;
+    }
+    return true;
 }
 
 QStringList VirtualMic::sourceNames()

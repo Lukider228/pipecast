@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QList>
 #include <QObject>
 #include <QString>
 
@@ -50,6 +51,30 @@ public:
 
     /// Имя источника по умолчанию прямо сейчас.
     static QString defaultSource();
+
+    /// Один источник звука, пригодный на роль настоящего микрофона.
+    struct SourceInfo {
+        QString name;        ///< системное имя, оно же пишется в настройку
+        QString description; ///< как называется для человека
+        /// Прошёл ли звук обработку. Такие показываем первыми: именно их
+        /// человек слышит в самопрослушке и ждёт, что их же услышат другие.
+        bool    processed = false;
+    };
+
+    /// Настоящие входы: мониторы выводов и сам pipecast_mic отброшены.
+    /// Монитор вывода — это то, что играет в колонках, микрофоном он быть
+    /// не может; а свой же виртуальный микрофон дал бы петлю.
+    static QList<SourceInfo> inputSources();
+
+    /// Что записано источником сейчас — то и пойдёт в эфир.
+    static QString configuredSource();
+
+    /// Сменить источник. Подействует после перезапуска моста.
+    static bool setConfiguredSource(const QString &name, QString *error);
+
+    /// Перезапустить мост, чтобы смена вступила в силу. Микрофон при этом
+    /// на секунду пропадает, поэтому спрашивать разрешение обязательно.
+    static bool restartBridge(QString *error);
 
 Q_SIGNALS:
     void statusChanged(Status status);

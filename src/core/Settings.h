@@ -113,6 +113,17 @@ public:
     bool numpadNeedsNumLock() const;
     void setNumpadNeedsNumLock(bool required);
 
+    /// Громкость прослушивания в каталоге, 0…150 %. Отдельная от
+    /// остальных: там звуки слушают мельком и подряд, а мемные записи
+    /// сведены до предела и по умолчанию бьют по ушам.
+    int catalogVolume() const;
+    void setCatalogVolume(int percent);
+
+    /// Вид плиток: «rows» — строки во всю ширину, «squares» — квадраты
+    /// с картинками. Незнакомое значение откатывается к строкам.
+    QString tileStyle() const;
+    void setTileStyle(const QString &style);
+
     /// Цветовая схема, идентификатор из Theme::schemes(). Незнакомое
     /// значение молча вернётся к умолчанию.
     QString colorScheme() const;

@@ -120,6 +120,9 @@ QJsonObject Sound::toJson() const
     if (m_order >= 0) {
         obj.insert(QStringLiteral("order"), m_order);
     }
+    if (!m_imagePath.isEmpty()) {
+        obj.insert(QStringLiteral("image"), m_imagePath);
+    }
     if (!m_title.isEmpty()) {
         obj.insert(QStringLiteral("title"), m_title);
     }
@@ -139,6 +142,7 @@ void Sound::applyJson(const QJsonObject &obj)
         }
     }
 
+    m_imagePath   = obj.value(QStringLiteral("image")).toString();
     m_defaultCue  = obj.value(QStringLiteral("defaultCue")).toInt(-1);
     m_order       = obj.value(QStringLiteral("order")).toInt(-1);
     m_durationMs  = obj.value(QStringLiteral("durationMs")).toInteger();

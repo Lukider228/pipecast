@@ -11,10 +11,12 @@
 #include "audio/BroadcastRouter.h"
 #include "audio/Speech.h"
 #include "ui/BroadcastPage.h"
+#include "ui/CatalogWindow.h"
 #include "ui/CategoryBar.h"
 #include "ui/ClickableSlider.h"
 #include "ui/SettingsDialog.h"
 #include "ui/SoundGrid.h"
+#include "ui/TimeFormat.h"
 #include "ui/VolumePanel.h"
 #include "ui/WaveformWidget.h"
 
@@ -62,15 +64,6 @@ constexpr int kTickIntervalMs = 60;
 /// Пределы персональной громкости звука.
 constexpr int kMinGainPercent = 7;
 constexpr int kMaxGainPercent = 200;
-
-QString formatTime(qint64 ms)
-{
-    if (ms <= 0) {
-        return {};
-    }
-    const qint64 total = (ms + 500) / 1000;
-    return QStringLiteral("%1:%2").arg(total / 60).arg(total % 60, 2, 10, QLatin1Char('0'));
-}
 
 QToolButton *toolButton(const QString &icon, const QString &tip, QWidget *parent,
                         const QString &fallbackText = {})
@@ -174,6 +167,14 @@ void MainWindow::buildUi()
         "Плитки можно перетаскивать мышью и переименовывать двойным щелчком.\n"
         "Звуки при этом не запускаются, чтобы не сыграть случайно."));
 
+    m_catalogButton = toolButton(QStringLiteral("internet-web-browser"),
+                                 tr("Каталог звуков"), topBar, tr("Каталог"));
+    m_catalogButton->setToolTip(tr(
+        "Каталог звуков\n\n"
+        "Поиск по открытому каталогу Myinstants. Найденное слушается "
+        "в наушники и добавляется в выбранную тобой категорию."));
+    connect(m_catalogButton, &QToolButton::clicked, this, &MainWindow::openCatalog);
+
     QToolButton *settingsButton = toolButton(QStringLiteral("configure"),
                                              tr("Настройки"), topBar);
 
@@ -204,6 +205,7 @@ void MainWindow::buildUi()
     topLayout->addWidget(m_topSpacer, 1);
     topLayout->addWidget(addButton);
     topLayout->addWidget(folderButton);
+    topLayout->addWidget(m_catalogButton);
     topLayout->addWidget(m_editButton);
     topLayout->addWidget(m_speechButton);
     topLayout->addWidget(m_modeButton);
@@ -454,7 +456,9 @@ void MainWindow::buildUi()
 
     m_tick = new QTimer(this);
     m_tick->setInterval(kTickIntervalMs);
-    m_tick->start();
+    // Не start(): тик заводится по надобности и сам останавливается,
+    // когда делать нечего. Раньше он работал круглосуточно — шестьдесят
+    // пробуждений в секунду на пустом окне, в котором ничего не играет.
 }
 
 void MainWindow::connectSignals()
@@ -492,6 +496,28 @@ void MainWindow::connectSignals()
     });
     connect(m_grid, &SoundGrid::renameRequested, this, &MainWindow::renameSound);
 
+    connect(m_grid, &SoundGrid::imageRequested, this, [this](const QString &path) {
+        Sound *sound = m_library->soundAt(m_library->indexOfPath(path));
+        if (!sound) {
+            return;
+        }
+
+        const QString file = QFileDialog::getOpenFileName(
+            this, tr("Картинка для «%1»").arg(sound->title()),
+            sound->imagePath().isEmpty() ? QDir::homePath() : sound->imagePath(),
+            tr("Картинки (*.png *.jpg *.jpeg *.webp *.gif *.bmp);;Все файлы (*)"));
+
+        // Пустой выбор — отмена, а не «убрать». Убирают крестиком в том
+        // же меню, иначе случайное «Отмена» стирало бы картинку.
+        if (file.isEmpty()) {
+            return;
+        }
+
+        sound->setImagePath(file);
+        m_library->save();
+        m_grid->updateImage(path, file);
+    });
+
     connect(m_grid, &SoundGrid::shortcutRequested, this, [this](const QString &path) {
         Sound *sound = m_library->soundAt(m_library->indexOfPath(path));
         if (!sound) {
@@ -513,6 +539,7 @@ void MainWindow::connectSignals()
                                         m_volumes->isNuclear() ? 1.0f : sound->gain(),
                                         AudioEngine::ToMonitorOnly);
         m_previewSound = m_library->indexOfPath(path);
+        ensureTicking();
         statusBar()->showMessage(tr("Прослушивание «%1» — только тебе").arg(sound->title()), 3000);
     });
 
@@ -672,6 +699,14 @@ void MainWindow::connectSignals()
     connect(m_virtualMic, &VirtualMic::statusChanged,
             this, &MainWindow::onVirtualMicStatusChanged);
 
+    // Состояние микрофона зависит от звукового графа, а тот уже под
+    // наблюдением. Раньше его переспрашивали по таймеру, запуская pactl
+    // каждые две секунды, — та самая схема, которую мы выкорчевали из
+    // ретранслятора, просто в другом месте.
+    connect(m_router, &BroadcastRouter::graphChanged, this, [this] {
+        m_virtualMic->check();
+    });
+
 }
 
 void MainWindow::restoreState()
@@ -684,6 +719,10 @@ void MainWindow::restoreState()
     // Ядерный режим намеренно не восстанавливаем: включённым его забывают.
     m_volumes->setNuclear(false);
     applyVolumes();
+
+    m_grid->setStyle(m_settings->tileStyle() == QLatin1String("squares")
+                         ? SoundGrid::Style::Squares
+                         : SoundGrid::Style::Rows);
 
     m_library->setCategoryOrder(m_settings->categoryOrder());
 
@@ -827,9 +866,10 @@ void MainWindow::refreshGrid()
         }
 
         items.append(GridItem{sound.path(), sound.title(),
-                              formatTime(sound.durationMs()), sound.defaultCue() >= 0,
+                              formatDuration(sound.durationMs()), sound.defaultCue() >= 0,
                               qRound(sound.gain() * 100.0f),
-                              shortcutLabelFor(sound.path())});
+                              shortcutLabelFor(sound.path()),
+                              sound.imagePath()});
     }
 
     m_grid->setItems(items);
@@ -873,6 +913,7 @@ void MainWindow::showSound(int soundIndex)
     // Прогреваем заранее: к моменту нажатия звук уже в памяти.
     m_shownData = m_decoder->acquire(sound->path().toStdString());
     m_waveform->setAudioData(m_shownData);
+    ensureTicking();
 }
 
 int MainWindow::currentSoundIndex() const
@@ -911,6 +952,7 @@ void MainWindow::playSound(int soundIndex, qint64 positionMs)
 
     m_playPause->setIcon(QIcon::fromTheme(QStringLiteral("media-playback-pause")));
     m_grid->setPlayingPath(sound->path());
+    ensureTicking();
 
     if (m_shownSound != soundIndex) {
         showSound(soundIndex);
@@ -1303,7 +1345,7 @@ void MainWindow::onTick()
             }
             if (const Sound *playing = m_library->soundAt(m_currentSound)) {
                 m_nowPlaying->setText(QStringLiteral("%1 — %2")
-                    .arg(playing->title(), formatTime(pos * 1000 / kSampleRate)));
+                    .arg(playing->title(), formatDuration(pos * 1000 / kSampleRate)));
             }
         }
     }
@@ -1316,7 +1358,7 @@ void MainWindow::onTick()
         sound->setDurationMs(m_shownData->durationMs());
         // Точечно, без пересборки: она двигала плитки под курсором и
         // съедала каждый четвёртый щелчок.
-        m_grid->updateDuration(sound->path(), formatTime(sound->durationMs()));
+        m_grid->updateDuration(sound->path(), formatDuration(sound->durationMs()));
 
         if (sound->clampToDuration(sound->durationMs())) {
             m_library->save();
@@ -1333,6 +1375,25 @@ void MainWindow::onTick()
             m_waveformFinal = true;
             m_waveform->update();
         }
+    }
+
+    // Есть ли ещё ради чего просыпаться.
+    const bool waveformGrowing = m_shownData && !m_shownData->isComplete();
+    const bool anythingLive = m_currentVoice != 0 || m_previewVoice != 0
+                           || m_speechVoice != 0 || m_engine->isPlaying();
+
+    if (!waveformGrowing && !anythingLive) {
+        // Последний сбор мусора — и спать. Отыгравшие голоса освобождаются
+        // здесь, в потоке интерфейса: в realtime-потоке этого делать нельзя.
+        m_engine->collectGarbage();
+        m_tick->stop();
+    }
+}
+
+void MainWindow::ensureTicking()
+{
+    if (!m_tick->isActive()) {
+        m_tick->start();
     }
 }
 
@@ -1424,6 +1485,18 @@ void MainWindow::applyVolumes()
                         m_volumes->isMonitorEnabled() ? m_volumes->monitorVolume() * boost : 0.0f);
 }
 
+void MainWindow::openCatalog()
+{
+    // Одно окно на всё приложение: второе такое же только запутало бы,
+    // да и качать один звук дважды незачем.
+    if (!m_catalog) {
+        m_catalog = new CatalogWindow(m_settings, m_library, m_engine, m_decoder, this);
+    }
+    m_catalog->show();
+    m_catalog->raise();
+    m_catalog->activateWindow();
+}
+
 void MainWindow::openSettings()
 {
     SettingsDialog dialog(m_settings, m_virtualMic, m_decoder, m_hotkeys, this);
@@ -1437,6 +1510,10 @@ void MainWindow::openSettings()
     });
     connect(&dialog, &SettingsDialog::hotkeyBindingsChanged,
             this, &MainWindow::applyHotkeyBindings);
+    connect(&dialog, &SettingsDialog::tileStyleChanged, this, [this](const QString &style) {
+        m_grid->setStyle(style == QLatin1String("squares") ? SoundGrid::Style::Squares
+                                                          : SoundGrid::Style::Rows);
+    });
     connect(&dialog, &SettingsDialog::appearanceChanged, this, [this] {
         // Плитки и карточки рисуют себя сами и про таблицу стилей не
         // знают — им нужен явный пинок.

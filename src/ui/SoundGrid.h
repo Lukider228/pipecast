@@ -21,6 +21,8 @@ struct GridItem {
     int     gainPercent = 100;
     /// Назначенная клавиша, например «Num 6». Пусто — не назначена.
     QString shortcut;
+    /// Своя картинка звука. Пусто — рисуется первая буква.
+    QString imagePath;
 };
 
 /// Сетка звуков со своей раскладкой и перетаскиванием.
@@ -40,9 +42,23 @@ public:
     /// Минимальная ширина плитки. Колонок будет столько, сколько таких
     /// влезет, а лишние пиксели раздаются колонкам поровну — поэтому
     /// сетка всегда занимает всю ширину без остатка.
-    static constexpr int kMinTileWidth = 190;
-    static constexpr int kTileHeight   = 44;
-    static constexpr int kGap          = 8;
+    /// Вид плиток.
+    ///
+    /// Строки — то, с чего начинали: имя во всю ширину, пометки справа.
+    /// Хороши, когда звуков много и различают их по названию.
+    ///
+    /// Квадраты — как на пультах вроде Voicemod: крупные кнопки с
+    /// картинкой. Хороши, когда звуков десятка два и узнают их в лицо.
+    enum class Style { Rows, Squares };
+
+    void setStyle(Style style);
+    Style style() const { return m_style; }
+
+    static constexpr int kGap = 8;
+
+    /// Размеры зависят от вида, поэтому это методы, а не константы.
+    int minTileWidth() const { return m_style == Style::Squares ? 104 : 190; }
+    int tileHeight()   const { return m_style == Style::Squares ? 112 : 44; }
 
     explicit SoundGrid(QWidget *parent = nullptr);
 
@@ -51,6 +67,8 @@ public:
     /// Обновить показанную клавишу у одной плитки, не пересобирая сетку.
     /// Пересборка двигает плитки под курсором и съедает щелчки.
     void updateShortcut(const QString &path, const QString &text);
+    /// Сменить картинку одной плитки, не пересобирая сетку.
+    void updateImage(const QString &path, const QString &imagePath);
 
     /// Порядок путей в том виде, в каком они сейчас лежат.
     QStringList order() const;
@@ -84,6 +102,8 @@ Q_SIGNALS:
     void moveToCategoryRequested(const QString &path);
     /// «Горячая клавиша…» в меню плитки: повесить клавишу на этот звук.
     void shortcutRequested(const QString &path);
+    /// «Картинка…» в меню плитки.
+    void imageRequested(const QString &path);
     /// Пользователь закончил перетаскивание и порядок изменился.
     void orderChanged(const QStringList &paths);
 
@@ -106,6 +126,7 @@ private:
     void endDrag();
 
     QWidget          *m_canvas = nullptr;
+    Style m_style = Style::Rows;
     QList<SoundTile *> m_tiles;
     QHash<SoundTile *, QPropertyAnimation *> m_animations;
 

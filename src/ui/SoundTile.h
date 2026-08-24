@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QString>
+#include <QPixmap>
 #include <QWidget>
 
 namespace sp {
@@ -27,6 +28,15 @@ public:
     /// назначена. Видно прямо на плитке: иначе, чтобы вспомнить, что на
     /// чём висит, приходилось лезть в настройки.
     void setShortcut(const QString &text);
+
+    /// Квадратный вид: крупная кнопка с картинкой, имя внизу.
+    void setSquare(bool square);
+    /// Своя картинка. Пустой путь — рисуется первая буква названия.
+    void setImagePath(const QString &path);
+
+    /// Попала ли точка в строку с клавишей. В квадратном виде она
+    /// работает как приглашение: нажал — назначаешь, не выходя в меню.
+    bool isShortcutArea(const QPoint &point) const;
     void setSelected(bool on);
     void setPlaying(bool on);
     void setDragging(bool on);
@@ -44,6 +54,11 @@ private:
     QString m_title;
     QString m_duration;
     QString m_shortcut;
+    QString m_imagePath;
+    /// Загруженная картинка. Держим готовой, а не читаем при каждой
+    /// перерисовке: сетка перерисовывается на каждое движение мыши.
+    QPixmap m_image;
+    bool    m_square = false;
 
     int  m_gain     = 100;
     bool m_hasCue   = false;

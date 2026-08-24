@@ -26,6 +26,7 @@
 #include <QProcess>
 #include <QFrame>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QScrollArea>
 #include <QToolButton>
 #include <QSlider>
@@ -81,12 +82,15 @@ SettingsDialog::SettingsDialog(Settings *settings, VirtualMic *virtualMic,
     page(buildAppearancePage(), tr("Оформление"), QStringLiteral("preferences-desktop-theme"));
     page(buildMicrophonePage(), tr("Микрофон"),   QStringLiteral("audio-input-microphone"));
 
+    refreshSourceList();
     refreshMicStatus();
 
-    auto *watch = new QTimer(this);
-    watch->setInterval(2000);
-    connect(watch, &QTimer::timeout, this, &SettingsDialog::refreshMicStatus);
-    watch->start();
+    // Таймера здесь нет намеренно. Состояние микрофона меняется только
+    // вместе со звуковым графом, а за ним следит PipeWireGraph и сообщает
+    // об изменениях сам. Опрос каждые две секунды стоил 33 мс на запуск
+    // двух процессов и не узнавал ничего нового.
+    connect(m_virtualMic, &VirtualMic::statusChanged,
+            this, &SettingsDialog::refreshMicStatus);
 
     resize(720, 520);
 }
@@ -207,6 +211,33 @@ QWidget *SettingsDialog::buildAppearancePage()
            "и в светлом окружении."), lookGroup));
     lookLayout->addLayout(schemeRow);
 
+    // --- вид плиток ---
+    auto *styleRow = new QHBoxLayout;
+    styleRow->addWidget(new QLabel(tr("Плитки"), lookGroup));
+
+    auto *styleBox = new QComboBox(lookGroup);
+    styleBox->addItem(tr("Строками"), QStringLiteral("rows"));
+    styleBox->addItem(tr("Квадратами с картинками"), QStringLiteral("squares"));
+    styleBox->setCurrentIndex(std::max(0, styleBox->findData(m_settings->tileStyle())));
+
+    connect(styleBox, &QComboBox::currentIndexChanged, this, [this, styleBox](int index) {
+        const QString style = styleBox->itemData(index).toString();
+        m_settings->setTileStyle(style);
+        Q_EMIT tileStyleChanged(style);
+    });
+
+    styleRow->addWidget(styleBox, 1);
+    styleRow->addWidget(helpButton(
+        tr("Строками — имя во всю ширину, пометки справа. Так удобнее, "
+           "когда звуков много и различаешь их по названию.\n\n"
+           "Квадратами — крупные кнопки с картинками, как на пультах вроде "
+           "Voicemod. Так удобнее, когда звуков десятка два и узнаёшь их "
+           "в лицо.\n\n"
+           "Картинка ставится на каждый звук отдельно: режим правки, "
+           "правой кнопкой по плитке → «Картинка…». Где картинки нет, "
+           "рисуется первая буква названия."), lookGroup));
+    lookLayout->addLayout(styleRow);
+
     layout->addWidget(lookGroup);
 
     layout->addStretch(1);
@@ -230,6 +261,52 @@ QWidget *SettingsDialog::buildMicrophonePage()
     m_micStatus->setWordWrap(true);
     advancedLayout->addWidget(m_micStatus);
 
+    // --- какой микрофон уходит в эфир --------------------------------------
+    //
+    // Этот выбор существует потому, что однажды он оказался неверным и об
+    // этом никто не знал. В эфир полгода шёл сырой звук с железки, без
+    // шумодава: человек слушал себя через обработку и был уверен, что
+    // собеседники слышат то же самое. Услышали они стук клавиатуры.
+    //
+    // Поэтому здесь не просто список, а видно, что идёт в эфир прямо
+    // сейчас — молчаливая подмена больше не должна быть возможной.
+    auto *sourceCaption = new QLabel(tr("В эфир идёт голос отсюда:"), advancedGroup);
+    advancedLayout->addWidget(sourceCaption);
+
+    m_micSource = new QComboBox(advancedGroup);
+    m_micSource->setToolTip(tr("Обработанные источники показаны первыми."));
+    advancedLayout->addWidget(m_micSource);
+
+    m_micLive = new QLabel(advancedGroup);
+    m_micLive->setWordWrap(true);
+    m_micLive->setEnabled(false);
+    advancedLayout->addWidget(m_micLive);
+
+    auto *sourceRow = new QHBoxLayout;
+    m_micApply = new QPushButton(tr("Применить и перезапустить мост"), advancedGroup);
+    connect(m_micApply, &QPushButton::clicked, this, &SettingsDialog::applyMicSource);
+
+    auto *rescan = new QPushButton(tr("Обновить список"), advancedGroup);
+    connect(rescan, &QPushButton::clicked, this, &SettingsDialog::refreshSourceList);
+
+    sourceRow->addWidget(m_micApply, 1);
+    sourceRow->addWidget(rescan);
+    sourceRow->addWidget(helpButton(
+        tr("Pipecast берёт звук отсюда и отдаёт его в свой виртуальный "
+           "микрофон, который ты выбираешь в Discord или в игре.\n\n"
+           "Если у тебя настроен шумодав или другая обработка — выбирать "
+           "надо ЕЁ выход, а не саму железку. Иначе ты будешь слышать себя "
+           "обработанным, а собеседники — сырым, вместе со всем, что "
+           "обработка убирает.\n\n"
+           "Смена источника перезапускает мост: микрофон на секунду "
+           "пропадает, поэтому не делай этого посреди разговора."), advancedGroup));
+    advancedLayout->addLayout(sourceRow);
+
+    auto *line = new QFrame(advancedGroup);
+    line->setFrameShape(QFrame::HLine);
+    line->setFrameShadow(QFrame::Sunken);
+    advancedLayout->addWidget(line);
+
     m_repairButton = new QPushButton(tr("Починить виртуальный микрофон"), advancedGroup);
     connect(m_repairButton, &QPushButton::clicked, this, &SettingsDialog::repairVirtualMic);
     advancedLayout->addWidget(m_repairButton);
@@ -251,6 +328,72 @@ void SettingsDialog::chooseFolder()
     m_settings->setSoundFolder(dir);
     m_folderEdit->setText(dir);
     Q_EMIT soundFolderChanged(dir);
+}
+
+void SettingsDialog::refreshSourceList()
+{
+    const QString configured = VirtualMic::configuredSource();
+
+    QSignalBlocker blocker(m_micSource);
+    m_micSource->clear();
+
+    for (const VirtualMic::SourceInfo &source : VirtualMic::inputSources()) {
+        const QString label = source.processed
+            ? tr("%1  ·  с обработкой").arg(source.description)
+            : source.description;
+        m_micSource->addItem(label, source.name);
+        m_micSource->setItemData(m_micSource->count() - 1, source.name, Qt::ToolTipRole);
+    }
+
+    const int index = m_micSource->findData(configured);
+    if (index >= 0) {
+        m_micSource->setCurrentIndex(index);
+        m_micLive->setText(tr("Сейчас в эфир идёт: %1").arg(m_micSource->itemText(index)));
+    } else if (configured.isEmpty()) {
+        m_micLive->setText(tr("Источник не задан — берётся системный по умолчанию."));
+    } else {
+        // Записанного источника в системе нет: устройство отключили или
+        // переименовали. Голос при этом не идёт никуда, и знать об этом
+        // надо сразу, а не со слов собеседника.
+        m_micSource->addItem(tr("%1  ·  не найден").arg(configured), configured);
+        m_micSource->setCurrentIndex(m_micSource->count() - 1);
+        m_micLive->setText(tr("Записан «%1», но в системе его сейчас нет.")
+                               .arg(configured));
+    }
+}
+
+void SettingsDialog::applyMicSource()
+{
+    const QString name = m_micSource->currentData().toString();
+    if (name.isEmpty() || name == VirtualMic::configuredSource()) {
+        return;
+    }
+
+    const auto answer = QMessageBox::question(
+        this, tr("Сменить микрофон"),
+        tr("В эфир пойдёт «%1».\n\n"
+           "Мост перезапустится, и микрофон на секунду пропадёт. "
+           "Если ты сейчас в разговоре — лучше подожди.")
+            .arg(m_micSource->currentText()),
+        QMessageBox::Yes | QMessageBox::No);
+
+    if (answer != QMessageBox::Yes) {
+        return;
+    }
+
+    QString error;
+    if (!VirtualMic::setConfiguredSource(name, &error)) {
+        QMessageBox::warning(this, tr("Не получилось"), error);
+        return;
+    }
+    if (!VirtualMic::restartBridge(&error)) {
+        QMessageBox::warning(this, tr("Мост не перезапустился"), error);
+        return;
+    }
+
+    refreshSourceList();
+    refreshMicStatus();
+    Q_EMIT virtualMicChanged();
 }
 
 void SettingsDialog::refreshMicStatus()

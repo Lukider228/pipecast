@@ -1,5 +1,7 @@
 #include "ui/WaveformWidget.h"
 
+#include "ui/TimeFormat.h"
+
 #include <QContextMenuEvent>
 #include <QMenu>
 #include <QMouseEvent>
@@ -17,20 +19,6 @@ constexpr int kRulerHeight = 14;
 
 /// Половина ширины кликабельной зоны флажка.
 constexpr int kCueGrab = 7;
-
-QString formatTime(qint64 ms)
-{
-    const qint64 totalSeconds = ms / 1000;
-    const qint64 minutes = totalSeconds / 60;
-    const qint64 seconds = totalSeconds % 60;
-    if (minutes >= 60) {
-        return QStringLiteral("%1:%2:%3")
-            .arg(minutes / 60)
-            .arg(minutes % 60, 2, 10, QLatin1Char('0'))
-            .arg(seconds, 2, 10, QLatin1Char('0'));
-    }
-    return QStringLiteral("%1:%2").arg(minutes).arg(seconds, 2, 10, QLatin1Char('0'));
-}
 
 } // namespace
 
@@ -247,10 +235,10 @@ void WaveformWidget::paintEvent(QPaintEvent *)
     if (total > 0) {
         painter.setPen(pal.color(QPalette::Disabled, QPalette::Text));
         const QString elapsed = (m_playFrames >= 0)
-            ? formatTime(m_playFrames * 1000 / kSampleRate) + QStringLiteral(" / ")
+            ? formatPosition(m_playFrames * 1000 / kSampleRate) + QStringLiteral(" / ")
             : QString();
         painter.drawText(wave.adjusted(4, 2, -4, -2), Qt::AlignRight | Qt::AlignTop,
-                         elapsed + formatTime(total));
+                         elapsed + formatPosition(total));
     }
 }
 
@@ -297,7 +285,7 @@ void WaveformWidget::mouseMoveEvent(QMouseEvent *event)
         m_scrubMs = msAtX(event->pos().x());
         update();
         Q_EMIT scrubbed(m_scrubMs, false);
-        QToolTip::showText(event->globalPosition().toPoint(), formatTime(m_scrubMs), this);
+        QToolTip::showText(event->globalPosition().toPoint(), formatPosition(m_scrubMs), this);
         return;
     }
 
@@ -313,10 +301,10 @@ void WaveformWidget::mouseMoveEvent(QMouseEvent *event)
     if (cue >= 0 && m_sound) {
         const CuePoint &point = m_sound->cuePoints().at(cue);
         QToolTip::showText(event->globalPosition().toPoint(),
-                           tr("%1 — %2").arg(point.name, formatTime(point.positionMs)),
+                           tr("%1 — %2").arg(point.name, formatPosition(point.positionMs)),
                            this);
     } else if (totalMs() > 0) {
-        QToolTip::showText(event->globalPosition().toPoint(), formatTime(msAtX(x)), this);
+        QToolTip::showText(event->globalPosition().toPoint(), formatPosition(msAtX(x)), this);
     }
 
     QWidget::mouseMoveEvent(event);
@@ -366,7 +354,7 @@ void WaveformWidget::contextMenuEvent(QContextMenuEvent *event)
     } else {
         const qint64 ms = msAtX(event->pos().x());
 
-        QAction *add = menu.addAction(tr("Поставить точку старта здесь (%1)").arg(formatTime(ms)));
+        QAction *add = menu.addAction(tr("Поставить точку старта здесь (%1)").arg(formatPosition(ms)));
         connect(add, &QAction::triggered, this, [this, ms] { Q_EMIT cueAddRequested(ms); });
 
         if (m_sound->defaultCue() >= 0) {

@@ -66,10 +66,13 @@ add_executable(pipecast
     src/core/Sound.cpp
     src/core/SoundLibrary.cpp
 
+    src/net/SoundCatalog.cpp
+
     src/input/HotkeyClient.cpp
     src/input/KeyNames.cpp
 
     src/ui/BroadcastPage.cpp
+    src/ui/CatalogWindow.cpp
     src/ui/CategoryBar.cpp
     src/ui/Theme.cpp
     src/ui/SoundGrid.cpp

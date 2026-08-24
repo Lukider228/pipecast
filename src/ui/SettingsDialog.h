@@ -4,6 +4,7 @@
 
 class QCheckBox;
 class QLabel;
+class QComboBox;
 class QLineEdit;
 class QPushButton;
 
@@ -38,11 +39,15 @@ Q_SIGNALS:
     void hotkeyBindingsChanged();
     /// Схема поменялась — нарисованное вручную надо обновить.
     void appearanceChanged();
+    /// Вид плиток переключили.
+    void tileStyleChanged(const QString &style);
 
 private Q_SLOTS:
     void refreshMicStatus();
     void repairVirtualMic();
     void chooseFolder();
+    void applyMicSource();
+    void refreshSourceList();
 
 private:
     /// Разделы. Каждый — отдельная страница в боковом списке.
@@ -59,6 +64,9 @@ private:
     QCheckBox   *m_monitorBox   = nullptr;
     QCheckBox   *m_singleBox    = nullptr;
     QLabel      *m_micStatus    = nullptr;
+    QComboBox   *m_micSource    = nullptr;
+    QLabel      *m_micLive      = nullptr;
+    QPushButton *m_micApply     = nullptr;
     QPushButton *m_repairButton = nullptr;
 };
 

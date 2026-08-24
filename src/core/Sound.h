@@ -37,6 +37,11 @@ public:
     qint64 durationMs() const { return m_durationMs; }
     void setDurationMs(qint64 ms) { m_durationMs = ms; }
 
+    /// Своя картинка для плитки. Пустой путь — картинки нет, тогда в
+    /// квадратном виде рисуется первая буква названия.
+    const QString &imagePath() const { return m_imagePath; }
+    void setImagePath(const QString &path) { m_imagePath = path; }
+
     /// Персональная громкость звука, 0.0…2.0. Нужна, чтобы подтянуть
     /// тихие записи до остальных, не трогая общий уровень.
     float gain() const { return m_gain; }
@@ -82,6 +87,7 @@ private:
 
     qint64 m_durationMs = 0;
     float  m_gain       = 1.0f;
+    QString m_imagePath;
 
     QList<CuePoint> m_cuePoints;
     int             m_defaultCue = -1;

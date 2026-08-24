@@ -41,6 +41,31 @@ void SoundTile::setDuration(const QString &duration)
     if (m_duration != duration) { m_duration = duration; update(); }
 }
 
+void SoundTile::setSquare(bool square)
+{
+    if (m_square != square) {
+        m_square = square;
+        update();
+    }
+}
+
+void SoundTile::setImagePath(const QString &path)
+{
+    if (m_imagePath == path) {
+        return;
+    }
+    m_imagePath = path;
+    m_image = path.isEmpty() ? QPixmap() : QPixmap(path);
+    update();
+}
+
+bool SoundTile::isShortcutArea(const QPoint &point) const
+{
+    // Только в квадратном виде: в строчном на этом месте ничего нет.
+    // Полоса та же, что рисуется в paintEvent, — нижние 15 пикселей.
+    return m_square && point.y() >= height() - 15;
+}
+
 void SoundTile::setShortcut(const QString &text)
 {
     if (m_shortcut != text) { m_shortcut = text; update(); }
@@ -130,15 +155,22 @@ void SoundTile::paintEvent(QPaintEvent *)
 
     QPainterPath shape;
     shape.addRoundedRect(body, 8, 8);
-    painter.fillPath(shape, background);
 
-    if (m_hovered && !m_playing && !m_dragging) {
-        painter.setPen(QPen(blend(kAccentColor(), Qt::white, 0.25), 1));
-        painter.drawPath(shape);
+    // В квадратном виде карточку не заливаем: там фоном служит само
+    // полотно, а состояние показывает обводка вокруг картинки.
+    if (!m_square) {
+        painter.fillPath(shape, background);
     }
-    if (m_editMode && !m_dragging) {
-        painter.setPen(QPen(blend(kAccentColor(), Qt::white, 0.45), 1, Qt::DashLine));
-        painter.drawPath(shape);
+
+    if (!m_square) {
+        if (m_hovered && !m_playing && !m_dragging) {
+            painter.setPen(QPen(blend(kAccentColor(), Qt::white, 0.25), 1));
+            painter.drawPath(shape);
+        }
+        if (m_editMode && !m_dragging) {
+            painter.setPen(QPen(blend(kAccentColor(), Qt::white, 0.45), 1, Qt::DashLine));
+            painter.drawPath(shape);
+        }
     }
 
     // Играющий получает яркую полосу слева — её видно боковым зрением.
@@ -148,6 +180,104 @@ void SoundTile::paintEvent(QPaintEvent *)
         painter.fillPath(bar, QColor(0xFF, 0xC4, 0x4D));
     }
 
+    const QColor textColor = (m_playing || m_selected || m_dragging)
+        ? QColor(Qt::white)
+        : pal.color(QPalette::Text);
+
+    // --- квадратный вид ----------------------------------------------------
+    //
+    // Устроен как на пультах вроде Voicemod: картинка отдельным блоком
+    // сверху, под ней имя, ещё ниже — клавиша. Раньше имя лежало ПОВЕРХ
+    // картинки, и получалось, что оба спорят за одно место: подпись мешала
+    // разглядеть изображение, а изображение — прочитать подпись.
+    //
+    // Карточку под всем этим не заливаем: фоном служит само полотно, а
+    // состояние показывает обводка вокруг картинки. Так плитка выглядит
+    // не кнопкой с картинкой внутри, а самой картинкой.
+    if (m_square) {
+        const int side = qMin(body.width() - 20, body.height() - 42);
+        const QRect art((body.width() - side) / 2, body.top() + 6, side, side);
+
+        QPainterPath artShape;
+        artShape.addRoundedRect(art, 10, 10);
+
+        if (!m_image.isNull()) {
+            painter.save();
+            painter.setClipPath(artShape);
+            // Заполняем с обрезкой: картинки бывают любых пропорций,
+            // а место под них квадратное.
+            const QPixmap scaled = m_image.scaled(art.size(), Qt::KeepAspectRatioByExpanding,
+                                                  Qt::SmoothTransformation);
+            painter.drawPixmap(art.center() - QPoint(scaled.width() / 2, scaled.height() / 2),
+                               scaled);
+            painter.restore();
+        } else {
+            // Картинки нет — заливка и крупная первая буква. Пустой
+            // прямоугольник читался бы как незагрузившийся.
+            painter.fillPath(artShape, idle);
+
+            QFont huge = font();
+            huge.setPointSizeF(huge.pointSizeF() * 2.2);
+            huge.setBold(true);
+            painter.setFont(huge);
+
+            QColor letter = pal.color(QPalette::Text);
+            letter.setAlphaF(0.35f);
+            painter.setPen(letter);
+            painter.drawText(art, Qt::AlignCenter, m_title.left(1).toUpper());
+        }
+
+        // Состояние — обводкой по картинке, а не заливкой всей плитки.
+        QColor ring;
+        if (m_playing)       ring = kAccentColor();
+        else if (m_dragging) ring = blend(kAccentColor(), Qt::white, 0.3);
+        else if (m_selected) ring = kAccentColor();
+        else if (m_hovered)  ring = blend(kAccentColor(), pal.color(QPalette::Base), 0.45);
+
+        if (ring.isValid()) {
+            painter.setPen(QPen(ring, m_playing ? 3 : 2));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRoundedRect(art.adjusted(1, 1, -1, -1), 9, 9);
+        }
+
+        // Флажок точки старта — уголком на картинке, как метка.
+        if (m_hasCue) {
+            painter.setPen(QColor(0xFF, 0xC4, 0x4D));
+            painter.drawText(art.adjusted(6, 4, 0, 0), Qt::AlignLeft | Qt::AlignTop,
+                             QStringLiteral("⚑"));
+        }
+
+        // --- имя ---
+        QFont nameFont = font();
+        nameFont.setPointSizeF(nameFont.pointSizeF() * 0.9);
+        painter.setFont(nameFont);
+        painter.setPen(pal.color(QPalette::Text));
+
+        const QRect nameRect(body.left() + 3, art.bottom() + 5, body.width() - 6, 16);
+        painter.drawText(nameRect, Qt::AlignHCenter | Qt::AlignVCenter,
+                         QFontMetrics(nameFont).elidedText(m_title, Qt::ElideRight,
+                                                           nameRect.width()));
+
+        // --- клавиша ---
+        //
+        // Когда её нет, зовём назначить — как в Voicemod. Пустая строка
+        // на этом месте выглядела бы просто пустой, а так видно, что
+        // сюда можно нажать.
+        QFont keyFont = font();
+        keyFont.setPointSizeF(keyFont.pointSizeF() * 0.8);
+        painter.setFont(keyFont);
+
+        QColor keyColor = m_shortcut.isEmpty() ? pal.color(QPalette::Text)
+                                               : kAccentColor();
+        keyColor.setAlphaF(m_shortcut.isEmpty() ? 0.45f : 0.95f);
+        painter.setPen(keyColor);
+
+        painter.drawText(QRect(body.left() + 3, nameRect.bottom() + 1, body.width() - 6, 14),
+                         Qt::AlignHCenter | Qt::AlignVCenter,
+                         m_shortcut.isEmpty() ? tr("клавиша") : m_shortcut);
+        return;
+    }
+
     // --- текст -------------------------------------------------------------
     //
     // Две строки, а не одна. Раньше название и подписи делили одну строку
@@ -155,9 +285,6 @@ void SoundTile::paintEvent(QPaintEvent *)
     // оставалось «Сирена кор…». Теперь название занимает всю ширину, а
     // пометки уходят под него и никого не теснят. Высота плитки прежняя —
     // 44 пикселя на две строки хватает с запасом.
-    const QColor textColor = (m_playing || m_selected || m_dragging)
-        ? QColor(Qt::white)
-        : pal.color(QPalette::Text);
 
     QFont badgeFont = font();
     badgeFont.setPointSizeF(badgeFont.pointSizeF() * 0.85);
