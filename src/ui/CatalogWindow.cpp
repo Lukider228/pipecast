@@ -102,6 +102,13 @@ private:
 /// Here the text is elided to the actual width, and the label itself
 /// agrees to be any size: the row dictates the size rather than the
 /// text.
+///
+/// The status line at the bottom of the window has the same trouble, and
+/// it is worse there: it demands its width from the window itself. The
+/// longest hint runs to 640 px, and the window is 640 px wide instead of
+/// 560 — the whole catalog is stretched by one sentence. In Russian the
+/// same sentence took 515 px and fitted, so nothing showed until the
+/// translation.
 class ElidedLabel : public QLabel {
 public:
     ElidedLabel(const QString &text, QWidget *parent)
@@ -110,6 +117,15 @@ public:
     {
         setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         setMinimumWidth(0);
+    }
+
+    /// The full text, of which whatever fits is shown. The rest goes into
+    /// the tooltip: a message cut short must still be readable somehow.
+    void setFullText(const QString &text)
+    {
+        m_full = text;
+        setToolTip(text);
+        QLabel::setText(fontMetrics().elidedText(m_full, Qt::ElideRight, width()));
     }
 
 protected:
@@ -366,11 +382,16 @@ CatalogWindow::CatalogWindow(Settings *settings, SoundLibrary *library, AudioEng
     // caption changed to the short "Listening…" the line collapsed from
     // two to one — and the whole list jumped up under the cursor with
     // it.
-    m_status = new QLabel(this);
-    m_status->setWordWrap(false);
-    m_status->setEnabled(false);
-    m_status->setTextFormat(Qt::PlainText);
-    m_status->setFixedHeight(m_status->fontMetrics().height());
+    //
+    // Eliding, so that the line takes its width from the window rather
+    // than giving the window its own: the longest hint here is wider than
+    // the whole catalog.
+    auto *status = new ElidedLabel(QString(), this);
+    status->setWordWrap(false);
+    status->setEnabled(false);
+    status->setTextFormat(Qt::PlainText);
+    status->setFixedHeight(status->fontMetrics().height());
+    m_status = status;
     root->addWidget(m_status);
 
     // --- the list of hits --------------------------------------------------
@@ -465,7 +486,10 @@ void CatalogWindow::runSearch()
 
 void CatalogWindow::setStatus(const QString &text)
 {
-    m_status->setText(text);
+    // static_cast rather than qobject_cast: ElidedLabel has no Q_OBJECT,
+    // and that is deliberate. The cast is safe — m_status is created right
+    // here in the constructor and is nothing else.
+    static_cast<ElidedLabel *>(m_status)->setFullText(text);
 }
 
 void CatalogWindow::clearRows()
