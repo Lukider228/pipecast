@@ -18,16 +18,18 @@ namespace {
 
 constexpr const char *kApiList = "https://www.myinstants.com/api/v1/instants/";
 
-/// Больше двадцати мегабайт в каталоге мемных звуков не бывает: типичный
-/// файл — двадцать килобайт. Потолок стоит на случай, если по ссылке
-/// окажется что-то совсем другое, а не чтобы кого-то ограничить.
+/// Nothing in a catalog of meme sounds runs past twenty megabytes: a
+/// typical file is twenty kilobytes. The ceiling is there in case a link
+/// turns out to point at something else entirely, not to restrict
+/// anyone.
 constexpr qint64 kMaxBytes = 20 * 1024 * 1024;
 
 QNetworkRequest makeRequest(const QUrl &url)
 {
     QNetworkRequest request(url);
-    // Представляемся честно: по имени видно, кто пришёл, и при желании
-    // нас можно отличить от браузера в их логах.
+    // We introduce ourselves honestly: the name shows who came calling,
+    // and we can be told apart from a browser in their logs if anyone
+    // cares to.
     request.setHeader(QNetworkRequest::UserAgentHeader,
                       QStringLiteral("Pipecast/0.1 (+https://github.com/Lukider228/pipecast)"));
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
@@ -72,9 +74,10 @@ void SoundCatalog::abortPending()
 
 void SoundCatalog::fetchPage()
 {
-    // Прошлую страницу бросаем: пока человек печатает или листает, ответы
-    // возвращаются не в том порядке, в каком уходили, и без отмены в
-    // списке оказывалась выдача по позапрошлому нажатию.
+    // The previous page is dropped: while a person types or pages
+    // through, the answers come back in a different order from the one
+    // they went out in, and without cancelling, the list ended up showing
+    // the results of the press before last.
     abortPending();
 
     m_slots.resize(kChunksPerPage);
@@ -82,13 +85,15 @@ void SoundCatalog::fetchPage()
     m_pending = kChunksPerPage;
 
     for (int slot = 0; slot < kChunksPerPage; ++slot) {
-        // Фигурные скобки, а не круглые: с круглыми это объявление функции,
-        // а не переменной — компилятор читает их именно так.
+        // Braces rather than parentheses: with parentheses this is a
+        // function declaration rather than a variable — that is exactly
+        // how the compiler reads it.
         QUrl url{QString::fromLatin1(kApiList)};
         QUrlQuery params;
         if (!m_query.isEmpty()) {
-            // Именно name: search, q, sort, category и tags этот интерфейс
-            // молча игнорирует и отдаёт всё подряд — проверено.
+            // name specifically: search, q, sort, category and tags are
+            // silently ignored by this interface, which hands back
+            // everything regardless — verified.
             params.addQueryItem(QStringLiteral("name"), m_query);
         }
         params.addQueryItem(QStringLiteral("page"),
@@ -105,8 +110,8 @@ void SoundCatalog::fetchPage()
 
 void SoundCatalog::handleChunk(QNetworkReply *reply, int slot)
 {
-    // Кусок мог прийти уже после того, как страницу сменили: тогда его
-    // место занято другим запросом, и результат нам не нужен.
+    // A piece may arrive after the page has already changed: its place is
+    // then taken by another request, and the result is of no use to us.
     if (slot >= m_replies.size() || m_replies.at(slot) != reply) {
         reply->deleteLater();
         return;
@@ -117,13 +122,13 @@ void SoundCatalog::handleChunk(QNetworkReply *reply, int slot)
     --m_pending;
 
     if (reply->error() == QNetworkReply::OperationCanceledError) {
-        return; // отменили сами, это не поломка
+        return; // we cancelled it ourselves, this is not a breakage
     }
 
     if (reply->error() != QNetworkReply::NoError) {
-        // Одна недоехавшая страница из пяти — не повод хоронить всю
-        // выдачу: показываем то, что пришло. Ругаемся, только если не
-        // пришло вообще ничего.
+        // One page out of five failing to arrive is no reason to bury the
+        // whole result: we show what did come. We complain only if nothing
+        // arrived at all.
         if (m_pending == 0) {
             finishPageIfReady();
         }
@@ -156,13 +161,14 @@ void SoundCatalog::handleChunk(QNetworkReply *reply, int slot)
         entry.color       = object.value(QStringLiteral("color")).toString().trimmed();
         entry.slug        = object.value(QStringLiteral("slug")).toString().trimmed();
         entry.imageUrl    = object.value(QStringLiteral("image")).toString().trimmed();
-        // В JSON отсутствие картинки приезжает словом «None», а не пустотой.
+        // In the JSON a missing picture arrives as the word "None" rather
+        // than as emptiness.
         if (entry.imageUrl == QLatin1String("None")) {
             entry.imageUrl.clear();
         }
 
-        // Запись без ссылки на звук бесполезна: показать её значит
-        // предложить нажать на то, что ничего не сделает.
+        // An entry with no link to a sound is useless: showing it means
+        // offering something to press that will do nothing.
         if (!entry.name.isEmpty() && entry.soundUrl.startsWith(QLatin1String("http"))) {
             entries.append(entry);
         }
@@ -186,7 +192,7 @@ void SoundCatalog::finishPageIfReady()
     m_pageCount = m_total > 0 ? (m_total + kPageSize - 1) / kPageSize : 1;
 
     if (page.isEmpty() && m_total == 0) {
-        Q_EMIT failed(tr("Каталог не ответил."));
+        Q_EMIT failed(tr("The catalog did not answer."));
         return;
     }
 
@@ -211,7 +217,7 @@ void SoundCatalog::fetchImage(const QString &url)
     connect(reply, &QNetworkReply::finished, this, [this, reply, url] {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) {
-            return; // картинка украшение, из-за неё шуметь незачем
+            return; // a picture is decoration, no reason to make noise over it
         }
         const QByteArray body = reply->readAll();
         if (!body.isEmpty() && body.size() <= kMaxBytes) {
@@ -224,15 +230,17 @@ QString SoundCatalog::fileNameFor(const QString &name, const QString &sourceUrl)
 {
     QString base = name;
 
-    // Всё, что ломает пути или мешает в файловом менеджере. Кириллицу и
-    // пробелы оставляем: имена звуков у нас и так на любом языке.
+    // Everything that breaks paths or gets in the way in a file manager.
+    // Non-Latin scripts and spaces are kept: our sound names are in
+    // whatever language anyway.
     static const QString forbidden = QStringLiteral("/\\:*?\"<>|");
     for (const QChar &bad : forbidden) {
         base.replace(bad, QLatin1Char('_'));
     }
     base = base.simplified();
 
-    // Точка в начале спрятала бы файл, а пустое имя не имя вовсе.
+    // A leading dot would hide the file, and an empty name is no name at
+    // all.
     while (base.startsWith(QLatin1Char('.'))) {
         base.remove(0, 1);
     }
@@ -255,8 +263,8 @@ void SoundCatalog::download(const Entry &entry, const QString &targetDir)
 
     QString path = QDir(targetDir).filePath(fileNameFor(entry.name, entry.soundUrl));
 
-    // Не затираем чужое: если такое имя уже есть, дописываем номер.
-    // Иначе второй «BRUH» молча съел бы первый.
+    // Do not overwrite anyone else's: if the name is taken, append a
+    // number. Otherwise a second "BRUH" would silently eat the first.
     if (QFile::exists(path)) {
         const QFileInfo info(path);
         for (int n = 2; n < 1000; ++n) {
@@ -281,13 +289,13 @@ void SoundCatalog::download(const Entry &entry, const QString &targetDir)
 
         const QByteArray body = reply->readAll();
         if (body.isEmpty() || body.size() > kMaxBytes) {
-            Q_EMIT downloadFailed(tr("По ссылке пришло не то, что ожидалось."));
+            Q_EMIT downloadFailed(tr("What arrived from the link was not what was expected."));
             return;
         }
 
         QFile file(path);
         if (!file.open(QIODevice::WriteOnly)) {
-            Q_EMIT downloadFailed(tr("Не удалось записать файл: %1").arg(path));
+            Q_EMIT downloadFailed(tr("Could not write the file: %1").arg(path));
             return;
         }
         file.write(body);
@@ -299,8 +307,8 @@ void SoundCatalog::download(const Entry &entry, const QString &targetDir)
 
 void SoundCatalog::fetchForPreview(const Entry &entry)
 {
-    // В рантайм-каталог, а не в папку со звуками: прослушанное и не
-    // добавленное не должно оседать в коллекции.
+    // Into the runtime directory rather than the sounds folder: what was
+    // listened to and not added should not settle into the collection.
     QString base = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
     if (base.isEmpty()) {
         base = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
@@ -310,7 +318,8 @@ void SoundCatalog::fetchForPreview(const Entry &entry)
 
     const QString path = QDir(dir).filePath(fileNameFor(entry.name, entry.soundUrl));
 
-    // Уже качали — играем то, что лежит, второй раз не ходим в сеть.
+    // Already downloaded — we play what is there and do not go to the
+    // network a second time.
     if (QFile::exists(path)) {
         Q_EMIT previewReady(path);
         return;
@@ -327,13 +336,13 @@ void SoundCatalog::fetchForPreview(const Entry &entry)
 
         const QByteArray body = reply->readAll();
         if (body.isEmpty() || body.size() > kMaxBytes) {
-            Q_EMIT downloadFailed(tr("По ссылке пришло не то, что ожидалось."));
+            Q_EMIT downloadFailed(tr("What arrived from the link was not what was expected."));
             return;
         }
 
         QFile file(path);
         if (!file.open(QIODevice::WriteOnly)) {
-            Q_EMIT downloadFailed(tr("Не удалось записать временный файл."));
+            Q_EMIT downloadFailed(tr("Could not write the temporary file."));
             return;
         }
         file.write(body);

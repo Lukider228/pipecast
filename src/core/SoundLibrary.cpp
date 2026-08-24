@@ -14,9 +14,9 @@
 namespace sp {
 namespace {
 
-/// Расширения, по которым сразу видно, что это звук. Список не
-/// исчерпывающий — файлы без расширения и с незнакомым проверяются
-/// по содержимому.
+/// The extensions that make it obvious straight away that this is audio.
+/// The list is not exhaustive — files with no extension or an unfamiliar
+/// one are checked by their contents.
 const QStringList kAudioSuffixes = {
     QStringLiteral("mp3"),  QStringLiteral("wav"),  QStringLiteral("ogg"),
     QStringLiteral("opus"), QStringLiteral("flac"), QStringLiteral("m4a"),
@@ -24,11 +24,11 @@ const QStringList kAudioSuffixes = {
     QStringLiteral("mp4"),  QStringLiteral("webm"), QStringLiteral("mkv"),
 };
 
-/// Похож ли файл на звук.
+/// Does the file look like audio?
 ///
-/// В папке со звуками может лежать файл вообще без расширения —
-/// такие файлы опознаём по содержимому, иначе они бы просто пропали
-/// из списка.
+/// The sounds folder may hold a file with no extension at all — those are
+/// identified by their contents, or they would simply vanish from the
+/// list.
 bool looksLikeAudio(const QFileInfo &info)
 {
     const QString suffix = info.suffix().toLower();
@@ -41,7 +41,7 @@ bool looksLikeAudio(const QFileInfo &info)
                                                   QMimeDatabase::MatchContent);
     const QString name = mime.name();
     return name.startsWith(QStringLiteral("audio/"))
-        || name.startsWith(QStringLiteral("video/")); // из видео берём дорожку
+        || name.startsWith(QStringLiteral("video/")); // from video we take the track
 }
 
 } // namespace
@@ -51,8 +51,9 @@ SoundLibrary::SoundLibrary(QObject *parent)
 {
     load();
 
-    // Файлы часто появляются пачкой (распаковал архив, скопировал папку).
-    // Пересканируем не на каждое событие, а один раз, когда всё утихло.
+    // Files often arrive in a batch (an archive unpacked, a folder
+    // copied). We rescan once everything has settled rather than on every
+    // event.
     m_rescanTimer.setSingleShot(true);
     m_rescanTimer.setInterval(400);
     connect(&m_rescanTimer, &QTimer::timeout, this, &SoundLibrary::rescan);
@@ -93,8 +94,8 @@ void SoundLibrary::save() const
 {
     QJsonObject sounds;
 
-    // Сначала кладём то, что помним про отсутствующие сейчас файлы,
-    // потом перекрываем актуальным состоянием.
+    // First put down what we remember about files that are missing right
+    // now, then overlay the current state on top.
     for (auto it = m_savedSettings.begin(); it != m_savedSettings.end(); ++it) {
         sounds.insert(it.key(), it.value());
     }
@@ -107,8 +108,8 @@ void SoundLibrary::save() const
         {QStringLiteral("sounds"), sounds},
     };
 
-    // Пишем через временный файл: если процесс умрёт в момент записи,
-    // старые настройки останутся целыми, а не превратятся в обрубок.
+    // Written through a temporary file: if the process dies mid-write,
+    // the old settings stay intact instead of turning into a stump.
     const QString path = settingsFilePath();
     QFile tmp(path + QStringLiteral(".tmp"));
     if (!tmp.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
@@ -138,8 +139,8 @@ void SoundLibrary::setRootPath(const QString &path)
 
 void SoundLibrary::rescan()
 {
-    // Запоминаем текущее состояние, чтобы пересканирование не сбросило
-    // только что расставленные точки старта.
+    // Remember the current state so that rescanning does not throw away
+    // cue points that were only just placed.
     for (const Sound &sound : m_sounds) {
         m_savedSettings.insert(sound.path(), sound.toJson());
     }
@@ -154,13 +155,14 @@ void SoundLibrary::rescan()
 
     scanDirectory(m_rootPath, QString());
 
-    // Настройки применяем до сортировки: порядок, расставленный
-    // перетаскиванием, хранится именно в них.
+    // The settings are applied before sorting: the order arranged by
+    // dragging is kept in them.
     applySavedSettings();
 
     std::sort(m_sounds.begin(), m_sounds.end(), [](const Sound &a, const Sound &b) {
         if (a.category() != b.category()) {
-            // Звуки из корня папки идут первыми, дальше подпапки по алфавиту.
+            // Sounds from the root of the folder come first, then the
+            // subfolders in alphabetical order.
             if (a.category().isEmpty()) {
                 return true;
             }
@@ -170,8 +172,9 @@ void SoundLibrary::rescan()
             return a.category().localeAwareCompare(b.category()) < 0;
         }
 
-        // Расставленные вручную идут в своём порядке и раньше остальных;
-        // всё, чего пользователь не трогал, — по алфавиту следом.
+        // The hand-arranged ones go in their own order and ahead of the
+        // rest; everything the user has not touched follows in
+        // alphabetical order.
         const bool aManual = a.order() >= 0;
         const bool bManual = b.order() >= 0;
         if (aManual != bManual) {
@@ -197,14 +200,15 @@ void SoundLibrary::scanDirectory(const QString &dir, const QString &category)
 
     for (const QFileInfo &info : entries) {
         if (info.isDir()) {
-            // Имя подпапки становится категорией; вложенные подпапки
-            // сливаются в категорию верхнего уровня, чтобы список
-            // не превращался в дерево ради дерева.
+            // A subfolder's name becomes a category; nested subfolders
+            // merge into the top-level category, so the list does not turn
+            // into a tree for the sake of being a tree.
             const QString sub = category.isEmpty() ? info.fileName() : category;
 
-            // Папку запоминаем сразу, ещё до того как узнаем, есть ли
-            // в ней звуки: пустая категория тоже должна быть видна,
-            // иначе в неё нечем перетащить первый звук.
+            // The folder is remembered at once, before we know whether
+            // there are any sounds in it: an empty category has to be
+            // visible too, or there is nothing to drag the first sound
+            // into.
             if (category.isEmpty() && !m_folders.contains(sub)) {
                 m_folders.append(sub);
             }
@@ -237,7 +241,7 @@ void SoundLibrary::applySavedSettings()
 
 QString SoundLibrary::rootCategoryLabel()
 {
-    return tr("Основная папка");
+    return tr("Main folder");
 }
 
 bool SoundLibrary::hasRootSounds() const
@@ -252,15 +256,16 @@ bool SoundLibrary::hasRootSounds() const
 
 QStringList SoundLibrary::categories() const
 {
-    // Источник правды — папки на диске, а не проставленные категории.
-    // Так всё, что ты делаешь в проводнике, сразу видно в приложении:
-    // создал папку — появилась вкладка, удалил — исчезла.
+    // The source of truth is the folders on disk rather than the
+    // categories set on sounds. That way everything you do in a file
+    // manager shows up in the application at once: create a folder and a
+    // tab appears, delete it and the tab is gone.
     QStringList result = m_folders;
     result.sort();
 
-    // Порядок, расставленный пользователем, важнее алфавита. Категории,
-    // которых он не трогал, идут следом — иначе новая подпапка пропала бы
-    // из виду до тех пор, пока её не переставят вручную.
+    // The order the user arranged matters more than the alphabet.
+    // Categories they have not touched follow after — otherwise a new
+    // subfolder would stay out of sight until it was moved by hand.
     if (!m_categoryOrder.isEmpty()) {
         QStringList ordered;
         for (const QString &category : m_categoryOrder) {
@@ -272,8 +277,8 @@ QStringList SoundLibrary::categories() const
         result = ordered;
     }
 
-    // Корневая папка идёт первой всегда: это не подпапка, а «всё
-    // остальное», и её место в начале списка.
+    // The root folder always comes first: it is not a subfolder but
+    // "everything else", and its place is at the head of the list.
     result.prepend(rootCategoryLabel());
     return result;
 }
@@ -309,25 +314,25 @@ bool SoundLibrary::renameSound(int soundIndex, const QString &newTitle, QString 
         return true;
     }
     if (trimmed.contains(QLatin1Char('/'))) {
-        return fail(tr("В имени файла не может быть косой черты."));
+        return fail(tr("A file name cannot contain a slash."));
     }
 
     const QFileInfo info(sound->path());
 
-    // Расширение сохраняем: оно часть файла, а не имени звука, и терять
-    // его при переименовании нельзя.
+    // The extension is preserved: it belongs to the file rather than to
+    // the sound's name, and must not be lost in a rename.
     const QString suffix = info.suffix().isEmpty() ? QString()
                                                    : QLatin1Char('.') + info.suffix();
     const QString target = info.absolutePath() + QLatin1Char('/') + trimmed + suffix;
 
     if (QFile::exists(target)) {
-        return fail(tr("Файл с таким именем уже есть в этой папке."));
+        return fail(tr("A file with that name is already in this folder."));
     }
     if (!QFile::rename(sound->path(), target)) {
-        return fail(tr("Не удалось переименовать файл."));
+        return fail(tr("The file could not be renamed."));
     }
 
-    // Настройки привязаны к пути, а путь только что изменился.
+    // The settings are keyed by path, and the path has just changed.
     QJsonObject settings = sound->toJson();
     settings.remove(QStringLiteral("title"));
     m_savedSettings.remove(sound->path());
@@ -355,7 +360,7 @@ bool SoundLibrary::renameCategory(const QString &oldName, const QString &newName
         return false;
     }
     if (trimmed.contains(QLatin1Char('/'))) {
-        return fail(tr("В имени папки не может быть косой черты."));
+        return fail(tr("A folder name cannot contain a slash."));
     }
     if (m_rootPath.isEmpty()) {
         return false;
@@ -365,13 +370,14 @@ bool SoundLibrary::renameCategory(const QString &oldName, const QString &newName
     const QString newPath = m_rootPath + QLatin1Char('/') + trimmed;
 
     if (QFileInfo::exists(newPath)) {
-        return fail(tr("Папка «%1» уже существует.").arg(trimmed));
+        return fail(tr("The folder \"%1\" already exists.").arg(trimmed));
     }
     if (!QDir().rename(oldPath, newPath)) {
-        return fail(tr("Не удалось переименовать папку на диске."));
+        return fail(tr("The folder could not be renamed on disk."));
     }
 
-    // Переносим настройки всех звуков этой категории на новые пути.
+    // Move the settings of every sound in this category over to the new
+    // paths.
     const QStringList keys = m_savedSettings.keys();
     for (const QString &key : keys) {
         if (key.startsWith(oldPath + QLatin1Char('/'))) {
@@ -381,7 +387,8 @@ bool SoundLibrary::renameCategory(const QString &oldName, const QString &newName
         }
     }
 
-    // И в порядке вкладок тоже — иначе категория уехала бы в конец.
+    // And in the tab order too — otherwise the category would move to the
+    // end.
     const int position = m_categoryOrder.indexOf(oldName);
     if (position >= 0) {
         m_categoryOrder[position] = trimmed;
@@ -432,8 +439,8 @@ QStringList SoundLibrary::importFiles(const QStringList &paths, const QString &c
 
         QString target = targetDir + QLatin1Char('/') + info.fileName();
 
-        // Не затираем то, что уже лежит: дописываем номер, как это делает
-        // файловый менеджер.
+        // Do not overwrite what is already there: append a number, the
+        // way a file manager does.
         if (QFile::exists(target)) {
             const QString base = info.suffix().isEmpty() ? info.fileName() : info.completeBaseName();
             const QString suffix = info.suffix().isEmpty()
@@ -466,8 +473,9 @@ void SoundLibrary::reorderCategory(const QString &category, const QStringList &p
         }
     }
 
-    // Пересортировываем на месте, не перечитывая папку: пересканирование
-    // здесь стоило бы обхода диска и мигания списка на ровном месте.
+    // Re-sorted in place without rereading the folder: a rescan here
+    // would cost a walk over the disk and make the list flicker for
+    // nothing.
     std::sort(m_sounds.begin(), m_sounds.end(), [](const Sound &a, const Sound &b) {
         if (a.category() != b.category()) {
             if (a.category().isEmpty()) {
@@ -511,11 +519,11 @@ bool SoundLibrary::moveToCategory(int soundIndex, const QString &category)
     const QString target = targetDir + QLatin1Char('/') + info.fileName();
 
     if (QFile::exists(target)) {
-        return false; // не затираем чужой файл с тем же именем
+        return false; // do not overwrite someone else's file of the same name
     }
 
-    // Переносим настройки вместе с файлом: точки старта и громкость
-    // привязаны к пути, а путь только что изменился.
+    // The settings move along with the file: cue points and volume are
+    // keyed by path, and the path has just changed.
     const QJsonObject settings = sound->toJson();
 
     if (!QFile::rename(sound->path(), target)) {
@@ -524,8 +532,8 @@ bool SoundLibrary::moveToCategory(int soundIndex, const QString &category)
 
     m_savedSettings.remove(sound->path());
     QJsonObject moved = settings;
-    // В новой категории свой порядок — пусть встанет в конец, а не
-    // на чужое место с прежним номером.
+    // The new category has an order of its own — let it go to the end
+    // rather than into someone else's place with its old number.
     moved.remove(QStringLiteral("order"));
     m_savedSettings.insert(target, moved);
 

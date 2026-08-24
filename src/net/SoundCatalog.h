@@ -9,91 +9,95 @@ class QNetworkReply;
 
 namespace sp {
 
-/// Каталог звуков Myinstants.
+/// The Myinstants sound catalog.
 ///
-/// Своего каталога у Pipecast нет и не предвидится: он означал бы сервер,
-/// деньги и модерацию. Зато у Myinstants есть официальный интерфейс,
-/// который сам себя описывает по адресу /api/v1/ — это не разбор чужих
-/// страниц, а документированный способ обращения, поэтому он не сломается
-/// от каждой их правки вёрстки.
+/// Pipecast has no catalog of its own and is not going to: that would mean
+/// a server, money and moderation. Myinstants, though, has an official
+/// interface that describes itself at /api/v1/ — this is not scraping
+/// someone's pages but a documented way of asking, so it will not break
+/// with every tweak they make to their markup.
 ///
-/// Что этот интерфейс УМЕЕТ: поиск по названию и номер страницы.
-/// Чего он НЕ умеет, хотя на сайте это есть: сортировки, разделы и теги
-/// как фильтр. Параметры sort, ordering, category и tags он молча
-/// проглатывает и отдаёт ту же выдачу — проверено, результат не менялся.
-/// Поэтому городить их у себя было бы обманом.
+/// What that interface CAN do: search by name, and a page number.
+/// What it CANNOT do, although the site has it: sorting, sections, and
+/// tags as a filter. The sort, ordering, category and tags parameters are
+/// swallowed silently and give back the same results — verified, the
+/// output never changed. So building them on our side would be a
+/// pretence.
 ///
-/// Размер страницы у них жёстко десять записей, и попросить больше нельзя
-/// (page_size, limit, per_page — все игнорируются). Десять на окно —
-/// это полупустой список, поэтому одна НАША страница склеивается из
-/// нескольких ихних.
+/// Their page size is fixed at ten entries and cannot be raised
+/// (page_size, limit, per_page — all ignored). Ten to a window is a
+/// half-empty list, so ONE of our pages is stitched together from several
+/// of theirs.
 ///
-/// Никаких таймеров и опросов: запрос уходит по действию человека, ответ
-/// приходит событием.
+/// No timers and no polling: a request goes out on a person's action, and
+/// the answer arrives as an event.
 class SoundCatalog : public QObject {
     Q_OBJECT
 
 public:
-    /// Сколько их страниц идёт в одну нашу.
+    /// How many of their pages go into one of ours.
     static constexpr int kChunksPerPage = 5;
-    /// Сколько находок получается на нашей странице.
+    /// How many hits end up on one of our pages.
     static constexpr int kPageSize = 10 * kChunksPerPage;
 
-    /// Потолок выдачи. Измерено: любой широкий запрос («meme», «sound»,
-    /// «the», «a») и пустой запрос дают ровно 1800, сколько бы на сайте
-    /// ни лежало на самом деле. Значит это НЕ количество, а обрезка, и
-    /// выдавать её за итог поиска нельзя.
+    /// The ceiling on results. Measured: any broad query ("meme",
+    /// "sound", "the", "a") and an empty query all give exactly 1800, no
+    /// matter how much the site actually holds. So this is NOT a count but
+    /// a cut-off, and it must not be passed off as the search's total.
     static constexpr int kResultCap = 1800;
 
-    /// Одна находка.
+    /// One hit.
     struct Entry {
-        QString name;        ///< как называется
-        QString soundUrl;    ///< прямая ссылка на mp3
-        QString description; ///< бывает пустым
-        QString tags;        ///< бывают пустыми
-        QString color;       ///< «FF0000», цвет кнопки на их сайте
-        QString slug;        ///< для ссылки на страницу звука в каталоге
-        QString imageUrl;    ///< есть примерно у одной записи из десяти
+        QString name;        ///< what it is called
+        QString soundUrl;    ///< a direct link to the mp3
+        QString description; ///< can be empty
+        QString tags;        ///< can be empty
+        QString color;       ///< "FF0000", the button colour on their site
+        QString slug;        ///< for linking to the sound's page in the catalog
+        QString imageUrl;    ///< about one entry in ten has one
     };
 
-    /// Ссылка на страницу этого звука в каталоге.
+    /// A link to this sound's page in the catalog.
     static QString pageUrlFor(const Entry &entry);
 
     explicit SoundCatalog(QObject *parent = nullptr);
 
-    /// Искать по названию. Пустой запрос отдаёт то, что каталог показывает
-    /// на главной. Всегда открывает первую страницу.
+    /// Search by name. An empty query gives back what the catalog shows on
+    /// its front page. Always opens the first page.
     void search(const QString &query);
 
-    /// Перейти на страницу, считая с единицы.
+    /// Go to a page, counting from one.
     void openPage(int page);
 
     int currentPage() const { return m_page; }
     int pageCount() const { return m_pageCount; }
-    /// Сколько всего нашлось. Показывать обязательно: без этой цифры
-    /// непонятно, сузил запрос выдачу или каталог отдал всё подряд, —
-    /// а по числу страниц это неотличимо.
+    /// How many were found in total. Showing it is mandatory: without
+    /// that number there is no telling whether the query narrowed the
+    /// results or the catalog handed back everything — and the page count
+    /// cannot distinguish the two.
     int totalFound() const { return m_total; }
-    /// Упёрлись ли в потолок — тогда число находок ничего не значит.
+    /// Whether we hit the ceiling — in which case the number of hits
+    /// means nothing.
     bool isCapped() const { return m_total >= kResultCap; }
     bool isBusy() const { return m_pending > 0; }
 
-    /// Скачать звук в указанную папку. Имя файла делается из названия.
+    /// Download a sound into the given folder. The file name is made from
+    /// the title.
     void download(const Entry &entry, const QString &targetDir);
 
-    /// Скачать во временный файл, чтобы послушать до добавления.
+    /// Download into a temporary file, to listen before adding.
     void fetchForPreview(const Entry &entry);
 
-    /// Забрать картинку записи. Ответ придёт сигналом imageReady().
-    /// Картинки есть далеко не у всех, поэтому запрашиваются точечно,
-    /// а не пачкой на всю страницу.
+    /// Fetch an entry's picture. The answer arrives as an imageReady()
+    /// signal. Far from every entry has one, so they are requested one at
+    /// a time rather than in a batch for the whole page.
     void fetchImage(const QString &url);
 
-    /// Превратить название в пригодное имя файла.
+    /// Turn a title into a usable file name.
     static QString fileNameFor(const QString &name, const QString &sourceUrl);
 
 Q_SIGNALS:
-    /// Пришла страница целиком, склеенная из нескольких запросов.
+    /// A whole page has arrived, stitched together from several requests.
     void results(const QList<Entry> &entries, int page, int pageCount);
     void failed(const QString &reason);
 
@@ -114,14 +118,15 @@ private:
     int     m_page      = 1;
     int     m_pageCount = 1;
 
-    /// Куски будущей страницы. Держим по местам, а не в порядке ответов:
-    /// запросы уходят разом и возвращаются вразнобой, а список должен
-    /// остаться в том порядке, в каком его отдаёт каталог.
+    /// The pieces of the page being built. Kept by position rather than
+    /// in the order the answers arrive: the requests go out together and
+    /// come back in any order, while the list has to stay in the order the
+    /// catalog gives it.
     QList<QList<Entry>>   m_slots;
     QList<QNetworkReply *> m_replies;
     int m_pending = 0;
-    /// Общее число записей берём из первого же ответа: у всех кусков оно
-    /// одинаковое.
+    /// The total number of entries is taken from the very first answer:
+    /// it is the same in every piece.
     int m_total = 0;
 };
 

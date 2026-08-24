@@ -8,9 +8,9 @@
 
 namespace sp {
 
-/// Настройки приложения. Лежат в ~/.config/pipecastrc и пишутся сразу,
-/// чтобы падение или убийство процесса не съело только что выставленную
-/// громкость.
+/// The application's settings. They live in ~/.config/pipecastrc and are
+/// written straight away, so that a crash or a killed process does not eat
+/// a volume that was just set.
 class Settings : public QObject {
     Q_OBJECT
 
@@ -20,123 +20,130 @@ public:
     QString soundFolder() const;
     void setSoundFolder(const QString &path);
 
-    /// Громкость того, что слышит собеседник (0.0…2.0).
+    /// The volume of what the person on the other end hears (0.0…2.0).
     float micVolume() const;
     void setMicVolume(float value);
 
-    /// Громкость того, что слышишь ты сам (0.0…2.0).
+    /// The volume of what you hear yourself (0.0…2.0).
     float monitorVolume() const;
     void setMonitorVolume(float value);
 
-    /// Связаны ли ползунки. По умолчанию да — чтобы по своей громкости
-    /// было понятно, насколько громко звук уходит собеседнику. Развязать
-    /// можно, когда нужно приглушить звук себе, не трогая эфир.
+    /// Whether the sliders are linked. Yes by default — so that your own
+    /// volume tells you how loud the sound goes out to the other end. The
+    /// link can be broken when you want to quieten things for yourself
+    /// without touching the air.
     bool volumesLinked() const;
     void setVolumesLinked(bool linked);
 
-    /// Сколько памяти отдаём под декодированные звуки, в мегабайтах.
+    /// How much memory is given over to decoded sounds, in megabytes.
     int memoryBudgetMb() const;
     void setMemoryBudgetMb(int mb);
 
-    /// Проигрывать ли звук себе в наушники (независимо от микрофона).
+    /// Whether to play the sound into your own headphones (independently
+    /// of the microphone).
     bool monitorEnabled() const;
     void setMonitorEnabled(bool enabled);
 
-    /// Останавливать ли предыдущий звук при запуске нового.
+    /// Whether to stop the previous sound when a new one starts.
     bool singleSoundMode() const;
     void setSingleSoundMode(bool enabled);
 
-    /// Вкладка категории, открытая в прошлый раз. Пустая строка — «Все».
-    /// Отсутствие записи означает «ещё не выбирали» — тогда открывается
-    /// основная папка, а не «Все».
+    /// The category tab that was open last time. An empty string means
+    /// "All". No entry at all means "nothing has been chosen yet" — then
+    /// the main folder opens rather than "All".
     QString lastCategory() const;
     bool hasLastCategory() const;
     void setLastCategory(const QString &category);
 
-    /// Порядок вкладок категорий, расставленный вручную.
+    /// The order of the category tabs, arranged by hand.
     QStringList categoryOrder() const;
     void setCategoryOrder(const QStringList &order);
 
-    /// Размер и положение окна, чтобы оно открывалось там же, где закрыли.
+    /// The window's size and position, so it opens where it was closed.
     QByteArray windowGeometry() const;
     void setWindowGeometry(const QByteArray &geometry);
 
-    /// Уровень эфира в процентах. Свой, а не системный: PipeWire
-    /// применяет громкость приложения на входе приёмника, а мы берём
-    /// сигнал с выхода — то есть до регулятора. Повторить «как в
-    /// колонках» этим способом нельзя, поэтому уровень задаётся здесь.
+    /// The broadcast level in percent. Ours, not the system's: PipeWire
+    /// applies an application's volume at the sink's input, while we take
+    /// the signal from the output — that is, before the control. "The same
+    /// as in the speakers" cannot be reproduced that way, so the level is
+    /// set here.
     int broadcastLevel() const;
     void setBroadcastLevel(int percent);
 
-    /// Скорость синтеза речи, слов в минуту. Умолчание espeak — 175,
-    /// и на русском это неразборчивая скороговорка.
+    /// The speech synthesis rate in words per minute. espeak's default is
+    /// 175, and in Russian that is an unintelligible gabble.
     int speechRate() const;
     void setSpeechRate(int wordsPerMinute);
 
-    /// Была ли открыта строка синтеза. Открывать её заново при каждом
-    /// запуске — лишнее движение для того, кто ей пользуется постоянно.
+    /// Whether the speech bar was open. Opening it again at every start
+    /// is an extra move for someone who uses it all the time.
     bool speechBarOpen() const;
     void setSpeechBarOpen(bool open);
 
-    /// Выбранный голос синтеза.
+    /// The chosen synthesis voice.
     QString speechVoice() const;
     void setSpeechVoice(const QString &id);
 
-    /// Последние произнесённые фразы. Нужны, чтобы повторять их
-    /// стрелкой вверх, как в командной строке.
+    /// The phrases spoken most recently. They are there so you can repeat
+    /// them with the up arrow, as in a command line.
     QStringList speechHistory() const;
     void setSpeechHistory(const QStringList &phrases);
 
-    /// Приложения, которым разрешён эфир ретранслятора.
+    /// The applications allowed on the relay's air.
     ///
-    /// Именно разрешённые, а не запрещённые. Новая программа не попадает
-    /// в эфир, пока её не включат руками: список запрещённых означал бы,
-    /// что любое только что запущенное приложение начинает вещать без
-    /// ведома хозяина — а через микрофон это уходит собеседникам.
+    /// Allowed, note, not forbidden. A new program does not reach the air
+    /// until it is switched on by hand: a list of forbidden ones would
+    /// mean that any freshly started application begins broadcasting
+    /// without its owner's knowledge — and through the microphone that
+    /// goes out to whoever is listening.
     QStringList broadcastAllowed() const;
     void setBroadcastAllowed(const QStringList &apps);
 
-    /// Режим недопустимой громкости. Не сохраняется между запусками
-    /// намеренно: включённым его забывают, а обнаруживают уже в разговоре.
+    /// The outrageous-volume mode. Deliberately not kept between runs:
+    /// people forget it is on and find out mid-conversation.
     bool nuclearMode() const { return m_nuclear; }
     void setNuclearMode(bool on) { m_nuclear = on; }
 
-    /// Не давать клавишам цифрового блока срабатывать при выключенном
-    /// Num Lock. В играх нампадом управляют, и там Num Lock выключен —
-    /// без этого каждое движение стреляло бы звуком.
+    /// Do not let numeric keypad keys fire while Num Lock is off. People
+    /// steer with the numpad in games, and Num Lock is off there — without
+    /// this, every movement would fire a sound.
     ///
-    /// По умолчанию ВЫКЛЮЧЕНО, и это осознанный выбор. Состояние берётся
-    /// с лампочки клавиатуры, а она умеет расходиться с раскладкой: на
-    /// Wayland цифры или стрелки решает композитор, лампочка живёт своей
-    /// жизнью. При расхождении клавиши молчат без всякой видимой причины
-    /// — худший вид поломки. Пусть лучше включает тот, кому это нужно.
+    /// OFF by default, and that is a deliberate choice. The state is read
+    /// from the keyboard's LED, and the LED can disagree with the layout:
+    /// on Wayland the compositor decides between digits and arrows while
+    /// the light lives a life of its own. When they disagree, the keys go
+    /// silent for no visible reason — the worst kind of breakage. Better
+    /// that whoever needs it switches it on.
     bool numpadNeedsNumLock() const;
     void setNumpadNeedsNumLock(bool required);
 
-    /// Громкость прослушивания в каталоге, 0…150 %. Отдельная от
-    /// остальных: там звуки слушают мельком и подряд, а мемные записи
-    /// сведены до предела и по умолчанию бьют по ушам.
+    /// The preview volume in the catalog, 0…150 %. Separate from the
+    /// rest: there sounds are listened to in passing and one after
+    /// another, and meme recordings are mastered to the limit and hit the
+    /// ears by default.
     int catalogVolume() const;
     void setCatalogVolume(int percent);
 
-    /// Вид плиток: «rows» — строки во всю ширину, «squares» — квадраты
-    /// с картинками. Незнакомое значение откатывается к строкам.
+    /// The tile style: "rows" is full-width rows, "squares" is squares
+    /// with pictures. An unknown value falls back to rows.
     QString tileStyle() const;
     void setTileStyle(const QString &style);
 
-    /// Цветовая схема, идентификатор из Theme::schemes(). Незнакомое
-    /// значение молча вернётся к умолчанию.
+    /// The colour scheme, an id from Theme::schemes(). An unknown value
+    /// silently returns to the default.
     QString colorScheme() const;
     void setColorScheme(const QString &id);
 
-    /// Язык интерфейса: «en», «ru» или пустая строка — «как в системе».
-    /// Пустая по умолчанию: программа должна открываться на языке
-    /// системы, а не спрашивать об этом при первом запуске.
+    /// The interface language: "en", "ru", or an empty string for "as in
+    /// the system". Empty by default: the program should open in the
+    /// system's language rather than ask about it on first start.
     QString language() const;
     void setLanguage(const QString &code);
 
-    /// Действие → сочетание, например «stop-all» → «82», «play-selected»
-    /// → «ctrl+82». Формат разбирается parseCombo() из input/KeyNames.h.
+    /// Action → combination, for example "stop-all" → "82",
+    /// "play-selected" → "ctrl+82". The format is parsed by parseCombo()
+    /// from input/KeyNames.h.
     QHash<QString, QString> hotkeyBindings() const;
     void setHotkeyBindings(const QHash<QString, QString> &bindings);
 

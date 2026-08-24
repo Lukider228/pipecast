@@ -11,12 +11,13 @@
 
 namespace sp {
 
-/// Библиотека звуков: что лежит в папке плюс всё, что ты про эти звуки
-/// настроил (точки старта, громкость, горячая клавиша).
+/// The sound library: what lies in the folder plus everything you have
+/// set up about those sounds (cue points, volume, hotkey).
 ///
-/// Настройки живут отдельным JSON-файлом и привязаны к пути файла, а сама
-/// папка остаётся обычной папкой — можно кидать туда файлы как угодно,
-/// хоть из файлового менеджера, приложение подхватит их само.
+/// The settings live in a separate JSON file and are keyed by the file's
+/// path, while the folder stays an ordinary folder — you can throw files
+/// into it however you like, straight from a file manager, and the
+/// application picks them up by itself.
 class SoundLibrary : public QObject {
     Q_OBJECT
 
@@ -24,7 +25,7 @@ public:
     explicit SoundLibrary(QObject *parent = nullptr);
     ~SoundLibrary() override;
 
-    /// Пересканировать папку. Настройки существующих звуков сохраняются.
+    /// Rescan the folder. The settings of existing sounds are preserved.
     void setRootPath(const QString &path);
     QString rootPath() const { return m_rootPath; }
 
@@ -32,64 +33,64 @@ public:
 
     const QList<Sound> &sounds() const { return m_sounds; }
 
-    /// Категории = подпапки, плюс отдельный раздел для звуков, лежащих
-    /// прямо в корне папки. Без него корневые звуки было бы видно только
-    /// вместе со всеми остальными.
+    /// Categories = subfolders, plus a section of its own for the sounds
+    /// lying directly in the root of the folder. Without it the root
+    /// sounds would only be visible together with all the rest.
     QStringList categories() const;
 
-    /// Как называется раздел корневой папки в интерфейсе. У самих звуков
-    /// категория при этом остаётся пустой — это по-прежнему правда о том,
-    /// где они лежат.
+    /// What the root folder's section is called in the interface. The
+    /// sounds themselves keep an empty category — that is still the truth
+    /// about where they lie.
     static QString rootCategoryLabel();
 
-    /// Есть ли вообще звуки в корне.
+    /// Whether there are any sounds in the root at all.
     bool hasRootSounds() const;
 
     Sound *soundAt(int index);
     const Sound *soundAt(int index) const;
 
-    /// Индекс звука по пути файла, или −1.
+    /// A sound's index by its file path, or −1.
     int indexOfPath(const QString &path) const;
 
-    /// Добавить файлы, скопировав их в папку библиотеки.
-    /// Возвращает пути тех, что удалось добавить.
+    /// Add files by copying them into the library folder.
+    /// Returns the paths of those that were added successfully.
     QStringList importFiles(const QStringList &paths, const QString &category);
 
-    /// Запомнить новый порядок звуков внутри категории.
-    /// Список — пути в том порядке, в каком они теперь должны идти.
+    /// Remember a new order of sounds within a category.
+    /// The list holds the paths in the order they should go in now.
     void reorderCategory(const QString &category, const QStringList &pathsInOrder);
 
-    /// Перенести звук в другую категорию, то есть физически переложить
-    /// файл в соответствующую подпапку. Пустая категория — корень.
-    /// Возвращает false, если файл не удалось переместить.
+    /// Move a sound to another category, that is, physically move the
+    /// file into the corresponding subfolder. An empty category is the
+    /// root. Returns false if the file could not be moved.
     bool moveToCategory(int soundIndex, const QString &category);
 
-    /// Переименовать звук. Файл на диске переименовывается тоже —
-    /// библиотека и папка не должны расходиться.
-    /// Возвращает false, если такое имя уже занято.
-    /// Переименовывает звук вместе с файлом на диске.
-    /// `newPath` заполняется тем, куда файл в итоге лёг: после успеха
-    /// rescan() пересоздаёт объекты Sound, и прежний указатель трогать
-    /// уже нельзя.
+    /// Rename a sound. The file on disk is renamed as well — the library
+    /// and the folder must not drift apart.
+    /// Returns false if the name is already taken.
+    /// `newPath` is filled in with where the file ended up: on success
+    /// rescan() recreates the Sound objects, and the old pointer must not
+    /// be touched any more.
     bool renameSound(int soundIndex, const QString &newTitle, QString *error = nullptr,
                      QString *newPath = nullptr);
 
-    /// Переименовать категорию, то есть подпапку на диске.
-    /// Корневую переименовать нельзя.
+    /// Rename a category, that is, a subfolder on disk.
+    /// The root one cannot be renamed.
     bool renameCategory(const QString &oldName, const QString &newName, QString *error = nullptr);
 
-    /// Порядок вкладок, заданный пользователем. Категории, которых здесь
-    /// нет, идут после перечисленных по алфавиту.
+    /// The tab order set by the user. Categories not listed here come
+    /// after the listed ones, in alphabetical order.
     void setCategoryOrder(const QStringList &order);
     QStringList categoryOrder() const { return m_categoryOrder; }
 
-    /// Сохранить пользовательские настройки на диск.
+    /// Save the user's settings to disk.
     void save() const;
 
 Q_SIGNALS:
-    /// Список изменился целиком — интерфейсу надо перестроить модель.
+    /// The list has changed wholesale — the interface has to rebuild its
+    /// model.
     void libraryChanged();
-    /// Изменился один звук (точки старта, громкость, длительность).
+    /// One sound has changed (cue points, volume, duration).
     void soundChanged(int index);
 
 private:
@@ -101,14 +102,15 @@ private:
     QString      m_rootPath;
     QList<Sound> m_sounds;
 
-    /// Настройки по пути файла. Держим и для исчезнувших файлов: если
-    /// звук временно убрали из папки и вернули, точки старта не потеряются.
+    /// Settings keyed by file path. Kept for vanished files too: if a
+    /// sound was taken out of the folder for a while and brought back, the
+    /// cue points are not lost.
     QHash<QString, QJsonObject> m_savedSettings;
 
-    /// Подпапки, как они лежат на диске — включая пустые.
-    /// Категории берутся отсюда, а не из того, у каких звуков какая
-    /// категория проставлена: иначе только что созданная в проводнике
-    /// папка не появлялась бы, пока в неё что-нибудь не положишь.
+    /// The subfolders as they lie on disk — including the empty ones.
+    /// The categories come from here rather than from which sounds have
+    /// which category set: otherwise a folder just created in a file
+    /// manager would not appear until something was put into it.
     QStringList m_folders;
     QStringList m_categoryOrder;
 

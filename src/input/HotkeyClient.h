@@ -9,49 +9,51 @@ class QTimer;
 
 namespace sp {
 
-/// Связь с pipecast-hotkeyd — службой сквозных горячих клавиш.
+/// The link to pipecast-hotkeyd, the pass-through hotkey service.
 ///
-/// Единственный источник глобальных клавиш в Pipecast. Раньше рядом жил
-/// портал xdg, но он клавишу ЗАБИРАЕТ себе — печатать ею становилось
-/// нельзя, на отдельные звуки клавиши через него не вешались, и всё
-/// зависело от того, что настроено в KDE. Служба же о нажатии только
-/// сообщает: оно продолжает доходить до окна с фокусом.
+/// The only source of global keys in Pipecast. The xdg portal used to live
+/// alongside it, but the portal TAKES the key for itself — you could no
+/// longer type with it, individual sounds could not be bound through it,
+/// and everything depended on what had been set up in KDE. The service, by
+/// contrast, only reports a press: it still reaches the focused window.
 ///
-/// Если службы нет, класс молча остаётся выключенным: приложение работает
-/// как раньше, просто без сквозных клавиш.
+/// If the service is absent, the class silently stays switched off: the
+/// application works as before, just without pass-through keys.
 class HotkeyClient : public QObject {
     Q_OBJECT
 
 public:
     explicit HotkeyClient(QObject *parent = nullptr);
 
-    /// Стоит ли служба в системе. Проверяется по наличию сокета.
+    /// Whether the service is installed. Checked by the presence of the
+    /// socket.
     static bool serviceInstalled();
 
-    /// Путь к сокету — нужен диагностике в настройках.
+    /// The path to the socket — needed by the diagnostics in the settings.
     static QString socketPath();
 
     void start();
     void stop();
     bool isConnected() const;
 
-    /// Назначить действия на сочетания. Ключ — идентификатор действия
-    /// («stop-all», «sound:/data/…»), значение — «ctrl+82».
+    /// Assign actions to combinations. The key is an action id
+    /// ("stop-all", "sound:/data/…"), the value is "ctrl+82".
     ///
-    /// Службе уходят только коды клавиш из этого списка: обо всём
-    /// остальном, что ты набираешь, она нам не рассказывает.
+    /// Only the key codes from this list are sent to the service:
+    /// everything else you type, it never tells us about.
     void setBindings(const QHash<QString, QString> &bindings);
 
-    /// Попросить службу сообщить следующее нажатие — так пользователь
-    /// назначает клавишу, просто нажав её. Ответ придёт сигналом
-    /// keyLearned(), а через 10 секунд — learnTimedOut().
+    /// Ask the service to report the next press — that is how the user
+    /// assigns a key, simply by pressing it. The answer arrives as a
+    /// keyLearned() signal, or after 10 seconds as learnTimedOut().
     void learnKey();
     void cancelLearn();
 
-    /// Пропускать ли нажатия с цифрового блока, когда Num Lock выключен.
+    /// Whether to skip numeric keypad presses while Num Lock is off.
     ///
-    /// В играх нампадом управляют — вертолётом в GTA, например, — и там
-    /// Num Lock выключают. Без этого каждое движение стреляло бы звуком.
+    /// People steer with the numpad in games — a helicopter in GTA, for
+    /// instance — and Num Lock is switched off there. Without this, every
+    /// movement would fire a sound.
     void setNumpadNeedsNumLock(bool required);
 
 Q_SIGNALS:
@@ -59,7 +61,7 @@ Q_SIGNALS:
     void disconnected();
     void failed(const QString &reason);
 
-    /// Сработало назначенное действие.
+    /// An assigned action has fired.
     void activated(const QString &actionId);
 
     void keyLearned(int code, int mods);
@@ -76,10 +78,10 @@ private:
     QLocalSocket *m_socket = nullptr;
     QTimer       *m_retry  = nullptr;
 
-    /// Действие → сочетание, как задал пользователь.
+    /// Action → combination, as the user set it.
     QHash<QString, QString> m_bindings;
-    /// Код клавиши → список (модификаторы, действие). Одна и та же
-    /// клавиша с разными модификаторами — разные действия.
+    /// Key code → a list of (modifiers, action). The same key with
+    /// different modifiers means different actions.
     struct Bound {
         int     mods = 0;
         QString actionId;

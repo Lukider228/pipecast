@@ -1282,25 +1282,25 @@ Discord включать не нужно: его собеседники услы
 <context>
     <name>sp::SoundCatalog</name>
     <message>
-        <location filename="../src/net/SoundCatalog.cpp" line="+189"/>
-        <source>Каталог не ответил.</source>
-        <translation type="unfinished"></translation>
+        <location filename="../src/net/SoundCatalog.cpp" line="+195"/>
+        <source>The catalog did not answer.</source>
+        <translation>Каталог не ответил.</translation>
     </message>
     <message>
-        <location line="+95"/>
-        <location line="+46"/>
-        <source>По ссылке пришло не то, что ожидалось.</source>
-        <translation type="unfinished"></translation>
+        <location line="+97"/>
+        <location line="+47"/>
+        <source>What arrived from the link was not what was expected.</source>
+        <translation>По ссылке пришло не то, что ожидалось.</translation>
     </message>
     <message>
-        <location line="-40"/>
-        <source>Не удалось записать файл: %1</source>
-        <translation type="unfinished"></translation>
+        <location line="-41"/>
+        <source>Could not write the file: %1</source>
+        <translation>Не удалось записать файл: %1</translation>
     </message>
     <message>
-        <location line="+46"/>
-        <source>Не удалось записать временный файл.</source>
-        <translation type="unfinished"></translation>
+        <location line="+47"/>
+        <source>Could not write the temporary file.</source>
+        <translation>Не удалось записать временный файл.</translation>
     </message>
 </context>
 <context>
@@ -1329,39 +1329,39 @@ Discord включать не нужно: его собеседники услы
 <context>
     <name>sp::SoundLibrary</name>
     <message>
-        <location filename="../src/core/SoundLibrary.cpp" line="+240"/>
-        <source>Основная папка</source>
-        <translation type="unfinished"></translation>
+        <location filename="../src/core/SoundLibrary.cpp" line="+244"/>
+        <source>Main folder</source>
+        <translation>Основная папка</translation>
     </message>
     <message>
-        <location line="+72"/>
-        <source>В имени файла не может быть косой черты.</source>
-        <translation type="unfinished"></translation>
+        <location line="+73"/>
+        <source>A file name cannot contain a slash.</source>
+        <translation>В имени файла не может быть косой черты.</translation>
     </message>
     <message>
         <location line="+12"/>
-        <source>Файл с таким именем уже есть в этой папке.</source>
-        <translation type="unfinished"></translation>
+        <source>A file with that name is already in this folder.</source>
+        <translation>Файл с таким именем уже есть в этой папке.</translation>
     </message>
     <message>
         <location line="+3"/>
-        <source>Не удалось переименовать файл.</source>
-        <translation type="unfinished"></translation>
+        <source>The file could not be renamed.</source>
+        <translation>Не удалось переименовать файл.</translation>
     </message>
     <message>
         <location line="+31"/>
-        <source>В имени папки не может быть косой черты.</source>
-        <translation type="unfinished"></translation>
+        <source>A folder name cannot contain a slash.</source>
+        <translation>В имени папки не может быть косой черты.</translation>
     </message>
     <message>
         <location line="+10"/>
-        <source>Папка «%1» уже существует.</source>
-        <translation type="unfinished"></translation>
+        <source>The folder &quot;%1&quot; already exists.</source>
+        <translation>Папка «%1» уже существует.</translation>
     </message>
     <message>
         <location line="+3"/>
-        <source>Не удалось переименовать папку на диске.</source>
-        <translation type="unfinished"></translation>
+        <source>The folder could not be renamed on disk.</source>
+        <translation>Не удалось переименовать папку на диске.</translation>
     </message>
 </context>
 <context>

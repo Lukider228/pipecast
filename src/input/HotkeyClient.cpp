@@ -9,8 +9,8 @@
 namespace sp {
 
 namespace {
-/// Служба перезапускается сама, а сокет при этом на секунду исчезает.
-/// Молча ждём и подключаемся заново, вместо того чтобы ругаться.
+/// The service restarts by itself, and the socket disappears for a second
+/// while it does. We wait quietly and reconnect instead of complaining.
 constexpr int kRetryMs = 3000;
 } // namespace
 
@@ -131,8 +131,8 @@ void HotkeyClient::handleLine(const QString &line)
     if (line.startsWith(QLatin1String("HELLO"))) {
         m_ready = true;
         m_retry->stop();
-        // Список клавиш переотправляем при каждом подключении: служба
-        // могла перезапуститься и всё забыть.
+        // The key list is sent again on every connection: the service may
+        // have restarted and forgotten everything.
         sendWatchList();
         Q_EMIT connected();
         return;
@@ -145,18 +145,19 @@ void HotkeyClient::handleLine(const QString &line)
         }
         const int code = parts.at(1).toInt();
         const int mods = parts.at(2).toInt();
-        // Четвёртое поле появилось во второй версии протокола; если
-        // служба старая, считаем Num Lock включённым.
+        // The fourth field appeared in the second version of the
+        // protocol; if the service is an old one, we take Num Lock to be
+        // on.
         const bool numLock = parts.size() < 4 || parts.at(3).toInt() != 0;
 
         if (m_numpadNeedsNumLock && !numLock && isNumpadKey(code)) {
             return;
         }
 
-        // Сочетание с модификатором должно выигрывать у голой клавиши:
-        // если на Num 0 висит одно действие, а на Ctrl+Num 0 другое, то
-        // при зажатом Ctrl нужно второе. Поэтому сначала ищем точное
-        // совпадение и только потом — вариант без модификаторов.
+        // A combination with a modifier has to beat the bare key: if one
+        // action hangs on Num 0 and another on Ctrl+Num 0, then with Ctrl
+        // held down the second is wanted. So we look for an exact match
+        // first and only then for the variant without modifiers.
         const QList<Bound> &bound = m_byCode.value(code);
         for (const Bound &b : bound) {
             if (b.mods == mods) {
@@ -191,8 +192,9 @@ void HotkeyClient::onSocketError()
 {
     m_ready = false;
 
-    // Отсутствие сокета — не ошибка, а обычное «служба не поставлена».
-    // Ругаться на это нельзя: большинству она и не нужна.
+    // A missing socket is not an error but the ordinary "the service is
+    // not installed". It must not be complained about: most people do not
+    // need it anyway.
     if (m_socket->error() != QLocalSocket::ServerNotFoundError
         && m_socket->error() != QLocalSocket::ConnectionRefusedError) {
         Q_EMIT failed(m_socket->errorString());

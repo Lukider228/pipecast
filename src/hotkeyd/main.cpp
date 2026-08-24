@@ -1,36 +1,38 @@
-// pipecast-hotkeyd — служба, которая слышит клавиатуру и рассказывает
-// Pipecast только о тех клавишах, которые ты сам назначил.
+// pipecast-hotkeyd — the service that hears the keyboard and tells
+// Pipecast only about the keys you assigned yourself.
 //
-// Зачем она вообще нужна
-// ----------------------
-// На Wayland приложение не может слушать клавиатуру само, а глобальные
-// клавиши через портал композитор ЗАБИРАЕТ СЕБЕ: нажал — сработало
-// действие, но в текст ничего не попало. Клавиша, повешенная на «стоп
-// всех звуков», перестаёт печататься во всей системе.
+// Why it is needed at all
+// -----------------------
+// On Wayland an application cannot listen to the keyboard itself, and with
+// global keys through the portal the compositor TAKES THE KEY FOR ITSELF:
+// you press it, the action fires, but nothing reaches the text. A key
+// bound to "stop all sounds" stops typing anywhere in the system.
 //
-// Здесь другой путь. Служба читает /dev/input напрямую и получает КОПИЮ
-// потока событий: композитор в это же время как ни в чём не бывало
-// доставляет нажатие в окно с фокусом. Клавиша и действие выполняет,
-// и печатает — как в Soundpad под Windows.
+// This takes another road. The service reads /dev/input directly and gets
+// a COPY of the event stream: meanwhile the compositor delivers the press
+// to the focused window as if nothing had happened. The key both performs
+// the action and types — as in Soundpad on Windows.
 //
-// Почему это отдельная программа, а не часть Pipecast
-// ---------------------------------------------------
-// Чтение /dev/input — это чтение всего, что ты набираешь, включая пароли.
-// Такое право нельзя выдавать целому приложению на Qt с сетью, разбором
-// чужих файлов и парой десятков зависимостей. Поэтому право живёт здесь:
-// без Qt, без сети, без единой зависимости сверх libc, в объёме, который
-// можно прочитать за один присест.
+// Why this is a separate program rather than part of Pipecast
+// -----------------------------------------------------------
+// Reading /dev/input means reading everything you type, passwords
+// included. Such a right cannot be handed to a whole Qt application with
+// networking, parsing of other people's files and a couple of dozen
+// dependencies. So the right lives here: no Qt, no network, not a single
+// dependency beyond libc, in a volume that can be read in one sitting.
 //
-// Что служба обещает
-// ------------------
-//   • Наружу уходят только те коды клавиш, которые клиент явно попросил
-//     через WATCH. Всё остальное читается и молча выбрасывается.
-//   • Исключение одно: режим LEARN, чтобы назначить клавишу нажатием.
-//     Он включается по явному действию пользователя, отдаёт РОВНО одно
-//     нажатие и гаснет сам через 10 секунд.
-//   • Подключиться может только хозяин сессии, ради которого служба
-//     поставлена: uid проверяется у сокета, а не со слов клиента.
-//   • Никакой записи на диск. Историю нажатий хранить негде.
+// What the service promises
+// -------------------------
+//   • Only the key codes the client explicitly asked for through WATCH
+//     ever leave it. Everything else is read and silently thrown away.
+//   • There is one exception: LEARN mode, for assigning a key by pressing
+//     it. It is switched on by an explicit action of the user, gives back
+//     EXACTLY one press, and goes out by itself after 10 seconds.
+//   • Only the owner of the session the service was installed for may
+//     connect: the uid is checked at the socket, not taken on the client's
+//     word.
+//   • Nothing is written to disk. There is nowhere to keep a history of
+//     presses.
 
 #include <linux/input.h>
 
@@ -58,13 +60,13 @@
 namespace {
 
 constexpr const char *kSocketPath  = "/run/pipecast/hotkeyd.sock";
-/// 2 — в DOWN добавилось состояние Num Lock.
+/// 2 — the state of Num Lock was added to DOWN.
 constexpr int         kProtocol    = 2;
-/// Сколько ждём нажатия в режиме назначения клавиши.
+/// How long we wait for a press in key-assignment mode.
 constexpr int         kLearnTimeoutSec = 10;
-/// Как часто перечитываем список устройств. Клавиатуру могли воткнуть
-/// или выдернуть; опрос надёжнее уведомлений тем, что не умеет их
-/// пропустить.
+/// How often the device list is reread. A keyboard may have been plugged
+/// in or pulled out; polling is more reliable than notifications in that
+/// it cannot miss any.
 constexpr int         kRescanMs = 2000;
 
 volatile sig_atomic_t g_stop = 0;
@@ -78,17 +80,18 @@ int64_t nowSec()
     return ts.tv_sec;
 }
 
-// --- устройства ввода ------------------------------------------------------
+// --- input devices ---------------------------------------------------------
 
 struct Device {
     int         fd = -1;
     std::string node;
-    /// Есть ли у этого узла лампочка Num Lock.
+    /// Whether this node has a Num Lock LED.
     ///
-    /// Клавиатура выставляет несколько устройств сразу: основное с
-    /// лампочками и отдельные для мультимедийных клавиш, а иногда и
-    /// второе «Keyboard» без них. Нажатие может прийти с любого, и
-    /// спрашивать лампочку у отправителя нельзя — её там просто нет.
+    /// A keyboard exposes several devices at once: the main one with the
+    /// LEDs, separate ones for the multimedia keys, and sometimes a second
+    /// "Keyboard" without them. A press can arrive from any of them, and
+    /// the sender must not be asked about the LED — it simply does not
+    /// have one.
     bool        hasNumLockLed = false;
 };
 
@@ -98,9 +101,8 @@ bool hasBit(const unsigned long *bits, int bit)
     return (bits[bit / kBitsPerLong] >> (bit % kBitsPerLong)) & 1ul;
 }
 
-/// Клавиатура ли это. Мышь тоже сообщает EV_KEY (кнопки), поэтому
-/// проверяем наличие обычных буквенных клавиш — по ним видно настоящую
-/// клавиатуру.
+/// Is this a keyboard? A mouse reports EV_KEY too (its buttons), so we
+/// check for ordinary letter keys — those give a real keyboard away.
 bool looksLikeKeyboard(int fd)
 {
     unsigned long evbits[(EV_MAX + 63) / 64] = {};
@@ -157,8 +159,8 @@ void rescanDevices(std::vector<Device> &devices)
     }
     closedir(dir);
 
-    // Выдернутые устройства убираем, иначе poll() будет вечно возвращать
-    // на них ошибку и крутить цикл вхолостую.
+    // Devices that were pulled out are removed, or poll() would return an
+    // error on them for ever and spin the loop for nothing.
     for (auto it = devices.begin(); it != devices.end();) {
         if (present.count(it->node)) {
             ++it;
@@ -169,18 +171,19 @@ void rescanDevices(std::vector<Device> &devices)
     }
 }
 
-/// Горит ли лампочка Num Lock.
+/// Is the Num Lock LED on?
 ///
-/// Спрашиваем у ядра каждый раз, а не считаем нажатия KEY_NUMLOCK: за
-/// состоянием следит ещё и композитор, лампочку переключают другие
-/// клавиатуры и она переживает перезапуск службы. Свой счётчик рано или
-/// поздно разошёлся бы с действительностью, а ioctl стоит копейки.
+/// We ask the kernel every time rather than counting KEY_NUMLOCK presses:
+/// the compositor watches the state as well, other keyboards toggle the
+/// LED, and it survives a restart of the service. A counter of our own
+/// would sooner or later drift away from reality, while an ioctl costs
+/// next to nothing.
 ///
-/// Обходим ВСЕ устройства с лампочкой, а не то, с которого пришло
-/// нажатие. Одна клавиатура выставляет несколько узлов: у Rockfall 2
-/// лампочки на event5, а клавиши приходят и с event8, где их нет, — и
-/// вопрос отправителю всегда давал «выключен». Из-за этого весь цифровой
-/// блок молча не срабатывал.
+/// We walk ALL devices that have the LED, not the one the press came from.
+/// A single keyboard exposes several nodes: on the Rockfall 2 the LEDs are
+/// on event5, while keys also arrive from event8, which has none — and
+/// asking the sender always gave "off". Because of that the whole numeric
+/// keypad silently failed to fire.
 bool numLockOn(const std::vector<Device> &devices)
 {
     bool anyWithLed = false;
@@ -197,13 +200,13 @@ bool numLockOn(const std::vector<Device> &devices)
         }
     }
 
-    // Лампочки нет ни у кого — например, ноутбук с нампадом по Fn.
-    // Считаем, что включён: иначе клавиши молча перестали бы работать,
-    // и причину было бы не найти.
+    // Nobody has the LED — a laptop with an Fn-layer numpad, for example.
+    // We take it to be on: otherwise the keys would silently stop working
+    // and the reason would be impossible to find.
     return !anyWithLed;
 }
 
-// --- модификаторы ----------------------------------------------------------
+// --- modifiers -------------------------------------------------------------
 
 enum Mods {
     ModShift = 1 << 0,
@@ -227,7 +230,7 @@ int modBitFor(int code)
     }
 }
 
-// --- клиент ----------------------------------------------------------------
+// --- the client ------------------------------------------------------------
 
 struct Client {
     int           fd = -1;
@@ -240,7 +243,8 @@ struct Client {
 void send(Client &c, const std::string &line)
 {
     const std::string payload = line + "\n";
-    // MSG_NOSIGNAL: отвалившийся клиент не должен убивать службу SIGPIPE.
+    // MSG_NOSIGNAL: a client that dropped out must not kill the service
+    // with SIGPIPE.
     ::send(c.fd, payload.data(), payload.size(), MSG_NOSIGNAL);
 }
 
@@ -291,8 +295,9 @@ int main(int argc, char **argv)
 
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--socket") == 0 && i + 1 < argc) {
-            // Только для тестов: без него службу не проверить, не будучи
-            // root-ом. В systemd-юните путь по умолчанию.
+            // For tests only: without it the service cannot be checked
+            // without being root. The systemd unit uses the default
+            // path.
             socketPath = argv[++i];
         } else if (std::strcmp(argv[i], "--uid") == 0 && i + 1 < argc) {
             allowedUid = uid_t(std::strtoul(argv[++i], nullptr, 10));
@@ -302,7 +307,7 @@ int main(int argc, char **argv)
                 allowedUid = pw->pw_uid;
                 haveUid    = true;
             } else {
-                std::fprintf(stderr, "pipecast-hotkeyd: нет такого пользователя: %s\n", argv[i]);
+                std::fprintf(stderr, "pipecast-hotkeyd: no such user: %s\n", argv[i]);
                 return 1;
             }
         }
@@ -310,16 +315,16 @@ int main(int argc, char **argv)
 
     if (!haveUid) {
         std::fprintf(stderr,
-                     "pipecast-hotkeyd: обязателен --uid N или --user ИМЯ.\n"
-                     "Без этого непонятно, кому разрешено подключаться,\n"
-                     "а пускать кого попало к клавиатуре нельзя.\n");
+                     "pipecast-hotkeyd: --uid N or --user NAME is mandatory.\n"
+                     "Without it there is no telling who is allowed to connect,\n"
+                     "and just anyone must not be let near the keyboard.\n");
         return 1;
     }
 
-    // sigaction, а не signal(): glibc ставит обработчики с SA_RESTART, и
-    // тогда poll() после сигнала просто продолжает ждать. Служба замечала
-    // бы остановку только по истечении таймаута — до двух секунд на ровном
-    // месте при каждом systemctl stop.
+    // sigaction rather than signal(): glibc installs handlers with
+    // SA_RESTART, and then poll() simply carries on waiting after a
+    // signal. The service would only notice a stop once the timeout ran
+    // out — up to two seconds out of nowhere on every systemctl stop.
     struct sigaction sa {};
     sa.sa_handler = onSignal;
     sigemptyset(&sa.sa_mask);
@@ -328,7 +333,7 @@ int main(int argc, char **argv)
     sigaction(SIGTERM, &sa, nullptr);
     signal(SIGPIPE, SIG_IGN);
 
-    // --- сокет -------------------------------------------------------------
+    // --- the socket --------------------------------------------------------
     ::unlink(socketPath.c_str());
 
     const int listenFd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
@@ -341,8 +346,9 @@ int main(int argc, char **argv)
     addr.sun_family = AF_UNIX;
     std::strncpy(addr.sun_path, socketPath.c_str(), sizeof(addr.sun_path) - 1);
 
-    // Права выставляем ДО bind(), маской: иначе сокет на короткое время
-    // появляется в /run открытым для всех. Окна быть не должно вообще.
+    // The permissions are set BEFORE bind(), through the mask: otherwise
+    // the socket appears in /run open to everyone for a brief moment.
+    // There must be no window at all.
     const mode_t oldMask = umask(0177);
     const int bound = bind(listenFd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr));
     umask(oldMask);
@@ -352,17 +358,19 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    // Порядок важен: сначала права, потом владелец.
+    // The order matters: permissions first, owner second.
     //
-    // После chown файл принадлежит уже не нам, а chmod на чужой файл
-    // требует CAP_FOWNER — которого у службы намеренно нет. Сделав
-    // наоборот, мы получали «chmod: Operation not permitted» и сокет
-    // оставался открытым на чтение всей машине.
+    // After chown the file no longer belongs to us, and chmod on someone
+    // else's file requires CAP_FOWNER — which the service deliberately
+    // does not have. Doing it the other way round gave us "chmod:
+    // Operation not permitted", and the socket stayed readable by the
+    // whole machine.
     if (chmod(socketPath.c_str(), 0600) < 0) {
         std::perror("chmod");
     }
-    // Сокет виден только хозяину. Проверка uid при подключении всё равно
-    // есть, но пусть и права на файле говорят то же самое.
+    // The socket is visible to its owner alone. The uid check on
+    // connection is there regardless, but let the file's permissions say
+    // the same thing.
     if (chown(socketPath.c_str(), allowedUid, gid_t(-1)) < 0) {
         std::perror("chown");
     }
@@ -377,7 +385,7 @@ int main(int argc, char **argv)
     rescanDevices(devices);
 
     if (devices.empty()) {
-        std::fprintf(stderr, "pipecast-hotkeyd: клавиатур не найдено, жду появления\n");
+        std::fprintf(stderr, "pipecast-hotkeyd: no keyboards found, waiting for one\n");
     }
 
     int  mods       = 0;
@@ -393,12 +401,13 @@ int main(int argc, char **argv)
             fds.push_back({c.fd, POLLIN, 0});
         }
 
-        // Запоминаем, сколько всего попало в fds. Ниже мы принимаем новые
-        // подключения, и clients вырастет — а строки в fds для новичков
-        // нет. Без этих двух чисел перебор уходил за границу массива,
-        // читал оттуда мусор и по случайному флагу «есть данные» закрывал
-        // только что подключившегося клиента. Выглядело как «приложение
-        // соединяется и тут же отваливается».
+        // Remember how much went into fds altogether. Below we accept new
+        // connections and clients grows — but there is no row in fds for
+        // the newcomers. Without these two numbers the loop ran past the
+        // end of the array, read rubbish from there, and on a random "data
+        // available" flag closed the client that had only just connected.
+        // It looked like "the application connects and drops out at
+        // once".
         const size_t polledDevices = devices.size();
         const size_t polledClients = clients.size();
 
@@ -408,7 +417,7 @@ int main(int argc, char **argv)
             break;
         }
 
-        // --- новые подключения ---------------------------------------------
+        // --- new connections -----------------------------------------------
         if (fds[0].revents & POLLIN) {
             while (true) {
                 const int fd = accept4(listenFd, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
@@ -416,7 +425,7 @@ int main(int argc, char **argv)
                     break;
                 }
 
-                // Кто подключился, спрашиваем у ядра, а не у клиента.
+                // Who connected is asked of the kernel, not of the client.
                 ucred cred {};
                 socklen_t len = sizeof(cred);
                 if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) < 0
@@ -432,9 +441,10 @@ int main(int argc, char **argv)
             }
         }
 
-        // --- события клавиатуры --------------------------------------------
-        // Индексы считаем от polledDevices/polledClients, а не от текущих
-        // размеров: за время этого прохода clients могли вырасти.
+        // --- keyboard events -----------------------------------------------
+        // The indices are counted from polledDevices/polledClients rather
+        // than from the current sizes: clients may have grown during this
+        // pass.
         for (size_t i = 0; i < polledDevices; ++i) {
             if (!(fds[1 + i].revents & POLLIN)) {
                 continue;
@@ -462,15 +472,15 @@ int main(int argc, char **argv)
                     continue;
                 }
 
-                // value: 0 — отпустили, 1 — нажали, 2 — автоповтор.
-                // Повтор нам не нужен: зажатая клавиша не должна сыпать
-                // звуками десять раз в секунду.
+                // value: 0 — released, 1 — pressed, 2 — auto-repeat.
+                // We do not want the repeat: a held key must not pour out
+                // sounds ten times a second.
                 if (ev.value != 1) {
                     continue;
                 }
 
-                // Состояние Num Lock — по всем устройствам сразу, см.
-                // numLockOn(): у отправителя нажатия лампочки может не быть.
+                // The Num Lock state comes from all devices at once, see
+                // numLockOn(): the sender of the press may have no LED.
                 const int numLock = numLockOn(devices) ? 1 : 0;
 
                 const std::string tail = std::to_string(ev.code) + " "
@@ -485,8 +495,9 @@ int main(int argc, char **argv)
                         send(c, learned);
                         continue;
                     }
-                    // Вот здесь и заканчивается доступ к клавиатуре: код,
-                    // которого нет в списке, дальше этой строчки не идёт.
+                    // This is where access to the keyboard ends: a code
+                    // that is not in the list goes no further than this
+                    // line.
                     if (c.watched.count(ev.code)) {
                         send(c, down);
                     }
@@ -494,10 +505,10 @@ int main(int argc, char **argv)
             }
         }
 
-        // --- команды клиентов ----------------------------------------------
-        // Разбираем только тех, кто был в fds на момент poll(). Принятые
-        // только что подождут следующего круга: строки в fds у них нет,
-        // и спрашивать её неоткуда.
+        // --- client commands -----------------------------------------------
+        // We only handle those who were in fds at the time of poll().
+        // Those just accepted will wait for the next round: they have no
+        // row in fds, and there is nowhere to ask for one.
         std::vector<size_t> dead;
         for (size_t i = 0; i < polledClients; ++i) {
             if (!(fds[1 + polledDevices + i].revents & (POLLIN | POLLHUP | POLLERR))) {
@@ -519,20 +530,21 @@ int main(int argc, char **argv)
                 handleCommand(clients[i], line);
             }
 
-            // Разросшийся буфер без перевода строки — либо мусор, либо
-            // попытка накормить службу до отвала.
+            // A buffer that has grown with no newline in it is either
+            // rubbish or an attempt to stuff the service full.
             if (clients[i].inbox.size() > 4096) {
                 clients[i].inbox.clear();
             }
         }
 
-        // Убираем отвалившихся с конца: так индексы оставшихся не едут.
+        // Those that dropped out are removed from the end: that way the
+        // indices of the rest do not shift.
         for (auto it = dead.rbegin(); it != dead.rend(); ++it) {
             close(clients[*it].fd);
             clients.erase(clients.begin() + long(*it));
         }
 
-        // --- время ----------------------------------------------------------
+        // --- time -------------------------------------------------------------
         const int64_t now = nowSec();
 
         for (Client &c : clients) {

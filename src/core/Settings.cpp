@@ -13,7 +13,7 @@ namespace {
 
 constexpr const char *kGroup = "General";
 
-/// Папка со звуками по умолчанию.
+/// The default sounds folder.
 const QString kDefaultFolder = QStringLiteral("/data/soundpad");
 
 float clampVolume(float v)
@@ -26,9 +26,9 @@ float clampVolume(float v)
 Settings::Settings(QObject *parent)
     : QObject(parent)
 {
-    // Перенос настроек со старого имени. Программа называлась Soundpad,
-    // и терять при переименовании точки старта, порядок плиток и
-    // громкости было бы дико.
+    // Carrying the settings over from the old name. The program used to
+    // be called Soundpad, and losing cue points, tile order and volumes to
+    // a rename would be outrageous.
     const QString configDir = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
     const QString oldRc = configDir + QStringLiteral("/soundpadrc");
     const QString newRc = configDir + QStringLiteral("/pipecastrc");
@@ -144,8 +144,8 @@ QString Settings::lastCategory() const
 
 bool Settings::hasLastCategory() const
 {
-    // Пустая строка — это валидный выбор («Все»), поэтому «выбирали или
-    // нет» приходится спрашивать у конфига отдельно.
+    // An empty string is a valid choice ("All"), so "was anything chosen
+    // at all" has to be asked of the config separately.
     return KConfigGroup(m_config, kGroup).hasKey("LastCategory");
 }
 
@@ -182,9 +182,9 @@ void Settings::setWindowGeometry(const QByteArray &geometry)
 
 int Settings::broadcastLevel() const
 {
-    // 100 % подобрано на слух: при нём собеседник слышит ровно то же,
-    // что и ты. Тише — не дотягивает до порога активации микрофона,
-    // громче — перегруз.
+    // 100 % was chosen by ear: at that level the other end hears exactly
+    // what you do. Quieter, and it falls short of the microphone's
+    // activation threshold; louder, and it overloads.
     return std::clamp(KConfigGroup(m_config, kGroup).readEntry("BroadcastLevel", 100),
                       0, 150);
 }
@@ -198,8 +198,8 @@ void Settings::setBroadcastLevel(int percent)
 
 int Settings::speechRate() const
 {
-    // 135 подобрано на слух: русский становится разборчивым, а робот
-    // остаётся роботом — в этом половина смысла.
+    // 135 was chosen by ear: Russian becomes intelligible while the robot
+    // stays a robot — half the point is in that.
     return std::clamp(KConfigGroup(m_config, kGroup).readEntry("SpeechRate", 135), 80, 260);
 }
 
@@ -248,8 +248,8 @@ void Settings::setSpeechHistory(const QStringList &phrases)
 
 QStringList Settings::broadcastAllowed() const
 {
-    // Пусто по умолчанию: пока ничего не разрешено, в эфир не уходит
-    // ничего. Один раз включил нужное — запомнится.
+    // Empty by default: while nothing is allowed, nothing goes on the
+    // air. Switch on what you need once and it is remembered.
     return KConfigGroup(m_config, kGroup).readEntry("BroadcastAllowed", QStringList());
 }
 
@@ -324,9 +324,9 @@ void Settings::setNumpadNeedsNumLock(bool required)
 
 QHash<QString, QString> Settings::hotkeyBindings() const
 {
-    // Отдельная группа, а не одна строка со списком: имена звуков лезут
-    // в идентификатор действия, и разделитель в них рано или поздно
-    // встретится. Пусть каждый бинд будет своим ключом.
+    // A group of its own rather than one line holding a list: sound names
+    // go into the action id, and sooner or later one of them will contain
+    // the separator. Let every binding be its own key.
     const KConfigGroup group(m_config, "Hotkeys");
 
     QHash<QString, QString> result;
