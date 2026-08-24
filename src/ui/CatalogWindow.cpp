@@ -24,6 +24,7 @@
 #include <QPainterPath>
 #include <QPixmap>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSignalBlocker>
@@ -86,6 +87,36 @@ protected:
 
 private:
     bool m_hovered = false;
+};
+
+/// Подпись, которая умеет ужиматься.
+///
+/// Обычная QLabel требует себе столько места, сколько нужно её тексту, и
+/// раздвигает строку. У находок в каталоге теги бывают длиной в строку
+/// («outro song meme tiktok tik tok memes music discord xbox playstations
+/// games»), и от этого кнопки справа уезжали за край окна.
+///
+/// Здесь текст обрезается многоточием по фактической ширине, а сама
+/// подпись согласна быть любой: размер диктует строка, а не текст.
+class ElidedLabel : public QLabel {
+public:
+    ElidedLabel(const QString &text, QWidget *parent)
+        : QLabel(parent)
+        , m_full(text)
+    {
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        setMinimumWidth(0);
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QLabel::resizeEvent(event);
+        QLabel::setText(fontMetrics().elidedText(m_full, Qt::ElideRight, width()));
+    }
+
+private:
+    QString m_full;
 };
 
 /// Значок находки. Есть у каждой строки, и это главное: раньше картинка
@@ -570,11 +601,10 @@ void CatalogWindow::addRow(const SoundCatalog::Entry &entry)
     textLayout->setContentsMargins(0, 0, 0, 0);
     textLayout->setSpacing(1);
 
-    auto *name = new QLabel(entry.name, text);
+    auto *name = new ElidedLabel(entry.name, text);
     name->setTextFormat(Qt::PlainText);
-    if (!entry.description.isEmpty()) {
-        name->setToolTip(entry.description);
-    }
+    // Полный текст никуда не девается — он во всплывающей подсказке.
+    name->setToolTip(entry.description.isEmpty() ? entry.name : entry.description);
     textLayout->addWidget(name);
 
     auto *second = new QWidget(text);
@@ -582,11 +612,12 @@ void CatalogWindow::addRow(const SoundCatalog::Entry &entry)
     auto *secondLayout = new QHBoxLayout(second);
     secondLayout->setContentsMargins(0, 0, 0, 0);
 
-    auto *tags = new QLabel(entry.tags, second);
+    auto *tags = new ElidedLabel(entry.tags, second);
     QFont small = tags->font();
     small.setPointSizeF(small.pointSizeF() * 0.85);
     tags->setFont(small);
     tags->setEnabled(false);
+    tags->setToolTip(entry.tags);
     secondLayout->addWidget(tags);
 
     auto *bar = new PreviewBar(second);
