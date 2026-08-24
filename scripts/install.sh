@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Собирает Pipecast и ставит его в меню приложений — без root,
-# всё уезжает в ~/.local.
+# Builds Pipecast and puts it into the application menu — no root needed,
+# everything goes into ~/.local.
 #
-#   ./scripts/install.sh              собрать и установить
-#   ./scripts/install.sh --uninstall  удалить
+#   ./scripts/install.sh              build and install
+#   ./scripts/install.sh --uninstall  remove
 #
-# Виртуальный микрофон ставится отдельно (scripts/install-virtual-mic.sh
-# или кнопкой в самом приложении) — он трогает PipeWire и требует
-# перезапуска звукового сервера.
+# The virtual microphone is installed separately
+# (scripts/install-virtual-mic.sh, or from a button in the application
+# itself) — it touches PipeWire and needs the audio server restarted.
 
 set -euo pipefail
 
@@ -26,7 +26,7 @@ warn() { printf '\033[1;33m==>\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31m==>\033[0m %s\n' "$*" >&2; exit 1; }
 
 refresh_caches() {
-    # Без этого Plasma не увидит ни новую иконку, ни новый пункт меню.
+    # Without this Plasma sees neither the new icon nor the new menu entry.
     if command -v gtk-update-icon-cache >/dev/null; then
         gtk-update-icon-cache -q -t -f "$ICON_ROOT" 2>/dev/null || true
     fi
@@ -39,7 +39,7 @@ refresh_caches() {
 }
 
 # ---------------------------------------------------------------------------
-# Удаление
+# Removal
 # ---------------------------------------------------------------------------
 if [[ "${1:-}" == "--uninstall" ]]; then
     rm -f "$BIN_DIR/pipecast"
@@ -47,41 +47,41 @@ if [[ "${1:-}" == "--uninstall" ]]; then
     rm -rf "$DATA_DIR"
     find "$ICON_ROOT" -name 'pipecast.*' -delete 2>/dev/null || true
     refresh_caches
-    info "Pipecast удалён из меню и из $PREFIX."
-    warn "Виртуальный микрофон остался. Убрать: ./scripts/install-virtual-mic.sh --uninstall"
-    warn "Настройки и точки старта остались в ~/.config/pipecast*."
+    info "Pipecast has been removed from the menu and from $PREFIX."
+    warn "The virtual microphone is still there. To remove it: ./scripts/install-virtual-mic.sh --uninstall"
+    warn "The settings and cue points are still in ~/.config/pipecast*."
     exit 0
 fi
 
 # ---------------------------------------------------------------------------
-# Сборка
+# The build
 # ---------------------------------------------------------------------------
 BINARY=""
 
 if command -v cmake >/dev/null; then
-    info "Сборка через cmake"
+    info "Building with cmake"
     cmake -S "$ROOT" -B "$ROOT/build" -DCMAKE_BUILD_TYPE=RelWithDebInfo >/dev/null
     cmake --build "$ROOT/build" -j"$(nproc)"
     BINARY="$ROOT/build/bin/pipecast"
     [[ -x "$BINARY" ]] || BINARY="$ROOT/build/pipecast"
 else
-    warn "cmake не найден, собираю запасным скриптом"
+    warn "cmake not found, building with the fallback script"
     bash "$ROOT/scripts/build-without-cmake.sh" >/dev/null
     BINARY="$ROOT/build-manual/pipecast"
 fi
 
-[[ -x "$BINARY" ]] || die "Сборка не дала исполняемого файла"
+[[ -x "$BINARY" ]] || die "The build produced no executable"
 
 # ---------------------------------------------------------------------------
-# Установка
+# Installation
 # ---------------------------------------------------------------------------
-info "Ставлю в $PREFIX"
+info "Installing into $PREFIX"
 
 install -Dm755 "$BINARY" "$BIN_DIR/pipecast"
 
-# Скрипт установки виртуального микрофона и его systemd-юниты.
-# Раскладка scripts/ + systemd/ сохраняется: скрипт ищет юниты в соседней
-# папке относительно себя.
+# The virtual microphone's install script and its systemd units.
+# The scripts/ + systemd/ layout is preserved: the script looks for the
+# units in a folder next to itself.
 install -Dm755 "$ROOT/scripts/install-virtual-mic.sh" \
                "$DATA_DIR/scripts/install-virtual-mic.sh"
 for unit in pipecast-virtualmic pipecast-micbridge; do
@@ -89,9 +89,10 @@ for unit in pipecast-virtualmic pipecast-micbridge; do
     install -Dm644 "$ROOT/systemd/$unit.service" "$DATA_DIR/systemd/$unit.service"
 done
 
-# --- иконки ----------------------------------------------------------------
-# Подробный вариант для крупных размеров, упрощённый для мелких:
-# на 16–32 px столбики вейвформы и метка старта схлопываются в грязь.
+# --- the icons -------------------------------------------------------------
+# The detailed version for the large sizes, the simplified one for the
+# small: at 16–32 px the waveform bars and the cue marker collapse into
+# mush.
 install -Dm644 "$ROOT/data/icons/pipecast.svg" \
                "$ICON_ROOT/scalable/apps/pipecast.svg"
 
@@ -109,26 +110,26 @@ if command -v rsvg-convert >/dev/null; then
             -o "$ICON_ROOT/${size}x${size}/apps/pipecast.png"
     done
 else
-    warn "rsvg-convert не найден — ставлю только векторную иконку."
+    warn "rsvg-convert not found — installing the vector icon only."
 fi
 
-# --- пункт меню ------------------------------------------------------------
+# --- the menu entry --------------------------------------------------------
 install -Dm644 "$ROOT/data/$DESKTOP_FILE" "$APP_DIR/$DESKTOP_FILE"
 
 refresh_caches
 
 # ---------------------------------------------------------------------------
-info "Готово."
+info "Done."
 
 if [[ ":$PATH:" != *":$BIN_DIR:"* ]]; then
-    warn "$BIN_DIR не в PATH — из меню запустится, из терминала нет."
-    warn "Добавь в ~/.config/fish/config.fish:  fish_add_path $BIN_DIR"
+    warn "$BIN_DIR is not in PATH — it will start from the menu but not from a terminal."
+    warn "Add to ~/.config/fish/config.fish:  fish_add_path $BIN_DIR"
 fi
 
-# Скрипты запущенного виртуального микрофона живут отдельно, в libexec,
-# и запускаются оттуда службой. Раньше install.sh их не трогал: правка
-# в systemd/pipecast-virtualmic попадала только в share/, а работал
-# по-прежнему старый файл — выглядело как «правка не подействовала».
+# The scripts of a running virtual microphone live apart, in libexec, and
+# are started from there by the service. install.sh used not to touch
+# them: an edit in systemd/pipecast-virtualmic reached share/ only, while
+# the old file kept running — it looked like "the edit had no effect".
 LIBEXEC_DIR="$PREFIX/libexec/pipecast"
 if [[ -f "$LIBEXEC_DIR/pipecast-virtualmic" ]]; then
     changed=0
@@ -141,20 +142,20 @@ if [[ -f "$LIBEXEC_DIR/pipecast-virtualmic" ]]; then
 
     if [[ "$changed" -eq 1 ]]; then
         echo
-        # Перезапуск делаем НЕ сами: он на секунду обрывает микрофон, а
-        # человек может быть в разговоре прямо сейчас.
-        warn "Скрипты виртуального микрофона обновлены."
-        warn "Чтобы правки подействовали, перезапусти службу — но не в эфире:"
+        # We do NOT restart it ourselves: that cuts the microphone off for
+        # a second, and the person may be in a conversation right now.
+        warn "The virtual microphone's scripts have been updated."
+        warn "For the changes to take effect, restart the service — but not while on air:"
         warn "    systemctl --user restart pipecast-virtualmic"
     fi
 fi
 
 if [[ ! -f "$HOME/.config/systemd/user/pipecast-virtualmic.service" ]]; then
     echo
-    warn "Виртуальный микрофон ещё не установлен."
-    warn "В приложении: Настройки → Микрофон → «Установить виртуальный микрофон»."
-    warn "Либо из терминала:  ./scripts/install-virtual-mic.sh"
+    warn "The virtual microphone is not installed yet."
+    warn "In the application: Settings → Microphone → \"Repair the virtual microphone\"."
+    warn "Or from a terminal:  ./scripts/install-virtual-mic.sh"
 fi
 
 echo
-echo "Ищи «Pipecast» в меню приложений."
+echo "Look for \"Pipecast\" in the application menu."

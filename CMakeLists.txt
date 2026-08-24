@@ -14,10 +14,10 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "" FORCE)
 endif()
 
-# KF6Config тянет за собой Qt6Qml, а тот определяет безверсионные
-# функции только если знает мажорную версию Qt. В нашей раскладке она
-# к этому моменту ещё не выставлена, и конфигурирование падало с
-# «qt_generate_foreign_qml_types() is only available in Qt 6».
+# KF6Config drags Qt6Qml in with it, and that one defines the versionless
+# functions only if it knows Qt's major version. In our layout it has not
+# been set by this point, and configuring failed with
+# "qt_generate_foreign_qml_types() is only available in Qt 6".
 set(QT_DEFAULT_MAJOR_VERSION 6)
 
 find_package(ECM REQUIRED NO_MODULE)
@@ -85,9 +85,9 @@ add_executable(pipecast
     src/ui/VolumePanel.cpp
 )
 
-# Служба сквозных клавиш. Отдельный бинарник, и намеренно без Qt: она
-# работает от root и читает /dev/input, поэтому в ней не должно быть
-# ничего, кроме libc и трёхсот строк, которые можно прочитать целиком.
+# The pass-through key service. A binary of its own, and deliberately
+# without Qt: it runs as root and reads /dev/input, so it must contain
+# nothing beyond libc and three hundred lines you can read in full.
 add_executable(pipecast-hotkeyd src/hotkeyd/main.cpp)
 
 target_include_directories(pipecast PRIVATE src)
@@ -109,19 +109,22 @@ target_link_libraries(pipecast PRIVATE
     PkgConfig::FFMPEG
 )
 
-# Перевод интерфейса.
+# The interface translation.
 #
-# Язык оригинала — английский: строки написаны по-английски прямо в
-# коде, а русский лежит переводом в translations/pipecast_ru.ts.
-# Так проект читается снаружи и так же устроены все Qt-программы.
+# The source language is English: the strings are written in English right
+# in the code, and Russian lives as a translation in
+# translations/pipecast_ru.ts. That way the project reads from the outside,
+# and that is how every Qt program is arranged.
 #
-# Готовые .qm встраиваются в сам бинарник (ресурс :/i18n/), поэтому
-# перевод не может отстать от программы или потеряться при установке.
+# The finished .qm files are embedded into the binary itself (the :/i18n/
+# resource), so the translation cannot fall behind the program or get lost
+# during installation.
 #
-# Собрано вручную, а не готовым qt_add_translations. Та функция ломается
-# о пробел в пути к проекту: путь «/data/Code Projects/Pipecast» она
-# режет по пробелу и ищет несуществующую цель «Projects/Pipecast/build».
-# Здесь пути передаются в кавычках и VERBATIM, поэтому пробел безвреден.
+# Assembled by hand rather than with the ready-made qt_add_translations.
+# That function breaks on a space in the path to the project: it cuts
+# "/data/Code Projects/Pipecast" at the space and looks for a target
+# "Projects/Pipecast/build" that does not exist. Here the paths are passed
+# quoted and VERBATIM, so a space does no harm.
 set(PIPECAST_TS_FILES "${CMAKE_CURRENT_SOURCE_DIR}/translations/pipecast_ru.ts")
 set(PIPECAST_QM_DIR "${CMAKE_CURRENT_BINARY_DIR}/i18n")
 file(MAKE_DIRECTORY "${PIPECAST_QM_DIR}")
@@ -146,14 +149,15 @@ qt_add_resources(pipecast "pipecast_translations"
     FILES ${PIPECAST_QM_FILES}
 )
 
-# Пересобрать .ts по строкам из кода: cmake --build build --target update_translations
-# Отдельной целью, а не при каждой сборке: lupdate переписывает файл
-# переводчика, и делать это молча за спиной нельзя.
+# Rebuild the .ts from the strings in the code:
+#     cmake --build build --target update_translations
+# A target of its own rather than part of every build: lupdate rewrites the
+# translator's file, and that must not happen silently behind their back.
 add_custom_target(update_translations
     COMMAND Qt6::lupdate -no-obsolete -locations relative
             "${CMAKE_CURRENT_SOURCE_DIR}/src"
             -ts ${PIPECAST_TS_FILES}
-    COMMENT "lupdate: собираю строки из src/ в translations/"
+    COMMENT "lupdate: gathering the strings from src/ into translations/"
     VERBATIM
 )
 
@@ -162,14 +166,14 @@ install(FILES data/io.github.pipecast.desktop
         DESTINATION ${KDE_INSTALL_APPDIR})
 install(FILES data/io.github.pipecast.metainfo.xml
         DESTINATION ${KDE_INSTALL_METAINFODIR})
-# Скрипт установки виртуального микрофона и его systemd-юниты.
-# Раскладка scripts/ + systemd/ должна сохраниться: скрипт ищет юниты
-# в соседней папке относительно себя.
+# The virtual microphone's install script and its systemd units.
+# The scripts/ + systemd/ layout has to be preserved: the script looks for
+# the units in a folder next to itself.
 install(PROGRAMS scripts/install-virtual-mic.sh scripts/install-hotkeyd.sh
         DESTINATION ${KDE_INSTALL_DATADIR}/pipecast/scripts)
-# pipecast-hotkeyd ставится не сюда, а системно и от root — этим занят
-# scripts/install-hotkeyd.sh. Здесь только его юнит, чтобы скрипту было
-# что подставлять.
+# pipecast-hotkeyd is not installed here but system-wide and as root —
+# scripts/install-hotkeyd.sh takes care of that. Only its unit lives here,
+# so the script has something to put in place.
 install(FILES systemd/pipecast-hotkeyd.service
         DESTINATION ${KDE_INSTALL_DATADIR}/pipecast/systemd)
 install(PROGRAMS systemd/pipecast-virtualmic systemd/pipecast-micbridge

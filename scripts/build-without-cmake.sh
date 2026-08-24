@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Запасная сборка без cmake — на случай, если cmake не установлен.
-# Обычный путь всё-таки cmake (см. README), этот скрипт нужен, чтобы
-# ничего не ставить ради одной сборки.
+# A fallback build without cmake, in case cmake is not installed.
+# The usual road is still cmake (see the README); this script is here so
+# that nothing has to be installed for the sake of a single build.
 #
-#   ./scripts/build-without-cmake.sh [папка-сборки]
+#   ./scripts/build-without-cmake.sh [build-directory]
 
 set -euo pipefail
 
@@ -33,7 +33,7 @@ LDFLAGS=(
     -lpthread
 )
 
-# Заголовки с Q_OBJECT — им нужен moc.
+# Headers with Q_OBJECT — they need moc.
 MOC_HEADERS=(
     src/core/Settings.h
     src/core/SoundLibrary.h
@@ -83,7 +83,7 @@ for header in "${MOC_HEADERS[@]}"; do
     MOC_SOURCES+=("$BUILD/moc/moc_$name.cpp")
 done
 
-echo "==> компиляция"
+echo "==> compiling"
 OBJECTS=()
 for source in "${SOURCES[@]}"; do
     object="$BUILD/$(echo "$source" | tr '/' '_').o"
@@ -96,7 +96,7 @@ for source in "${MOC_SOURCES[@]}"; do
     OBJECTS+=("$object")
 done
 
-echo "==> сборка"
+echo "==> linking"
 g++ "${OBJECTS[@]}" "${LDFLAGS[@]}" -o "$BUILD/pipecast"
 
-echo "==> готово: $BUILD/pipecast"
+echo "==> done: $BUILD/pipecast"

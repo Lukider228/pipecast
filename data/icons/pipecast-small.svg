@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
   <title>Pipecast</title>
 
-  <!-- Вариант для мелких размеров (16–32 px).
-       На 32 пикселях столбики вейвформы и метка старта из основной
-       иконки схлопываются в грязь, поэтому здесь остаётся только
-       микрофон — он и опознаётся первым. Фигура крупнее, обводки толще. -->
+  <!-- The version for small sizes (16–32 px).
+       At 32 pixels the waveform bars and the cue marker from the main icon
+       collapse into mush, so only the microphone is left here — it is what
+       is recognised first. The shape is larger and the strokes thicker. -->
 
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">

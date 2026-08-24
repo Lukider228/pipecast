@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Ставит виртуальный микрофон Pipecast как пару systemd-сервисов.
+# Installs the Pipecast virtual microphone as a pair of systemd services.
 #
-#   ./install-virtual-mic.sh [источник-микрофона]
+#   ./install-virtual-mic.sh [microphone-source]
 #   ./install-virtual-mic.sh --uninstall
 #   ./install-virtual-mic.sh --status
 #
-# Без аргумента берётся текущий источник по умолчанию (обычно
-# easyeffects_source — тогда в эфир идёт голос уже после обработки).
+# With no argument the current default source is taken (usually
+# easyeffects_source — then the voice goes on the air already processed).
 #
-# ВАЖНО: PipeWire здесь НЕ перезапускается. Прошлая версия скрипта его
-# перезапускала, из-за чего падал EasyEffects и пользователь молча
-# оставался без микрофона. Сервисы поднимаются поверх работающего
-# звукового сервера, ничего не роняя.
+# IMPORTANT: PipeWire is NOT restarted here. The previous version of this
+# script restarted it, which brought EasyEffects down and silently left the
+# user without a microphone. The services come up on top of a running audio
+# server without knocking anything over.
 
 set -euo pipefail
 
@@ -32,66 +32,67 @@ warn() { printf '\033[1;33m==>\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31m==>\033[0m %s\n' "$*" >&2; exit 1; }
 
 # ---------------------------------------------------------------------------
-# Состояние
+# Status
 # ---------------------------------------------------------------------------
 if [[ "${1:-}" == "--status" ]]; then
-    echo "Сервисы:"
+    echo "Services:"
     for unit in "${SERVICES[@]}"; do
-        printf '  %-32s %s\n' "$unit" "$(systemctl --user is-active "$unit" 2>/dev/null || echo неактивен)"
+        printf '  %-32s %s\n' "$unit" "$(systemctl --user is-active "$unit" 2>/dev/null || echo inactive)"
     done
     echo
-    echo "Устройства:"
-    pactl list short sources 2>/dev/null | grep pipecast || echo "  виртуального микрофона нет"
+    echo "Devices:"
+    pactl list short sources 2>/dev/null | grep pipecast || echo "  there is no virtual microphone"
     echo
-    echo "Живой голос заведён:"
-    pw-link -l 2>/dev/null | grep -q pipecast_passthru_out && echo "  да" || echo "  НЕТ"
+    echo "Live voice hooked up:"
+    pw-link -l 2>/dev/null | grep -q pipecast_passthru_out && echo "  yes" || echo "  NO"
     echo
-    echo "Источник: $(cat "$SOURCE_FILE" 2>/dev/null || echo 'не задан')"
+    echo "Source: $(cat "$SOURCE_FILE" 2>/dev/null || echo 'not set')"
     exit 0
 fi
 
 # ---------------------------------------------------------------------------
-# Удаление
+# Removal
 # ---------------------------------------------------------------------------
 if [[ "${1:-}" == "--uninstall" ]]; then
     systemctl --user disable --now "${SERVICES[@]}" 2>/dev/null || true
     rm -f "${SERVICES[@]/#/$UNIT_DIR/}"
     rm -rf "$LIBEXEC"
     systemctl --user daemon-reload
-    info "Сервисы виртуального микрофона удалены."
+    info "The virtual microphone services have been removed."
 
     if [[ -f "$OLD_PW_CONF" ]]; then
         rm -f "$OLD_PW_CONF"
-        warn "Убран и старый конфиг PipeWire. Узлы из него исчезнут после"
-        warn "перезахода в систему — перезапускать PipeWire ради этого не надо."
+        warn "The old PipeWire config has been removed too. Its nodes will be gone"
+        warn "after you log back in — there is no need to restart PipeWire for that."
     fi
     exit 0
 fi
 
 # ---------------------------------------------------------------------------
-# Установка
+# Installation
 # ---------------------------------------------------------------------------
-command -v pw-loopback >/dev/null || die "pw-loopback не найден — PipeWire не установлен?"
-command -v pactl >/dev/null || die "pactl не найден."
+command -v pw-loopback >/dev/null || die "pw-loopback not found — is PipeWire installed?"
+command -v pactl >/dev/null || die "pactl not found."
 
-# --- выбираем реальный микрофон -------------------------------------------
+# --- choosing the real microphone ------------------------------------------
 SOURCE="${1:-}"
 
-# Предпочитаем обработанный источник, если он есть.
+# We prefer a processed source if there is one.
 #
-# Системный микрофон по умолчанию — это железка, сырой звук без шумодава.
-# Человек при этом слушает себя через EasyEffects и уверен, что собеседники
-# слышат то же самое. Они слышат стук клавиатуры. Так и случилось: полгода
-# в эфир шёл необработанный звук, и заметили это только со слов друга.
+# The system's default microphone is the hardware: raw audio with no noise
+# suppression. Meanwhile the user listens to themselves through EasyEffects
+# and is sure the other end hears the same. What they hear is the clatter of
+# a keyboard. That is exactly what happened: for six months unprocessed
+# audio went on the air, and it was noticed only when a friend said so.
 #
-# Молча подменять не будем — скажем вслух, что и почему выбрали.
+# We will not substitute silently — we say out loud what was chosen and why.
 if [[ -z "$SOURCE" ]]; then
     for processed in easyeffects_source; do
         if pactl list short sources 2>/dev/null | awk '{print $2}' | grep -qx "$processed"; then
             SOURCE="$processed"
-            info "Найден обработанный источник «$processed» — беру его."
-            info "В эфир пойдёт голос после обработки, как ты слышишь себя сам."
-            info "Нужна железка напрямую? Переустанови с явным именем:"
+            info "Found a processed source \"$processed\" — taking it."
+            info "The voice on the air will be the processed one, as you hear yourself."
+            info "Want the hardware directly? Reinstall with an explicit name:"
             info "    $0 alsa_input.…"
             break
         fi
@@ -100,27 +101,27 @@ fi
 
 [[ -n "$SOURCE" ]] || SOURCE="$(pactl get-default-source 2>/dev/null || true)"
 
-[[ -n "$SOURCE" ]] || die "Не удалось определить микрофон."
+[[ -n "$SOURCE" ]] || die "The microphone could not be determined."
 [[ "$SOURCE" != "pipecast_mic" ]] || die \
-"Источником выбран сам виртуальный микрофон Pipecast — получилась бы петля.
-     Укажи настоящий микрофон явно, например:
+"Pipecast's own virtual microphone has been chosen as the source — that would make a loop.
+     Name a real microphone explicitly, for example:
        $0 easyeffects_source"
 
-info "Реальный микрофон: $SOURCE"
+info "Real microphone: $SOURCE"
 
 mkdir -p "$CONFIG_DIR"
 printf '%s\n' "$SOURCE" > "$SOURCE_FILE"
 
-# --- старый конфиг PipeWire ------------------------------------------------
-# Он создавал те же узлы при старте сессии. Оставить его — значит получить
-# после перезахода два комплекта устройств и удвоенный голос.
+# --- the old PipeWire config -----------------------------------------------
+# It created the same nodes when the session started. Leaving it means two
+# sets of devices and a doubled voice after the next log-in.
 if [[ -f "$OLD_PW_CONF" ]]; then
     rm -f "$OLD_PW_CONF"
-    warn "Удалён старый конфиг $OLD_PW_CONF (иначе после перезахода"
-    warn "устройства задвоились бы)."
+    warn "The old config $OLD_PW_CONF has been removed (otherwise the devices"
+    warn "would have doubled up after the next log-in)."
 fi
 
-# --- ставим скрипты и юниты ------------------------------------------------
+# --- installing the scripts and units --------------------------------------
 install -Dm755 "$ROOT/systemd/pipecast-virtualmic" "$LIBEXEC/pipecast-virtualmic"
 install -Dm755 "$ROOT/systemd/pipecast-micbridge"  "$LIBEXEC/pipecast-micbridge"
 
@@ -131,23 +132,24 @@ done
 
 systemctl --user daemon-reload
 
-# --- не задваиваем устройства ----------------------------------------------
-# Если узлы уже есть от старого конфига, поднимать сервисы прямо сейчас
-# нельзя: получится два виртуальных микрофона и двойной голос.
+# --- no doubled devices ----------------------------------------------------
+# If the nodes are already there from the old config, the services must not
+# be brought up right now: that would give two virtual microphones and a
+# doubled voice.
 if pactl list short sources 2>/dev/null | awk '{print $2}' | grep -qx pipecast_mic \
    && ! systemctl --user is-active --quiet pipecast-virtualmic.service; then
     systemctl --user enable "${SERVICES[@]}" >/dev/null 2>&1
-    warn "Виртуальный микрофон уже поднят старым способом и сейчас работает."
-    warn "Сервисы включены и подхватят его после перезахода в систему."
-    warn "Переключиться прямо сейчас нельзя, не перезапустив PipeWire,"
-    warn "а этот перезапуск как раз и роняет EasyEffects."
+    warn "The virtual microphone is already up the old way and is running now."
+    warn "The services are enabled and will take it over after the next log-in."
+    warn "Switching over right now would take a PipeWire restart,"
+    warn "and that restart is exactly what brings EasyEffects down."
     exit 0
 fi
 
-info "Запускаю сервисы (PipeWire не трогаем)"
+info "Starting the services (PipeWire is left alone)"
 systemctl --user enable --now "${SERVICES[@]}"
 
-# --- проверяем -------------------------------------------------------------
+# --- checking --------------------------------------------------------------
 for _ in $(seq 1 20); do
     sleep 0.5
     pactl list short sources 2>/dev/null | awk '{print $2}' | grep -qx pipecast_mic && break
@@ -155,9 +157,9 @@ done
 
 echo
 if pactl list short sources 2>/dev/null | awk '{print $2}' | grep -qx pipecast_mic; then
-    info "Устройство «Pipecast Microphone» поднято."
+    info "The \"Pipecast Microphone\" device is up."
 else
-    die "Микрофон не появился. Смотри: systemctl --user status pipecast-virtualmic"
+    die "The microphone did not appear. Look at: systemctl --user status pipecast-virtualmic"
 fi
 
 for _ in $(seq 1 20); do
@@ -166,17 +168,17 @@ for _ in $(seq 1 20); do
 done
 
 if pw-link -l 2>/dev/null | grep -q pipecast_passthru_out; then
-    info "Живой голос заведён в виртуальный микрофон."
+    info "The live voice is hooked into the virtual microphone."
 else
-    warn "Голос пока не заведён — источник '$SOURCE' не запущен?"
-    warn "Мост сам подключится, как только источник появится."
+    warn "The voice is not hooked up yet — is the source '$SOURCE' not running?"
+    warn "The bridge will connect by itself as soon as the source appears."
 fi
 
 cat <<EOF
 
-Что дальше:
-  • В Discord / игре выбери устройство ввода "Pipecast Microphone".
-  • Проверить состояние:  $0 --status
-  • Убрать целиком:       $0 --uninstall
+What next:
+  • In Discord or a game, choose the input device "Pipecast Microphone".
+  • Check the status:  $0 --status
+  • Remove it all:     $0 --uninstall
 
 EOF

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Создаёт виртуальный микрофон Pipecast.
+# Creates the Pipecast virtual microphone.
 #
-# Запускается systemd-юнитом pipecast-virtualmic.service и живёт всё
-# время сессии. Пока процесс жив — устройство «Pipecast Microphone»
-# существует, и Discord его не теряет.
+# Started by the systemd unit pipecast-virtualmic.service and lives for
+# the whole session. As long as the process is alive the "Pipecast
+# Microphone" device exists, and Discord does not lose it.
 #
-# Вся возня с кавычками вынесена сюда из юнита намеренно: systemd
-# разбирает кавычки в ExecStart по своим правилам, и вложенные кавычки
-# в свойствах PipeWire там ломаются молча и неочевидно.
+# All the fiddling with quotes was deliberately moved here out of the
+# unit: systemd parses quotes in ExecStart by its own rules, and nested
+# quotes in PipeWire's properties break there silently and
+# unobviously.
 
 set -euo pipefail
 

@@ -34,7 +34,7 @@
 
   <launchable type="desktop-id">io.github.pipecast.desktop</launchable>
 
-  <!-- Адрес репозитория. Поправить, когда проект переедет на своё место. -->
+  <!-- The repository address. Fix it when the project moves to a home of its own. -->
   <url type="homepage">https://github.com/Lukider228/pipecast</url>
   <url type="bugtracker">https://github.com/Lukider228/pipecast/issues</url>
 
@@ -55,9 +55,9 @@
     <keyword translate="no">soundpad</keyword>
   </keywords>
 
-  <!-- Скриншотов намеренно нет: показывать чужие звуки и чужие разговоры
-       нельзя, а постановочные выглядят фальшиво. Появятся, когда будет
-       что показать без чужого содержимого. -->
+  <!-- There are deliberately no screenshots: other people's sounds and
+       conversations must not be shown, and staged ones look fake. They will
+       appear once there is something to show without anyone else's content. -->
 
   <supports>
     <control>keyboard</control>

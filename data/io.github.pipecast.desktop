@@ -1,15 +1,15 @@
 [Desktop Entry]
 Type=Application
 Name=Pipecast
-GenericName=Звуки и трансляция в микрофон
-GenericName[en]=Soundboard and system audio relay
-Comment=Проигрывать звуки в микрофон и транслировать в него системный звук
-Comment[en]=Play sounds into your microphone and relay system audio to it
+GenericName=Soundboard and system audio relay
+GenericName[ru]=Звуки и трансляция в микрофон
+Comment=Play sounds into your microphone and relay system audio to it
+Comment[ru]=Проигрывать звуки в микрофон и транслировать в него системный звук
 Exec=pipecast
 Icon=pipecast
 Terminal=false
 Categories=AudioVideo;Audio;
-Keywords=саундпад;звуки;микрофон;трансляция;мемы;
-Keywords[en]=soundboard;soundpad;microphone;voice;relay;
+Keywords=soundboard;soundpad;microphone;voice;relay;
+Keywords[ru]=саундпад;звуки;микрофон;трансляция;мемы;
 StartupNotify=true
 StartupWMClass=pipecast

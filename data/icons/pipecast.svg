@@ -2,15 +2,15 @@
   <title>Pipecast</title>
 
   <defs>
-    <!-- Тёплый фиолетово-синий градиент: заметен на тёмной панели Plasma
-         и не сливается с синими системными иконками. -->
+    <!-- A warm violet-blue gradient: it stands out on a dark Plasma panel
+         and does not merge with the blue system icons. -->
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0"   stop-color="#6C5CE7"/>
       <stop offset="0.55" stop-color="#5B4BD6"/>
       <stop offset="1"   stop-color="#3B2F9E"/>
     </linearGradient>
 
-    <!-- Мягкий блик сверху, чтобы плитка не выглядела плоской заливкой. -->
+    <!-- A soft highlight on top, so the tile does not look like a flat fill. -->
     <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#ffffff" stop-opacity="0.20"/>
       <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
@@ -22,13 +22,13 @@
     </linearGradient>
   </defs>
 
-  <!-- Подложка -->
+  <!-- The backing -->
   <rect x="16" y="16" width="224" height="224" rx="52" fill="url(#bg)"/>
   <rect x="16" y="16" width="224" height="224" rx="52" fill="url(#gloss)"/>
 
-  <!-- Столбики вейвформы по бокам от микрофона.
-       Симметричные и с разной высотой — на мелких размерах читаются
-       как «звук», не превращаясь в шум. -->
+  <!-- Waveform bars on either side of the microphone.
+       Symmetrical and of differing heights — at small sizes they read as
+       "sound" without turning into noise. -->
   <g fill="#ffffff" opacity="0.55">
     <rect x="52"  y="112" width="12" height="32"  rx="6"/>
     <rect x="74"  y="92"  width="12" height="72"  rx="6"/>
@@ -36,16 +36,16 @@
     <rect x="192" y="112" width="12" height="32"  rx="6"/>
   </g>
 
-  <!-- Микрофон: капсула, дужка, ножка, основание.
-       Единственная белая фигура в центре — именно она опознаётся
-       первой на 32 пикселях. -->
+  <!-- The microphone: capsule, bracket, stem, base.
+       The only white shape in the centre — it is what is recognised first
+       at 32 pixels. -->
   <g fill="url(#mic)">
     <rect x="106" y="52" width="44" height="86" rx="22"/>
     <path d="M92 118a4 4 0 0 1 8 0 28 28 0 0 0 56 0 4 4 0 0 1 8 0 36 36 0 0 1-32 35.8V176h16a4 4 0 0 1 0 8h-40a4 4 0 0 1 0-8h16v-22.2A36 36 0 0 1 92 118z"/>
   </g>
 
-  <!-- Точка старта: маленькая метка на «шкале» под микрофоном.
-       Отсылка к главной фишке приложения — запуску с сохранённого места. -->
+  <!-- A cue point: a small marker on the "scale" under the microphone.
+       A nod to the application's main trick — starting from a saved spot. -->
   <g>
     <rect x="76" y="200" width="104" height="8" rx="4" fill="#ffffff" opacity="0.35"/>
     <circle cx="146" cy="204" r="11" fill="#FFC44D"/>

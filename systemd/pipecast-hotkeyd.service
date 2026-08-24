@@ -1,30 +1,31 @@
 [Unit]
-Description=Pipecast: сквозные горячие клавиши
+Description=Pipecast: pass-through hotkeys
 Documentation=https://github.com/Lukider228/pipecast
 After=multi-user.target
 
-# Сломанная служба не должна перезапускаться вечно: так она молотит
-# впустую и засыпает систему дампами вместо того, чтобы честно упасть
-# и показаться в systemctl status. Директивы именно здесь, в [Unit]:
-# в [Service] systemd их игнорирует.
+# A broken service must not restart for ever: that way it churns for
+# nothing and buries the system in core dumps instead of honestly failing
+# and showing up in systemctl status. The directives belong here, in
+# [Unit]: in [Service] systemd ignores them.
 StartLimitIntervalSec=60
 StartLimitBurst=5
 
 [Service]
 Type=simple
-# @UID@ подставляет scripts/install-hotkeyd.sh при установке: служба
-# разговаривает только с тем, кто её поставил.
+# @UID@ is filled in by scripts/install-hotkeyd.sh at install time: the
+# service talks only to whoever installed it.
 ExecStart=/usr/local/libexec/pipecast/pipecast-hotkeyd --uid @UID@
 Restart=always
 RestartSec=2
 
-# Сокет живёт в /run/pipecast, systemd создаёт и убирает каталог сам.
+# The socket lives in /run/pipecast; systemd creates and removes the
+# directory itself.
 RuntimeDirectory=pipecast
 RuntimeDirectoryMode=0755
 
-# Права режем до того минимума, при котором служба ещё работает.
-# Читать /dev/input она обязана — в этом вся её задача; всё остальное
-# закрыто, чтобы из неё нельзя было сделать ничего другого.
+# The privileges are cut to the minimum at which the service still works.
+# It must read /dev/input — that is its whole job; everything else is shut
+# off so that nothing else can be made of it.
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
@@ -45,13 +46,13 @@ MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources @mount @debug @swap @reboot @module
-# Третья строка обязательна, не убирать. @privileged включает в себя
-# @chown, а служба меняет владельца сокета, чтобы к нему не мог
-# подключиться никто, кроме хозяина. Без этой строки процесс умирает
-# по SIGSYS на первом же chown, ещё до того как начнёт работать.
+# The third line is mandatory, do not remove it. @privileged includes
+# @chown, and the service changes the socket's owner so that nobody but
+# its owner can connect to it. Without this line the process dies of
+# SIGSYS on the very first chown, before it even starts working.
 SystemCallFilter=@chown
 
-# Из всех прав root-а нужны только два: открыть устройства ввода.
+# Of all of root's privileges only two are needed: opening input devices.
 CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_CHOWN
 AmbientCapabilities=CAP_DAC_READ_SEARCH CAP_CHOWN
 

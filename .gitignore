@@ -1,13 +1,13 @@
-# Сборка. Лежит рядом с исходниками и весит на два порядка больше их.
+# The build. It sits next to the sources and weighs two orders of magnitude more.
 /build/
 /build-*/
 
-# Побочные файлы сборки, которые CMake оставляет в корне.
+# Build by-products that CMake leaves in the root.
 /compile_commands.json
 /.cache/
 /CMakeUserPresets.json
 
-# Мусор редакторов и рабочего стола.
+# Editor and desktop rubbish.
 *~
 *.swp
 *.kdev4
@@ -15,8 +15,9 @@
 /.vscode/
 .DS_Store
 
-# Собранные переводы: их делают из .ts при сборке, в истории им не место.
+# Compiled translations: they are made from the .ts at build time and have
+# no place in history.
 *.qm
 
-# Настройки папки от Dolphin — личные, к проекту отношения не имеют.
+# Dolphin's folder settings — personal, nothing to do with the project.
 .directory

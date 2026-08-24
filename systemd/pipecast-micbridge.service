@@ -1,36 +1,37 @@
 [Unit]
-Description=Pipecast: проброс живого микрофона в виртуальный
+Description=Pipecast: passing the live microphone into the virtual one
 Documentation=file://@LIBEXEC@/pipecast-micbridge
 
-# Без этого сервиса собеседник слышит звуки, но не слышит тебя.
+# Without this service the other end hears the sounds but not you.
 After=pipecast-virtualmic.service
 BindsTo=pipecast-virtualmic.service
 PartOf=graphical-session.target
 
-# Пропускаем EasyEffects вперёд.
+# We let EasyEffects go first.
 #
-# Мост цепляется к его источнику, и на загрузке это роняло EasyEffects
-# с SIGSEGV: он создаёт источник раньше, чем достраивает цепочку
-# LV2-плагинов, а подключение в это окно его убивает. Ordering-зависимость
-# уводит нас из загрузочной толчеи; сам скрипт вдобавок ждёт, пока
-# источник продержится несколько секунд подряд.
+# The bridge hooks onto its source, and during boot that brought
+# EasyEffects down with SIGSEGV: it creates the source before it finishes
+# building the chain of LV2 plugins, and connecting in that window kills
+# it. The ordering dependency takes us out of the boot-time crush; the
+# script itself additionally waits for the source to hold steady for
+# several seconds in a row.
 #
-# Только After, без Requires: если EasyEffects не установлен или
-# отключён, мост должен спокойно работать с обычным микрофоном,
-# а не отказываться стартовать.
+# After only, without Requires: if EasyEffects is not installed or is
+# switched off, the bridge should calmly work with an ordinary microphone
+# rather than refuse to start.
 After=app-com.github.wwmm.easyeffects@autostart.service
 
 [Service]
 Type=exec
 ExecStart=@LIBEXEC@/pipecast-micbridge
 
-# Мост намеренно падает, если исходный микрофон исчез (перезапустился
-# EasyEffects), вместо того чтобы подцепиться к случайному устройству.
-# systemd поднимает его заново, и он дожидается возвращения источника.
-# Так голос восстанавливается сам, без участия человека.
+# The bridge deliberately fails if the original microphone has gone
+# (EasyEffects restarted) rather than hooking onto some random device.
+# systemd brings it back up, and it waits for the source to return. That
+# way the voice restores itself with no human involved.
 #
-# RestartSec с запасом: пересоздавать поток в момент, когда источник
-# ещё скачет, — то же самое, из-за чего всё и падало.
+# RestartSec with room to spare: recreating the stream while the source is
+# still jumping about is the very thing that made everything crash.
 Restart=always
 RestartSec=10
 

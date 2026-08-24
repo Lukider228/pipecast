@@ -1,11 +1,11 @@
-// Проверка аудиодвижка без интерфейса.
+// A check of the audio engine without the interface.
 //
-//   engine_smoke <файл> [секунды]
+//   engine_smoke <file> [seconds]
 //
-// Декодирует файл, играет его в оба выхода и печатает, что происходит:
-// подключились ли потоки, как быстро декодер обгоняет воспроизведение,
-// двигается ли позиция. Полезно, когда надо понять, виноват ли движок
-// или роутинг PipeWire.
+// Decodes a file, plays it into both outputs and prints what is going on:
+// whether the streams connected, how fast the decoder outruns playback,
+// whether the position moves. Useful when you need to tell whether the
+// engine or PipeWire's routing is at fault.
 
 #include "audio/AudioEngine.h"
 #include "audio/Decoder.h"
@@ -21,23 +21,23 @@ using namespace std::chrono_literals;
 int main(int argc, char **argv)
 {
     if (argc < 2) {
-        std::fprintf(stderr, "использование: engine_smoke <аудиофайл> [секунды]\n");
+        std::fprintf(stderr, "usage: engine_smoke <audio file> [seconds]\n");
         return 2;
     }
 
     const std::string path = argv[1];
     const double playSeconds = (argc > 2) ? std::stod(argv[2]) : 3.0;
 
-    // --- декодирование -----------------------------------------------------
+    // --- decoding ----------------------------------------------------------
     sp::Decoder decoder;
     std::string error;
     if (!decoder.open(path, &error)) {
-        std::fprintf(stderr, "не открылся файл: %s\n", error.c_str());
+        std::fprintf(stderr, "the file did not open: %s\n", error.c_str());
         return 1;
     }
 
-    std::printf("файл:       %s\n", path.c_str());
-    std::printf("длина:      %.1f с (по заголовку)\n",
+    std::printf("file:       %s\n", path.c_str());
+    std::printf("length:     %.1f s (from the header)\n",
                 decoder.estimatedFrames() / double(sp::kSampleRate));
 
     auto data = std::make_shared<sp::AudioData>();
@@ -46,34 +46,34 @@ int main(int argc, char **argv)
     const auto decodeStart = std::chrono::steady_clock::now();
     std::thread worker([&] { decoder.run(data, cancel); });
 
-    // Ждём первые полсекунды звука — ровно так же, как это делает
-    // интерфейс перед мгновенным стартом длинного файла.
+    // We wait for the first half-second of audio — exactly as the
+    // interface does before the instant start of a long file.
     while (data->availableFrames() < sp::kSampleRate / 2 && !data->isComplete()) {
         std::this_thread::sleep_for(1ms);
     }
     const auto firstAudio = std::chrono::steady_clock::now();
-    std::printf("готов к игре через %.0f мс после старта декодера\n",
+    std::printf("ready to play %.0f ms after the decoder started\n",
                 std::chrono::duration<double, std::milli>(firstAudio - decodeStart).count());
 
-    // --- движок ------------------------------------------------------------
+    // --- the engine --------------------------------------------------------
     sp::AudioEngine engine;
     if (!engine.start(true, &error)) {
-        std::fprintf(stderr, "движок не запустился: %s\n", error.c_str());
+        std::fprintf(stderr, "the engine did not start: %s\n", error.c_str());
         cancel = true;
         worker.join();
         return 1;
     }
 
-    std::this_thread::sleep_for(300ms); // даём потокам подключиться
+    std::this_thread::sleep_for(300ms); // let the streams connect
 
-    std::printf("поток в микрофон:  %s\n", engine.micStreamConnected() ? "подключён" : "НЕ подключён");
-    std::printf("поток в наушники:  %s\n", engine.monitorStreamConnected() ? "подключён" : "НЕ подключён");
+    std::printf("stream to microphone: %s\n", engine.micStreamConnected() ? "connected" : "NOT connected");
+    std::printf("stream to headphones: %s\n", engine.monitorStreamConnected() ? "connected" : "NOT connected");
 
     engine.setVolume(sp::Output::Mic, 1.0f);
     engine.setVolume(sp::Output::Monitor, 1.0f);
 
     const uint64_t voice = engine.play(data, 0, 1.0f);
-    std::printf("играю голос #%llu…\n", static_cast<unsigned long long>(voice));
+    std::printf("playing voice #%llu…\n", static_cast<unsigned long long>(voice));
 
     const auto deadline = std::chrono::steady_clock::now()
                         + std::chrono::milliseconds(int(playSeconds * 1000));
@@ -81,18 +81,18 @@ int main(int argc, char **argv)
     while (std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(500ms);
         const int64_t pos = engine.position(voice);
-        std::printf("  позиция %6.2f с | декодировано %6.2f с%s\n",
+        std::printf("  position %6.2f s | decoded %6.2f s%s\n",
                     pos < 0 ? -1.0 : pos / double(sp::kSampleRate),
                     data->availableFrames() / double(sp::kSampleRate),
-                    data->isComplete() ? " (декодирование завершено)" : "");
+                    data->isComplete() ? " (decoding finished)" : "");
         engine.collectGarbage();
         if (pos < 0) {
-            std::printf("  голос отыграл до конца\n");
+            std::printf("  the voice played to the end\n");
             break;
         }
     }
 
-    std::printf("останавливаю…\n");
+    std::printf("stopping…\n");
     engine.stopAll();
     std::this_thread::sleep_for(200ms);
     engine.collectGarbage();
@@ -101,8 +101,8 @@ int main(int argc, char **argv)
     cancel = true;
     worker.join();
 
-    std::printf("память под звук: %.1f МБ\n", data->memoryBytes() / 1048576.0);
-    std::printf("пиков вейвформы: %zu\n", data->peakCount());
-    std::printf("готово\n");
+    std::printf("memory for the sound: %.1f MB\n", data->memoryBytes() / 1048576.0);
+    std::printf("waveform peaks: %zu\n", data->peakCount());
+    std::printf("done\n");
     return 0;
 }
