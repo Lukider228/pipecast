@@ -6,10 +6,11 @@
 
 namespace sp {
 
-/// Одна плитка звука.
+/// One sound tile.
 ///
-/// Настоящий виджет, а не отрисовка делегатом: только так плитку можно
-/// поднять над остальными, таскать за курсором и анимировать ей позицию.
+/// A real widget rather than something drawn by a delegate: only that way
+/// can a tile be lifted above the rest, dragged along with the cursor and
+/// have its position animated.
 class SoundTile : public QWidget {
     Q_OBJECT
 
@@ -24,18 +25,20 @@ public:
 
     void setDuration(const QString &duration);
     void setGainPercent(int percent);
-    /// Клавиша, назначенная на этот звук, например «Num 6». Пусто — не
-    /// назначена. Видно прямо на плитке: иначе, чтобы вспомнить, что на
-    /// чём висит, приходилось лезть в настройки.
+    /// The key assigned to this sound, "Num 6" for example. Empty means
+    /// none is assigned. It is visible right on the tile: otherwise
+    /// remembering what is bound to what meant going into the settings.
     void setShortcut(const QString &text);
 
-    /// Квадратный вид: крупная кнопка с картинкой, имя внизу.
+    /// The square style: a large button with a picture, the name below.
     void setSquare(bool square);
-    /// Своя картинка. Пустой путь — рисуется первая буква названия.
+    /// A custom picture. An empty path means the first letter of the name
+    /// is drawn.
     void setImagePath(const QString &path);
 
-    /// Попала ли точка в строку с клавишей. В квадратном виде она
-    /// работает как приглашение: нажал — назначаешь, не выходя в меню.
+    /// Whether the point lands on the key line. In the square style it
+    /// works as an invitation: press it and you are assigning a key,
+    /// without going into a menu.
     bool isShortcutArea(const QPoint &point) const;
     void setSelected(bool on);
     void setPlaying(bool on);
@@ -55,8 +58,8 @@ private:
     QString m_duration;
     QString m_shortcut;
     QString m_imagePath;
-    /// Загруженная картинка. Держим готовой, а не читаем при каждой
-    /// перерисовке: сетка перерисовывается на каждое движение мыши.
+    /// The loaded picture. Kept ready rather than read on every repaint:
+    /// the grid repaints on every movement of the mouse.
     QPixmap m_image;
     bool    m_square = false;
 

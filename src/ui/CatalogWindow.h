@@ -23,15 +23,17 @@ class DecodeManager;
 class Settings;
 class SoundLibrary;
 
-/// Каталог звуков — отдельное окно.
+/// The sound catalog — a window of its own.
 ///
-/// Именно окно, а не вкладка внутри главного: искать звуки ходят надолго,
-/// и при этом хочется видеть, как найденное появляется плитками в самом
-/// саундпаде. Модальным его тоже не делаем — оно не запирает приложение.
+/// A window rather than a tab inside the main one: people go looking for
+/// sounds for a long while, and want to see what they find appear as tiles
+/// in the soundboard itself meanwhile. Nor is it modal — it does not lock
+/// the application up.
 ///
-/// Категория спрашивается на каждом добавлении. Складывать всё в текущую
-/// вкладку значило бы, что промах вкладкой роняет мусор не туда, а общая
-/// папка «скачанное» добавляет лишний шаг разбора.
+/// The category is asked for on every addition. Dropping everything into
+/// the current tab would mean that being on the wrong tab dumps rubbish in
+/// the wrong place, while a shared "downloaded" folder adds another
+/// sorting step later.
 class CatalogWindow : public QWidget {
     Q_OBJECT
 
@@ -40,8 +42,9 @@ public:
                   DecodeManager *decoder, QWidget *parent = nullptr);
 
 protected:
-    /// Закрыли окно — прослушивание молчит. Иначе звук доигрывал бы уже
-    /// невидимым, и остановить его было бы нечем.
+    /// The window was closed — the preview goes quiet. Otherwise the
+    /// sound would play on out of sight, with nothing left to stop it
+    /// with.
     void closeEvent(QCloseEvent *event) override;
 
 private:
@@ -53,16 +56,17 @@ private:
     void clearRows();
     void setStatus(const QString &text);
 
-    /// Включить или выключить прослушивание. Одна и та же кнопка: нажал —
-    /// играет, нажал ещё раз — тишина.
+    /// Turn the preview on or off. One and the same button: press it and
+    /// it plays, press it again and there is silence.
     void togglePreview(const SoundCatalog::Entry &entry);
-    /// `restoreStatus` — вернуть ли подпись к «найдено столько-то».
-    /// При смене страницы не надо: там своё сообщение.
+    /// `restoreStatus` — whether to put the caption back to "so many
+    /// found". Not needed when changing pages: that has a message of its
+    /// own.
     void stopPreview(bool restoreStatus = true);
     QString defaultStatus() const;
     void updatePlayButtons();
 
-    /// Двигать полосу и заметить, что звук кончился.
+    /// Move the progress bar and notice that the sound has ended.
     void onPreviewTick();
 
     float previewGain() const;
@@ -85,33 +89,35 @@ private:
     QWidget     *m_list    = nullptr;
     QVBoxLayout *m_listLayout = nullptr;
 
-    /// Кнопки воспроизведения по ссылке на звук — чтобы переключать значок
-    /// у того, что играет, не перебирая всё окно.
+    /// The play buttons keyed by sound link — so the icon of whatever is
+    /// playing can be switched without walking the whole window.
     QHash<QString, QToolButton *> m_playButtons;
-    /// Куда класть картинку, когда она доедет. Ключ — её ссылка.
+    /// Where to put a picture once it arrives. The key is its link.
     QHash<QString, QWidget *> m_imageSlots;
-    /// Теги строки: прячутся, пока на их месте идёт полоса.
+    /// A row's tags: hidden while the progress bar runs in their place.
     QHash<QString, QWidget *> m_tagSlots;
-    /// Полосы воспроизведения по ссылке на звук. Есть у каждой строки, но
-    /// показана только у той, что звучит: спрятанный виджет ничего не
-    /// стоит, а вставлять его в строку на лету значило бы дёргать разметку
-    /// под курсором.
+    /// The progress bars keyed by sound link. Every row has one, but only
+    /// the sounding row's is shown: a hidden widget costs nothing, whereas
+    /// inserting one into a row on the fly would jolt the layout under the
+    /// cursor.
     QHash<QString, QWidget *> m_barSlots;
 
-    /// Часы полосы. Заведены ТОЛЬКО пока звук слышен, и остановлены всё
-    /// остальное время. У движка нет способа сообщить, что голос доиграл,
-    /// а положение — величина непрерывная, подписаться на неё нельзя.
+    /// The progress bar's clock. Running ONLY while a sound can be heard,
+    /// and stopped the rest of the time. The engine has no way of
+    /// reporting that a voice has finished, and the position is a
+    /// continuous quantity that cannot be subscribed to.
     QTimer *m_previewTick = nullptr;
 
-    /// Данные звучащего звука — из них берётся длительность.
+    /// The sounding sound's data — the duration is taken from it.
     AudioDataPtr m_previewData;
-    /// Успел ли realtime-поток подхватить голос. До этого его положение
-    /// равно −1, и без отсрочки полоса решала бы, что звук уже кончился,
-    /// в тот же миг, когда он начался.
+    /// Whether the realtime thread has picked the voice up yet. Until it
+    /// has, the position is −1, and without this grace period the bar
+    /// would decide the sound had already ended at the very instant it
+    /// began.
     bool   m_previewStarted = false;
     qint64 m_previewStartedAt = 0;
 
-    /// Что сейчас слушаем. Пустая ссылка — ничего.
+    /// What is being previewed. An empty link means nothing.
     QString m_playingUrl;
     quint64 m_previewVoice = 0;
 };

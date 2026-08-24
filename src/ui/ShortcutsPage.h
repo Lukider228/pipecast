@@ -13,38 +13,39 @@ namespace sp {
 class HotkeyClient;
 class Settings;
 
-/// Всё про клавиши в одном месте: список того, что уже работает, и
-/// назначение глобальных клавиш.
+/// Everything about keys in one place: a list of what already works, and
+/// the assignment of global keys.
 ///
-/// Страница, а не окно. Раньше настройки открывали её отдельным диалогом
-/// поверх себя, и чтобы поменять одну клавишу, приходилось закрывать два
-/// окна подряд. Теперь она живёт разделом внутри настроек.
+/// A page, not a window. The settings used to open it as a separate dialog
+/// on top of themselves, and changing a single key meant closing two
+/// windows in a row. Now it lives as a section inside the settings.
 ///
-/// Раньше глобальные клавиши назначались в «Параметрах системы» KDE, и
-/// это плохо решало задачу: композитор ЗАБИРАЕТ клавишу себе, так что
-/// повешенный на Num 0 «стоп всех звуков» отнимал ноль у всей системы.
-/// Здесь то же самое делается через pipecast-hotkeyd — он о нажатии
-/// только сообщает, и клавиша продолжает печататься.
+/// Global keys used to be assigned in KDE's System Settings, and that
+/// solved the task badly: the compositor TAKES the key for itself, so a
+/// "stop all sounds" bound to Num 0 took the zero away from the whole
+/// system. Here the same thing is done through pipecast-hotkeyd — it only
+/// reports the press, and the key carries on typing.
 class ShortcutsPage : public QWidget {
     Q_OBJECT
 
 public:
     ShortcutsPage(Settings *settings, HotkeyClient *hotkeys, QWidget *parent = nullptr);
 
-    /// Спросить клавишу нажатием. Возвращает «ctrl+82» или пустую строку,
-    /// если передумали или служба молчит. Живёт здесь, а не в MainWindow,
-    /// потому что клавишу спрашивают из двух мест: из этой панели и из
-    /// меню плитки.
+    /// Ask for a key by having it pressed. Returns "ctrl+82", or an empty
+    /// string if the user changed their mind or the service is silent. It
+    /// lives here rather than in MainWindow because a key is asked for
+    /// from two places: this panel and the tile menu.
     static QString captureKey(HotkeyClient *hotkeys, QWidget *parent);
 
-    /// Повесить клавишу на конкретный звук. Показывает диалог захвата и
-    /// сохраняет результат. Возвращает true, если бинды изменились.
+    /// Bind a key to one particular sound. Shows the capture dialog and
+    /// saves the result. Returns true if the bindings changed.
     static bool assignToSound(Settings *settings, HotkeyClient *hotkeys,
                               const QString &soundPath, const QString &title,
                               QWidget *parent);
 
 Q_SIGNALS:
-    /// Бинды поменялись — их надо перечитать и отправить службе.
+    /// The bindings changed — they have to be reread and sent to the
+    /// service.
     void bindingsChanged();
 
 private:

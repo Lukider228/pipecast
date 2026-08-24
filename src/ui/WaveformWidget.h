@@ -7,48 +7,50 @@
 
 namespace sp {
 
-/// Вейвформа с перемоткой и точками старта.
+/// A waveform with seeking and cue points.
 ///
-/// Точки старта — главное, ради чего этот виджет вообще нужен: один раз
-/// отметил место в треке, дал ему имя, и дальше запускаешь сразу оттуда,
-/// не отматывая вручную каждый раз.
+/// The cue points are the main reason this widget exists at all: mark a
+/// spot in the track once, give it a name, and from then on start straight
+/// from there instead of scrubbing by hand every time.
 ///
-///   • клик по волне            — перемотать
-///   • клик по флажку точки     — играть с неё
-///   • правая кнопка            — добавить точку, назначить её стартовой,
-///                                переименовать, удалить
+///   • click on the wave      — seek
+///   • click on a cue's flag  — play from it
+///   • right button           — add a point, make it the default start,
+///                              rename it, delete it
 class WaveformWidget : public QWidget {
     Q_OBJECT
 
 public:
     explicit WaveformWidget(QWidget *parent = nullptr);
 
-    /// Какой звук показываем. Виджет не владеет ни тем, ни другим.
+    /// Which sound is being shown. The widget owns neither of them.
     void setSound(const Sound *sound);
     void setAudioData(const AudioDataPtr &data);
 
-    /// Текущая позиция воспроизведения в кадрах; −1 — ничего не играет.
+    /// The current playback position in frames; −1 means nothing is
+    /// playing.
     void setPlayPosition(qint64 frames);
 
-    /// Полоса намеренно низкая и с фиксированной высотой. Раньше она
-    /// стояла в растягивающемся сплиттере и отъедала треть окна — при
-    /// том, что смотрят на неё мельком, а работают со списком.
+    /// The strip is deliberately short and of fixed height. It used to
+    /// sit in a stretchable splitter and ate a third of the window — while
+    /// people only glance at it and do their work in the list.
     QSize sizeHint() const override { return {600, kPreferredHeight}; }
     QSize minimumSizeHint() const override { return {200, kPreferredHeight}; }
 
     static constexpr int kPreferredHeight = 72;
 
 Q_SIGNALS:
-    /// Пользователь ведёт по волне с зажатой кнопкой.
+    /// The user is dragging across the wave with the button held down.
     ///
-    /// `finished` — кнопку отпустили. Пока false, звук уже играющий надо
-    /// перематывать, а остановленный трогать не нужно: он запустится
-    /// один раз, когда отпустят, а не на каждом дрожании мыши.
+    /// `finished` means the button was released. While it is false, a
+    /// sound that is already playing should be sought, and a stopped one
+    /// left alone: it starts once on release rather than on every twitch
+    /// of the mouse.
     void scrubbed(qint64 positionMs, bool finished);
-    /// Пользователь ткнул во флажок точки — играть с неё.
+    /// The user poked a cue's flag — play from it.
     void cueActivated(int cueIndex);
 
-    /// Изменения точек старта. Сохраняет их владелец (MainWindow).
+    /// Changes to the cue points. The owner (MainWindow) saves them.
     void cueAddRequested(qint64 positionMs);
     void cueRemoveRequested(int cueIndex);
     void cueRenameRequested(int cueIndex);
@@ -63,7 +65,7 @@ protected:
     void contextMenuEvent(QContextMenuEvent *event) override;
 
 private:
-    /// Индекс точки старта, чей флажок находится под курсором, иначе −1.
+    /// The index of the cue point whose flag is under the cursor, else −1.
     int cueAtPosition(const QPoint &point) const;
     qint64 msAtX(int x) const;
     int xForMs(qint64 ms) const;
@@ -79,9 +81,10 @@ private:
     int    m_hoverCue   = -1;
     int    m_hoverX     = -1;
 
-    /// Тащат ли сейчас по волне. Пока тащат, курсор рисуется по мыши,
-    /// а не по реальной позиции воспроизведения — иначе он дёргался бы
-    /// между тем, куда ведут, и тем, куда движок успел перемотать.
+    /// Whether a drag across the wave is under way. While it is, the
+    /// cursor is drawn at the mouse rather than at the real playback
+    /// position — otherwise it would jitter between where the drag is
+    /// going and where the engine has managed to seek to.
     bool   m_scrubbing  = false;
     qint64 m_scrubMs    = 0;
 };

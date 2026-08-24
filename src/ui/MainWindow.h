@@ -29,7 +29,7 @@ class VirtualMic;
 class VolumePanel;
 class WaveformWidget;
 
-/// Главное окно.
+/// The main window.
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
@@ -40,7 +40,8 @@ public:
     ~MainWindow() override;
 
 protected:
-    /// Ловит стрелки в строке синтеза: сама QLineEdit про историю не знает.
+    /// Catches the arrows in the speech bar: QLineEdit itself knows
+    /// nothing about the history.
     bool eventFilter(QObject *watched, QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
     void dragEnterEvent(QDragEnterEvent *event) override;
@@ -76,26 +77,27 @@ private:
     void connectSignals();
     void restoreState();
     void registerShortcuts();
-    /// Перечитать бинды сквозных клавиш и отдать их службе.
+    /// Reread the pass-through key bindings and hand them to the service.
     void applyHotkeyBindings();
-    /// Запустить главный тик, если он стоит. Тик нужен, только пока
-    /// что-то звучит или дорисовывается вейвформа.
+    /// Start the main tick if it is stopped. The tick is only needed
+    /// while something is sounding or the waveform is still being drawn.
     void ensureTicking();
-    /// Читаемое имя клавиши этого звука для подписи на плитке.
+    /// The readable name of this sound's key, for the caption on the tile.
     QString shortcutLabelFor(const QString &soundPath) const;
-    /// Перенести клавишу звука на новый путь после переименования.
+    /// Move a sound's key over to a new path after a rename.
     void remapSoundBinding(const QString &oldPath, const QString &newPath);
 
-    /// Пересобрать содержимое сетки по текущей категории и поиску.
+    /// Rebuild the grid's contents from the current category and search.
     void refreshGrid();
     void updateCategoryBar();
 
-    /// Показать в вейвформе звук, выбранный в сетке.
+    /// Show the sound selected in the grid in the waveform.
     void showSound(int soundIndex);
 
     int currentSoundIndex() const;
 
-    /// Запустить звук с указанной позиции. −1 — со своей точки старта.
+    /// Start a sound from the given position. −1 means from its own cue
+    /// point.
     void playSound(int soundIndex, qint64 positionMs = -1);
 
     void applyVolumes();
@@ -108,10 +110,10 @@ private:
     AudioEngine     *m_engine     = nullptr;
     DecodeManager   *m_decoder    = nullptr;
     VirtualMic      *m_virtualMic = nullptr;
-    /// Глобальные клавиши. Единственный механизм: своя служба
-    /// pipecast-hotkeyd. Портал xdg отсюда убран намеренно — он клавишу
-    /// забирает себе, из-за чего ею нельзя печатать, и на отдельные звуки
-    /// клавиши через него не повесить.
+    /// Global keys. There is one mechanism: our own pipecast-hotkeyd
+    /// service. The xdg portal was deliberately removed from here — it
+    /// takes the key for itself, which makes typing with it impossible,
+    /// and individual sounds cannot be bound through it.
     HotkeyClient    *m_hotkeys    = nullptr;
 
     QStackedWidget *m_pages        = nullptr;
@@ -142,56 +144,60 @@ private:
     QLineEdit      *m_speechInput  = nullptr;
     Speech         *m_speech       = nullptr;
 
-    /// Последние фразы и позиция при листании стрелками. −1 означает,
-    /// что сейчас в поле новый текст, а не что-то из истории.
+    /// The recent phrases and the position while stepping through them
+    /// with the arrows. −1 means the field currently holds new text rather
+    /// than something out of the history.
     QStringList m_speechHistory;
     int         m_speechHistoryPos = -1;
-    /// Что было напечатано до того, как полезли в историю. Возвращается
-    /// стрелкой вниз: иначе набранная и не сказанная фраза пропадала бы
-    /// от одного случайного нажатия.
+    /// What had been typed before the history was reached for. It comes
+    /// back with the down arrow: otherwise a phrase typed but not yet
+    /// spoken would vanish at one accidental press.
     QString     m_speechDraft;
-    /// Голос синтезированной фразы — по нему её останавливают.
+    /// The voice of a synthesised phrase — it is what stops it.
     quint64     m_speechVoice = 0;
     QTimer         *m_tick         = nullptr;
 
-    /// В режиме редактирования плитки таскаются и переименовываются,
-    /// а не играют.
+    /// In editing mode tiles are dragged and renamed rather than
+    /// played.
     bool m_editMode = false;
 
-    /// Что сейчас показано в вейвформе.
+    /// What is currently shown in the waveform.
     int          m_shownSound = -1;
     AudioDataPtr m_shownData;
 
-    /// Что сейчас играет.
+    /// What is currently playing.
     quint64 m_currentVoice = 0;
     int     m_currentSound = -1;
     bool    m_paused       = false;
 
-    /// Что сейчас слушается «только себе». Отдельно от m_currentVoice:
-    /// прослушивание идёт мимо микрофона и не занимает транспорт, так что
-    /// эти два голоса могут звучать одновременно.
+    /// What is currently being previewed "to me only". Kept apart from
+    /// m_currentVoice: the preview goes past the microphone and does not
+    /// occupy the transport, so these two voices can sound at the same
+    /// time.
     quint64 m_previewVoice = 0;
     int     m_previewSound = -1;
 
-    /// Подхватить новую громкость звука в том, что уже звучит.
+    /// Pick a sound's new volume up in whatever is already sounding.
     void applyLiveGain(int soundIndex, float gain);
 
-    /// Успел ли realtime-поток подхватить голос.
+    /// Whether the realtime thread has picked the voice up yet.
     ///
-    /// Между play() и первым квантом движка позиции ещё нет, и таймер
-    /// интерфейса принимал это за «звук доиграл» — глушил его сразу
-    /// после запуска. Отсюда и «нажал, а звука нет» примерно на каждом
-    /// шестом нажатии.
+    /// Between play() and the engine's first quantum there is no position
+    /// yet, and the interface's timer took that for "the sound has
+    /// finished" — silencing it right after it started. That is where
+    /// "pressed it and there is no sound" on roughly every sixth press
+    /// came from.
     bool    m_voiceStarted = false;
-    /// Когда голос был запущен — по нему решаем, что он не стартовал вовсе.
+    /// When the voice was started — it is how we decide that it never
+    /// started at all.
     qint64  m_voiceStartedAt = 0;
 
-    /// Нарисована ли вейвформа уже в законченном виде.
+    /// Whether the waveform has already been drawn in its finished form.
     ///
-    /// Перерисовка шла, пока звук декодируется, и прекращалась ровно
-    /// в тот момент, когда дописались последние пики — то есть финальная
-    /// картинка на экран не попадала. Волна выглядела обрезанной, пока
-    /// на неё не наведёшь курсор.
+    /// Repainting ran while the sound was being decoded and stopped at
+    /// exactly the moment the last peaks were written — that is, the final
+    /// picture never reached the screen. The wave looked cut off until you
+    /// moved the cursor over it.
     bool    m_waveformFinal = false;
 };
 

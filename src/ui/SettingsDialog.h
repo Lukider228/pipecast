@@ -15,16 +15,16 @@ class HotkeyClient;
 class Settings;
 class VirtualMic;
 
-/// Настройки.
+/// The settings.
 ///
-/// Одно окно с боковым списком разделов. Раньше это был плоский диалог,
-/// из которого «Клавиши…» открывали ВТОРОЕ окно поверх первого: чтобы
-/// поменять одну клавишу, приходилось закрывать два окна подряд. Теперь
-/// клавиши — такой же раздел, как остальные.
+/// One window with a sidebar list of sections. This used to be a flat
+/// dialog from which "Keys…" opened a SECOND window on top of the first:
+/// changing a single key meant closing two windows in a row. Now the keys
+/// are a section like any other.
 ///
-/// Настройки применяются сразу, кнопки «Применить» нет намеренно: любое
-/// переключение здесь мгновенно и обратимо, а лишний шаг только заставил
-/// бы гадать, сохранилось ли.
+/// The settings apply at once; there is deliberately no "Apply" button:
+/// every switch here is instant and reversible, and an extra step would
+/// only leave you guessing whether it had been saved.
 class SettingsDialog : public KPageDialog {
     Q_OBJECT
 
@@ -35,11 +35,12 @@ public:
 Q_SIGNALS:
     void soundFolderChanged(const QString &path);
     void virtualMicChanged();
-    /// Клавиши переназначили — их надо перечитать и отправить службе.
+    /// The keys were reassigned — they have to be reread and sent to the
+    /// service.
     void hotkeyBindingsChanged();
-    /// Схема поменялась — нарисованное вручную надо обновить.
+    /// The scheme changed — what is drawn by hand has to be refreshed.
     void appearanceChanged();
-    /// Вид плиток переключили.
+    /// The tile style was switched.
     void tileStyleChanged(const QString &style);
 
 private Q_SLOTS:
@@ -50,7 +51,7 @@ private Q_SLOTS:
     void refreshSourceList();
 
 private:
-    /// Разделы. Каждый — отдельная страница в боковом списке.
+    /// The sections. Each is a separate page in the sidebar list.
     QWidget *buildSoundsPage();
     QWidget *buildAppearancePage();
     QWidget *buildMicrophonePage();

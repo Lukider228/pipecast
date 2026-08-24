@@ -11,44 +11,49 @@ namespace sp {
 
 class SoundTile;
 
-/// Данные одной плитки. Сетка не знает про библиотеку — ей отдают
-/// готовый список, а она отвечает за раскладку, перетаскивание и вид.
+/// The data of one tile. The grid knows nothing about the library — it is
+/// handed a ready-made list, and answers for the layout, the dragging and
+/// the look.
 struct GridItem {
     QString path;
     QString title;
     QString duration;
     bool    hasCue = false;
     int     gainPercent = 100;
-    /// Назначенная клавиша, например «Num 6». Пусто — не назначена.
+    /// The assigned key, "Num 6" for example. Empty means none.
     QString shortcut;
-    /// Своя картинка звука. Пусто — рисуется первая буква.
+    /// The sound's own picture. Empty means the first letter is drawn.
     QString imagePath;
 };
 
-/// Сетка звуков со своей раскладкой и перетаскиванием.
+/// A grid of sounds with a layout and dragging of its own.
 ///
-/// Написана вместо QListView намеренно. Тот в режиме иконок не умеет
-/// ни таскать плитку за курсором, ни расступаться под ней, ни двигать
-/// соседей плавно — оттуда и брались «непонятно, куда переместилось»
-/// и вечный лишний столбец у правого края.
+/// Written instead of using QListView deliberately. In icon mode that one
+/// can neither drag a tile along with the cursor, nor part to make room
+/// for it, nor move its neighbours smoothly — which is where "no idea
+/// where it moved to" and the eternal extra column at the right edge came
+/// from.
 ///
-/// Здесь всё это своё: позиции считаются вручную, каждая плитка —
-/// отдельный виджет, а перестановки анимируются, как перетаскивание
-/// значков на телефоне.
+/// Here all of it is ours: positions are computed by hand, every tile is a
+/// widget of its own, and rearrangements are animated like dragging icons
+/// on a phone.
 class SoundGrid : public QScrollArea {
     Q_OBJECT
 
 public:
-    /// Минимальная ширина плитки. Колонок будет столько, сколько таких
-    /// влезет, а лишние пиксели раздаются колонкам поровну — поэтому
-    /// сетка всегда занимает всю ширину без остатка.
-    /// Вид плиток.
+    /// The minimum width of a tile. There will be as many columns as fit
+    /// at that width, and the leftover pixels are shared out equally among
+    /// them — which is why the grid always fills the whole width with
+    /// nothing left over.
+    /// The tile style.
     ///
-    /// Строки — то, с чего начинали: имя во всю ширину, пометки справа.
-    /// Хороши, когда звуков много и различают их по названию.
+    /// Rows are what we started with: the name across the full width,
+    /// markers on the right. Good when there are many sounds and they are
+    /// told apart by name.
     ///
-    /// Квадраты — как на пультах вроде Voicemod: крупные кнопки с
-    /// картинкой. Хороши, когда звуков десятка два и узнают их в лицо.
+    /// Squares are like the pads on things such as Voicemod: large buttons
+    /// with a picture. Good when there are a couple of dozen sounds and
+    /// they are recognised by sight.
     enum class Style { Rows, Squares };
 
     void setStyle(Style style);
@@ -56,7 +61,8 @@ public:
 
     static constexpr int kGap = 8;
 
-    /// Размеры зависят от вида, поэтому это методы, а не константы.
+    /// The sizes depend on the style, so these are methods rather than
+    /// constants.
     int minTileWidth() const { return m_style == Style::Squares ? 104 : 190; }
     int tileHeight()   const { return m_style == Style::Squares ? 112 : 44; }
 
@@ -64,20 +70,21 @@ public:
 
     void setItems(const QList<GridItem> &items);
 
-    /// Обновить показанную клавишу у одной плитки, не пересобирая сетку.
-    /// Пересборка двигает плитки под курсором и съедает щелчки.
+    /// Update the key shown on one tile without rebuilding the grid.
+    /// A rebuild moves tiles under the cursor and eats clicks.
     void updateShortcut(const QString &path, const QString &text);
-    /// Сменить картинку одной плитки, не пересобирая сетку.
+    /// Change one tile's picture without rebuilding the grid.
     void updateImage(const QString &path, const QString &imagePath);
 
-    /// Порядок путей в том виде, в каком они сейчас лежат.
+    /// The order of the paths as they lie right now.
     QStringList order() const;
 
-    /// Обновить длину одной плитки, ничего не перекладывая.
+    /// Update one tile's length without moving anything about.
     ///
-    /// Пересборка сетки ради одной цифры двигала плитки под курсором:
-    /// длительность становится известна через миг после первого нажатия,
-    /// и следующий щелчок попадал уже в переехавшую плитку.
+    /// Rebuilding the grid for the sake of one number moved tiles under
+    /// the cursor: the duration becomes known an instant after the first
+    /// press, and the next click landed on a tile that had already
+    /// shifted.
     void updateDuration(const QString &path, const QString &duration);
     void updateGain(const QString &path, int percent);
 
@@ -85,26 +92,27 @@ public:
     void setSelectedPath(const QString &path);
     QString selectedPath() const { return m_selected; }
 
-    /// В режиме редактирования плитки таскаются и переименовываются,
-    /// а не играют.
+    /// In editing mode tiles are dragged and renamed rather than
+    /// played.
     void setEditMode(bool on);
     bool isEditMode() const { return m_editMode; }
 
 Q_SIGNALS:
-    /// Двойной щелчок (или одиночный в обычном режиме по кнопке «играть»).
+    /// A double click (or a single one on the play button in normal mode).
     void activated(const QString &path);
     void selectionChanged(const QString &path);
     void renameRequested(const QString &path);
-    /// ПКМ вне режима правки: прослушать только в наушники.
+    /// Right click outside editing mode: listen through the headphones
+    /// only.
     void previewRequested(const QString &path);
-    /// Колесо над плиткой: изменить её персональную громкость.
+    /// The wheel over a tile: change its own volume.
     void gainStepRequested(const QString &path, int step);
     void moveToCategoryRequested(const QString &path);
-    /// «Горячая клавиша…» в меню плитки: повесить клавишу на этот звук.
+    /// "Hotkey…" in the tile menu: bind a key to this sound.
     void shortcutRequested(const QString &path);
-    /// «Картинка…» в меню плитки.
+    /// "Picture…" in the tile menu.
     void imageRequested(const QString &path);
-    /// Пользователь закончил перетаскивание и порядок изменился.
+    /// The user finished dragging and the order changed.
     void orderChanged(const QStringList &paths);
 
 protected:
@@ -115,7 +123,7 @@ private:
     int columnCount() const;
     int tileWidth() const;
     QPoint slotPosition(int index) const;
-    /// Индекс ячейки, в которую попадает точка внутри полотна.
+    /// The index of the cell a point inside the canvas falls into.
     int slotAt(const QPoint &point) const;
 
     void relayout(bool animated);
@@ -134,7 +142,7 @@ private:
     QString m_playing;
     bool    m_editMode = false;
 
-    // --- состояние перетаскивания -----------------------------------------
+    // --- dragging state ----------------------------------------------------
     SoundTile *m_dragTile   = nullptr;
     QPoint     m_grabOffset;
     QPoint     m_pressPoint;

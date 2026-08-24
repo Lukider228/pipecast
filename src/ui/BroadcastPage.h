@@ -16,7 +16,7 @@ namespace sp {
 class BroadcastRouter;
 class SourceCard;
 
-/// Страница ретранслятора: что с компьютера уходит в микрофон.
+/// The relay page: what goes from the computer into the microphone.
 class BroadcastPage : public QWidget {
     Q_OBJECT
 
@@ -42,8 +42,8 @@ private:
     QLabel      *m_empty       = nullptr;
     QVBoxLayout *m_appList     = nullptr;
 
-    /// Карточки живут, пока приложение звучит, и обновляются
-    /// на месте — иначе список дёргается под курсором.
+    /// The cards live for as long as the application is sounding and are
+    /// updated in place — otherwise the list twitches under the cursor.
     QHash<QString, SourceCard *> m_cards;
 };
 

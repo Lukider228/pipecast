@@ -9,33 +9,33 @@ class QButtonGroup;
 
 namespace sp {
 
-/// Горизонтальная полоса категорий — как папки в Telegram.
+/// A horizontal bar of categories — like the folders in Telegram.
 ///
-/// Порядок вкладок не алфавитный, а по смыслу: «Основная папка» первой,
-/// потому что это основной рабочий список, дальше подпапки-наборы, а
-/// «Все» — последней. Она нужна редко, для поиска по всему сразу, и не
-/// должна быть тем, что открывается по умолчанию.
+/// The tab order is not alphabetical but meaningful: "Main folder" first,
+/// because that is the main working list, then the subfolder sets, and
+/// "All" last. That one is needed rarely, for searching everything at
+/// once, and should not be what opens by default.
 ///
-/// На вкладку можно перетащить звук — файл переедет в эту папку.
+/// A sound can be dragged onto a tab — the file moves into that folder.
 class CategoryBar : public QScrollArea {
     Q_OBJECT
 
 public:
-    /// Мим-тип для перетаскивания звуков внутри приложения.
-    /// Данные — пути файлов, по одному на строку.
+    /// The MIME type for dragging sounds around inside the application.
+    /// The data is file paths, one per line.
     static constexpr const char *kMimeType = "application/x-pipecast-sound";
 
     explicit CategoryBar(QWidget *parent = nullptr);
 
-    /// Задать список вкладок. `counts` — сколько звуков в каждой,
-    /// подписывается рядом с названием.
+    /// Set the list of tabs. `counts` is how many sounds are in each, and
+    /// is written beside the name.
     ///
-    /// `root` — подпись корневой папки, ставится первой.
-    /// `all` — подпись «все категории», ставится последней.
+    /// `root` is the caption of the root folder, placed first.
+    /// `all` is the caption of "all categories", placed last.
     void setCategories(const QString &root, const QStringList &categories,
                        const QHash<QString, int> &counts, const QString &all);
 
-    /// Пустая строка — выбрано «Все».
+    /// An empty string means "All" is selected.
     QString currentCategory() const { return m_current; }
     void setCurrentCategory(const QString &category);
 
@@ -44,16 +44,16 @@ public:
 Q_SIGNALS:
     void categoryChanged(const QString &category);
 
-    /// На вкладку `category` перетащили звуки с путями `paths`.
-    /// Пустая категория означает «Все» — туда бросать нельзя, сигнал
-    /// для неё не приходит.
+    /// Sounds with the paths `paths` were dragged onto the tab
+    /// `category`. An empty category means "All" — nothing can be dropped
+    /// there, and no signal arrives for it.
     void soundsDropped(const QString &category, const QStringList &paths);
 
-    /// Правый клик по вкладке: пункты меню категории.
+    /// A right click on a tab: the category's menu items.
     void renameRequested(const QString &category);
     void moveRequested(const QString &category, int delta);
     void openFolderRequested(const QString &category);
-    /// Нажали «+» — создать новую категорию (подпапку).
+    /// "+" was pressed — create a new category (a subfolder).
     void addCategoryRequested();
 
 protected:
@@ -62,7 +62,7 @@ protected:
 private:
     QToolButton *addTab(const QString &label, const QString &category, int count);
 public:
-    /// Пересобрать стили под новую цветовую схему.
+    /// Rebuild the styles for a new colour scheme.
     void applyStyle();
 
 private:
@@ -71,8 +71,8 @@ private:
     QHBoxLayout  *m_layout  = nullptr;
     QButtonGroup *m_group   = nullptr;
 
-    /// Пустая строка здесь означает «Все», поэтому «ещё не выбирали»
-    /// приходится отмечать отдельным флагом.
+    /// An empty string means "All" here, so "nothing chosen yet" has to
+    /// be marked with a flag of its own.
     QString m_current;
     bool    m_hasCurrent = false;
     QString m_allLabel;
