@@ -242,6 +242,43 @@ QWidget *SettingsDialog::buildAppearancePage()
            "the name is drawn."), lookGroup));
     lookLayout->addLayout(styleRow);
 
+    // --- the language ---
+    //
+    // Applied on the next start rather than immediately. Qt hands the
+    // translation to a widget at the moment its text is set, so switching
+    // on the fly would only reach whatever is created afterwards — half
+    // the window in one language and half in the other is worse than an
+    // honest "restart it".
+    auto *langRow = new QHBoxLayout;
+    langRow->addWidget(new QLabel(tr("Language"), lookGroup));
+
+    auto *langBox = new QComboBox(lookGroup);
+    langBox->addItem(tr("As in the system"), QString());
+    // The names of the languages are deliberately not translated: someone
+    // who has landed in a language they cannot read has to be able to find
+    // their own in the list.
+    langBox->addItem(QStringLiteral("English"), QStringLiteral("en"));
+    langBox->addItem(QStringLiteral("Русский"), QStringLiteral("ru"));
+    langBox->setCurrentIndex(std::max(0, langBox->findData(m_settings->language())));
+
+    connect(langBox, &QComboBox::currentIndexChanged, this, [this, langBox](int index) {
+        const QString code = langBox->itemData(index).toString();
+        if (code == m_settings->language()) {
+            return;
+        }
+        m_settings->setLanguage(code);
+        QMessageBox::information(this, tr("Language"),
+            tr("The language changes the next time Pipecast starts."));
+    });
+
+    langRow->addWidget(langBox, 1);
+    langRow->addWidget(helpButton(
+        tr("The program is written in English, and the other languages are "
+           "translations of it.\n\n"
+           "\"As in the system\" takes the language of the desktop. If there is "
+           "no translation for it, the English original is shown."), lookGroup));
+    lookLayout->addLayout(langRow);
+
     layout->addWidget(lookGroup);
 
     layout->addStretch(1);

@@ -40,11 +40,13 @@
 namespace sp {
 namespace {
 
-/// Строка списка. Нажимается вся целиком, а не только кнопка: попадать
-/// мышью в маленький треугольник десять раз подряд — лишняя работа.
+/// A row of the list. The whole thing is clickable, not just the button:
+/// hitting a small triangle with the mouse ten times in a row is needless
+/// work.
 ///
-/// Без Q_OBJECT намеренно: сигналы здесь не нужны, хватает обычной
-/// функции обратного вызова, а без макроса не нужен и moc.
+/// Deliberately without Q_OBJECT: no signals are needed here, an ordinary
+/// callback is enough, and without the macro there is no need for moc
+/// either.
 class CatalogRow : public QWidget {
 public:
     explicit CatalogRow(QWidget *parent) : QWidget(parent)
@@ -89,15 +91,17 @@ private:
     bool m_hovered = false;
 };
 
-/// Подпись, которая умеет ужиматься.
+/// A label that knows how to shrink.
 ///
-/// Обычная QLabel требует себе столько места, сколько нужно её тексту, и
-/// раздвигает строку. У находок в каталоге теги бывают длиной в строку
-/// («outro song meme tiktok tik tok memes music discord xbox playstations
-/// games»), и от этого кнопки справа уезжали за край окна.
+/// An ordinary QLabel demands as much room as its text needs and pushes
+/// the row apart. Catalog hits sometimes have tags a whole line long
+/// ("outro song meme tiktok tik tok memes music discord xbox playstations
+/// games"), and that sent the buttons on the right off the edge of the
+/// window.
 ///
-/// Здесь текст обрезается многоточием по фактической ширине, а сама
-/// подпись согласна быть любой: размер диктует строка, а не текст.
+/// Here the text is elided to the actual width, and the label itself
+/// agrees to be any size: the row dictates the size rather than the
+/// text.
 class ElidedLabel : public QLabel {
 public:
     ElidedLabel(const QString &text, QWidget *parent)
@@ -119,13 +123,14 @@ private:
     QString m_full;
 };
 
-/// Значок находки. Есть у каждой строки, и это главное: раньше картинка
-/// была у одной записи из десяти, и список выглядел рваным — часть строк
-/// с отступом, часть без.
+/// A hit's icon. Every row has one, and that is the point: the picture
+/// used to belong to one entry in ten, and the list looked ragged — some
+/// rows indented, some not.
 ///
-/// Где картинки нет, рисуем цветной квадрат с первой буквой. Цвет берётся
-/// тот самый, которым звук окрашен в каталоге, — данные у нас уже есть,
-/// а список перестаёт быть колонкой одинакового текста.
+/// Where there is no picture we draw a coloured square with the first
+/// letter. The colour is the very one the sound is tinted with in the
+/// catalog — we have the data already, and the list stops being a column
+/// of identical text.
 class Avatar : public QWidget {
 public:
     Avatar(const QString &name, const QColor &color, QWidget *parent)
@@ -153,8 +158,9 @@ protected:
             return;
         }
 
-        // Заливка приглушённая, буква в полную силу: чужие цвета бывают
-        // и почти чёрными, и кислотными, а читаться должно любое.
+        // The fill is muted and the letter is at full strength: other
+        // people's colours come both nearly black and acid bright, and
+        // either has to be readable.
         QColor fill = m_color;
         fill.setAlphaF(0.22f);
         painter.fillPath(shape, fill);
@@ -166,7 +172,7 @@ protected:
 
         QColor letter = m_color;
         if (letter.lightness() < 90) {
-            letter = letter.lighter(220); // почти чёрный на тёмном не виден
+            letter = letter.lighter(220); // nearly black is invisible on dark
         }
         painter.setPen(letter);
         painter.drawText(rect(), Qt::AlignCenter, m_letter);
@@ -178,12 +184,13 @@ private:
     QPixmap m_image;
 };
 
-/// Полоса воспроизведения под названием: видно, сколько звук идёт, где
-/// он сейчас, и можно ткнуть в любое место, чтобы перемотать.
+/// The progress bar under the name: it shows how long the sound runs,
+/// where it is now, and you can poke anywhere on it to seek.
 ///
-/// Своя, а не QSlider: ползунок под мышью выглядит как то, что надо
-/// тащить, а здесь нужно одно нажатие. Плюс на полосе пишется время, а
-/// в ползунок его не вставить.
+/// Ours rather than a QSlider: a slider under the mouse looks like
+/// something to be dragged, whereas here one press is what is wanted. Plus
+/// the time is written on the bar, and there is no way to put it inside a
+/// slider.
 class PreviewBar : public QWidget {
 public:
     explicit PreviewBar(QWidget *parent) : QWidget(parent)
@@ -193,7 +200,7 @@ public:
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     }
 
-    /// Доля от нуля до единицы — куда докатился звук.
+    /// A fraction from zero to one — how far the sound has got.
     std::function<void(double)> onSeek;
 
     void setProgress(qint64 positionMs, qint64 durationMs)
@@ -213,9 +220,10 @@ protected:
         small.setPointSizeF(small.pointSizeF() * 0.8);
         painter.setFont(small);
 
-        // Время сначала МЕРЯЕМ и отводим ему место, и только потом рисуем
-        // дорожку в оставшемся. Раньше дорожка шла во всю ширину, а время
-        // писалось поверх — цифры сливались с полосой и не читались.
+        // The time is MEASURED first and given room, and only then is the
+        // track drawn in what is left. The track used to run the full
+        // width with the time written over it — the digits merged into the
+        // bar and could not be read.
         const QString label = m_duration > 0
             ? QStringLiteral("%1 / %2").arg(formatPosition(m_position), formatDuration(m_duration))
             : QString();
@@ -245,7 +253,8 @@ protected:
         }
     }
 
-    /// Ширина дорожки без места под время — по ней считается перемотка.
+    /// The track's width without the room for the time — seeking is
+    /// computed from it.
     int trackWidth() const
     {
         QFont small = font();
@@ -260,16 +269,17 @@ protected:
 
     void mousePressEvent(QMouseEvent *event) override
     {
-        // Считаем от ширины ДОРОЖКИ, а не всего виджета: иначе нажатие у
-        // правого края попадало бы не туда, куда показывает полоса.
+        // Computed from the width of the TRACK rather than of the whole
+        // widget: otherwise a press near the right edge would land
+        // somewhere other than where the bar points.
         if (onSeek) {
             onSeek(qBound(0.0, double(event->position().x()) / trackWidth(), 1.0));
         }
         event->accept();
     }
 
-    /// Нажатие не должно доходить до строки: иначе перемотка заодно
-    /// останавливала бы звук, ради которого её и крутят.
+    /// The press must not reach the row: otherwise seeking would also
+    /// stop the very sound it is being done for.
     void mouseReleaseEvent(QMouseEvent *event) override { event->accept(); }
 
 private:
@@ -288,44 +298,46 @@ CatalogWindow::CatalogWindow(Settings *settings, SoundLibrary *library, AudioEng
     , m_engine(engine)
     , m_decoder(decoder)
 {
-    setWindowTitle(tr("Каталог звуков — Pipecast"));
+    setWindowTitle(tr("Sound catalog — Pipecast"));
     setWindowIcon(QIcon::fromTheme(QStringLiteral("pipecast")));
     resize(560, 640);
 
     auto *root = new QVBoxLayout(this);
     root->setSpacing(8);
 
-    // --- поиск -------------------------------------------------------------
+    // --- the search --------------------------------------------------------
     auto *searchRow = new QHBoxLayout;
 
     m_search = new QLineEdit(this);
-    m_search->setPlaceholderText(tr("Найти звук…"));
+    m_search->setPlaceholderText(tr("Find a sound…"));
     m_search->setClearButtonEnabled(true);
     connect(m_search, &QLineEdit::returnPressed, this, &CatalogWindow::runSearch);
 
-    auto *go = new QPushButton(tr("Искать"), this);
+    auto *go = new QPushButton(tr("Search"), this);
     connect(go, &QPushButton::clicked, this, &CatalogWindow::runSearch);
 
     searchRow->addWidget(m_search, 1);
     searchRow->addWidget(go);
     searchRow->addWidget(helpButton(
-        tr("Звуки берутся из открытого каталога Myinstants.\n\n"
-           "Нажатие на строку слушает находку — только в наушники. "
-           "В микрофон не уходит ничего, пока звук не добавлен и не нажат "
-           "в самом саундпаде. Повторное нажатие останавливает.\n\n"
-           "Правая кнопка по строке открывает страницу звука в каталоге.\n\n"
-           "Каталог отдаёт не больше 1800 записей разом и не сообщает, "
-           "сколько там на самом деле. Поиск по названию добирается и до "
-           "того, чего нет в общем списке, — и понимает русский."), this));
+        tr("The sounds come from the open Myinstants catalog.\n\n"
+           "Clicking a row previews the hit — in your headphones only. Nothing "
+           "reaches the microphone until the sound has been added and pressed in "
+           "the soundboard itself. Clicking again stops it.\n\n"
+           "A right click on a row opens the sound's page in the catalog.\n\n"
+           "The catalog hands back no more than 1800 entries at a time and does "
+           "not say how many there really are. Searching by name reaches things "
+           "the general list does not hold — and it understands other languages "
+           "than English."), this));
     root->addLayout(searchRow);
 
-    // --- громкость прослушивания -------------------------------------------
+    // --- the preview volume ------------------------------------------------
     //
-    // Одна на всё окно, а не на каждый звук: здесь их слушают мельком,
-    // подряд, и настраивать каждый отдельно незачем. Мемные записи
-    // выкручены при сведении до предела, поэтому по умолчанию тише единицы.
+    // One for the whole window rather than one per sound: here they are
+    // listened to in passing, one after another, and there is no point
+    // setting each one separately. Meme recordings are pushed to the limit
+    // in mastering, so the default sits below unity.
     auto *volumeRow = new QHBoxLayout;
-    volumeRow->addWidget(new QLabel(tr("Громкость прослушивания"), this));
+    volumeRow->addWidget(new QLabel(tr("Preview volume"), this));
 
     m_volume = new QSlider(Qt::Horizontal, this);
     m_volume->setRange(0, 150);
@@ -339,8 +351,8 @@ CatalogWindow::CatalogWindow(Settings *settings, SoundLibrary *library, AudioEng
     connect(m_volume, &QSlider::valueChanged, this, [this](int value) {
         m_settings->setCatalogVolume(value);
         m_volumeValue->setText(QStringLiteral("%1 %").arg(value));
-        // Подхватываем на лету: подкрутил во время звучания — слышно сразу,
-        // перезапускать прослушивание не надо.
+        // Picked up on the fly: turn it while a sound is playing and you
+        // hear it at once, with no need to restart the preview.
         if (m_previewVoice != 0) {
             m_engine->setVoiceGain(m_previewVoice, previewGain());
         }
@@ -350,9 +362,10 @@ CatalogWindow::CatalogWindow(Settings *settings, SoundLibrary *library, AudioEng
     volumeRow->addWidget(m_volumeValue);
     root->addLayout(volumeRow);
 
-    // Ровно одна строка, всегда. Раньше здесь переносился текст, и при
-    // смене подписи на короткую «Слушаю…» строка схлопывалась с двух до
-    // одной — а вместе с ней подпрыгивал весь список под курсором.
+    // Exactly one line, always. The text used to wrap here, and when the
+    // caption changed to the short "Listening…" the line collapsed from
+    // two to one — and the whole list jumped up under the cursor with
+    // it.
     m_status = new QLabel(this);
     m_status->setWordWrap(false);
     m_status->setEnabled(false);
@@ -360,7 +373,7 @@ CatalogWindow::CatalogWindow(Settings *settings, SoundLibrary *library, AudioEng
     m_status->setFixedHeight(m_status->fontMetrics().height());
     root->addWidget(m_status);
 
-    // --- список находок ----------------------------------------------------
+    // --- the list of hits --------------------------------------------------
     m_list = new QWidget(this);
     m_listLayout = new QVBoxLayout(m_list);
     m_listLayout->setContentsMargins(0, 0, 0, 0);
@@ -376,29 +389,30 @@ CatalogWindow::CatalogWindow(Settings *settings, SoundLibrary *library, AudioEng
 
     root->addWidget(buildPager());
 
-    // --- связи с каталогом -------------------------------------------------
+    // --- connections to the catalog ----------------------------------------
     connect(m_catalog, &SoundCatalog::results, this, &CatalogWindow::showResults);
     connect(m_catalog, &SoundCatalog::failed, this, [this](const QString &reason) {
-        setStatus(tr("Каталог не ответил: %1").arg(reason));
+        setStatus(tr("The catalog did not answer: %1").arg(reason));
     });
     connect(m_catalog, &SoundCatalog::downloadFailed, this, [this](const QString &reason) {
-        setStatus(tr("Не получилось: %1").arg(reason));
+        setStatus(tr("It did not work: %1").arg(reason));
         m_playingUrl.clear();
         updatePlayButtons();
     });
 
     connect(m_catalog, &SoundCatalog::downloaded, this, [this](const QString &path) {
-        // Библиотека следит за папками сама, но ждать её обхода незачем —
-        // плитка должна появиться сразу после нажатия.
+        // The library watches the folders itself, but there is no point
+        // waiting for its walk — the tile has to appear right after the
+        // press.
         m_library->rescan();
-        setStatus(tr("Добавлено: %1").arg(QFileInfo(path).completeBaseName()));
+        setStatus(tr("Added: %1").arg(QFileInfo(path).completeBaseName()));
     });
 
     connect(m_catalog, &SoundCatalog::imageReady, this,
             [this](const QString &url, const QByteArray &data) {
         QWidget *slot = m_imageSlots.value(url);
         if (!slot) {
-            return; // страницу успели сменить, класть некуда
+            return; // the page has changed, there is nowhere to put it
         }
         QPixmap pixmap;
         if (pixmap.loadFromData(data)) {
@@ -421,14 +435,14 @@ CatalogWindow::CatalogWindow(Settings *settings, SoundLibrary *library, AudioEng
         updatePlayButtons();
     });
 
-    // Часы полосы. Заведены только на время звучания: их останавливает
-    // и конец звука, и нажатие «стоп», и закрытие окна.
+    // The bar's clock. Running only while a sound plays: it is stopped by
+    // the end of the sound, by pressing stop, and by closing the window.
     m_previewTick = new QTimer(this);
     m_previewTick->setInterval(60);
     connect(m_previewTick, &QTimer::timeout, this, &CatalogWindow::onPreviewTick);
 
-    // Показываем что-нибудь сразу: пустое окно выглядит как сломанное.
-    setStatus(tr("Ищу…"));
+    // Show something at once: an empty window looks broken.
+    setStatus(tr("Searching…"));
     m_catalog->search(QString());
 }
 
@@ -445,7 +459,7 @@ float CatalogWindow::previewGain() const
 
 void CatalogWindow::runSearch()
 {
-    setStatus(tr("Ищу…"));
+    setStatus(tr("Searching…"));
     m_catalog->search(m_search->text());
 }
 
@@ -456,13 +470,14 @@ void CatalogWindow::setStatus(const QString &text)
 
 void CatalogWindow::clearRows()
 {
-    stopPreview(false); // статус сейчас скажет тот, кто менял страницу
+    stopPreview(false); // whoever changed the page will set the status
     m_playButtons.clear();
     m_imageSlots.clear();
     m_barSlots.clear();
     m_tagSlots.clear();
 
-    // Растяжку в конце оставляем: без неё строки размажет по всей высоте.
+    // The stretch at the end stays: without it the rows would be smeared
+    // across the whole height.
     while (m_listLayout->count() > 1) {
         QLayoutItem *item = m_listLayout->takeAt(0);
         delete item->widget();
@@ -481,14 +496,14 @@ void CatalogWindow::showResults(const QList<SoundCatalog::Entry> &entries,
         addRow(entry);
     }
 
-    // Наверх при смене страницы: иначе новая открывается с середины, и
-    // непонятно, сменилась ли она вообще.
+    // Back to the top when the page changes: otherwise the new one opens
+    // halfway down, and there is no telling whether it changed at all.
     m_scroll->verticalScrollBar()->setValue(0);
 
     updatePager();
 
     if (entries.isEmpty()) {
-        setStatus(tr("Ничего не нашлось — попробуй другое слово"));
+        setStatus(tr("Nothing found — try another word"));
     } else {
         setStatus(defaultStatus());
     }
@@ -502,33 +517,34 @@ QWidget *CatalogWindow::buildPager()
 
     m_prev = new QToolButton(bar);
     m_prev->setText(QStringLiteral("‹"));
-    m_prev->setToolTip(tr("Предыдущая страница"));
+    m_prev->setToolTip(tr("Previous page"));
     m_prev->setCursor(Qt::PointingHandCursor);
     connect(m_prev, &QToolButton::clicked, this, [this] {
         m_catalog->openPage(m_catalog->currentPage() - 1);
-        setStatus(tr("Листаю…"));
+        setStatus(tr("Turning the page…"));
     });
 
     m_next = new QToolButton(bar);
     m_next->setText(QStringLiteral("›"));
-    m_next->setToolTip(tr("Следующая страница"));
+    m_next->setToolTip(tr("Next page"));
     m_next->setCursor(Qt::PointingHandCursor);
     connect(m_next, &QToolButton::clicked, this, [this] {
         m_catalog->openPage(m_catalog->currentPage() + 1);
-        setStatus(tr("Листаю…"));
+        setStatus(tr("Turning the page…"));
     });
 
-    // Поле, а не подпись: на 36 страницах доходить до нужной стрелками
-    // — тридцать пять нажатий, и каждое лезет в сеть.
+    // A field rather than a label: across 36 pages, reaching the one you
+    // want with the arrows is thirty-five presses, and every one of them
+    // goes to the network.
     m_pageBox = new QSpinBox(bar);
     m_pageBox->setMinimum(1);
     m_pageBox->setMaximum(1);
     m_pageBox->setAlignment(Qt::AlignCenter);
-    m_pageBox->setKeyboardTracking(false); // прыгать на каждую набранную цифру нельзя
-    m_pageBox->setToolTip(tr("Введи номер страницы и нажми Enter"));
+    m_pageBox->setKeyboardTracking(false); // must not jump on every digit typed
+    m_pageBox->setToolTip(tr("Type a page number and press Enter"));
     connect(m_pageBox, &QSpinBox::valueChanged, this, [this](int page) {
         if (page != m_catalog->currentPage()) {
-            setStatus(tr("Листаю…"));
+            setStatus(tr("Turning the page…"));
             m_catalog->openPage(page);
         }
     });
@@ -537,7 +553,7 @@ QWidget *CatalogWindow::buildPager()
 
     layout->addStretch(1);
     layout->addWidget(m_prev);
-    layout->addWidget(new QLabel(tr("Страница"), bar));
+    layout->addWidget(new QLabel(tr("Page"), bar));
     layout->addWidget(m_pageBox);
     layout->addWidget(m_pageTotal);
     layout->addWidget(m_next);
@@ -550,14 +566,14 @@ void CatalogWindow::updatePager()
     const int page = m_catalog->currentPage();
     const int count = m_catalog->pageCount();
 
-    // Блокируем сигнал: иначе установка значения сама попросит переход
-    // на ту же страницу, которую мы только что открыли.
+    // The signal is blocked: otherwise setting the value would itself ask
+    // to go to the very page we have only just opened.
     {
         QSignalBlocker blocker(m_pageBox);
         m_pageBox->setMaximum(qMax(1, count));
         m_pageBox->setValue(page);
     }
-    m_pageTotal->setText(tr("из %1").arg(count));
+    m_pageTotal->setText(tr("of %1").arg(count));
     m_prev->setEnabled(page > 1);
     m_next->setEnabled(page < count);
 }
@@ -567,7 +583,8 @@ void CatalogWindow::addRow(const SoundCatalog::Entry &entry)
     auto *row = new CatalogRow(m_list);
     row->onClick = [this, entry] { togglePreview(entry); };
 
-    // Ссылка на источник: посмотреть, откуда звук и кто его выложил.
+    // A link to the source: to see where the sound came from and who put
+    // it up.
     row->onRightClick = [entry] {
         const QString url = SoundCatalog::pageUrlFor(entry);
         if (!url.isEmpty()) {
@@ -579,7 +596,7 @@ void CatalogWindow::addRow(const SoundCatalog::Entry &entry)
     layout->setContentsMargins(8, 5, 6, 5);
     layout->setSpacing(10);
 
-    // --- значок ---
+    // --- the icon ---
     QColor color;
     if (!entry.color.isEmpty()) {
         color = QColor(QStringLiteral("#") + entry.color);
@@ -591,11 +608,12 @@ void CatalogWindow::addRow(const SoundCatalog::Entry &entry)
     }
     layout->addWidget(avatar);
 
-    // --- две строки одинаковой высоты ---
+    // --- two lines of equal height ---
     //
-    // Вторая строка есть всегда, даже когда показывать в ней нечего.
-    // Так все строки списка одного роста, и появление полосы во время
-    // звучания не двигает соседей под курсором.
+    // The second line is always there, even when it has nothing to show.
+    // That way every row of the list is the same height, and the progress
+    // bar appearing during playback does not move the neighbours under the
+    // cursor.
     auto *text = new QWidget(row);
     auto *textLayout = new QVBoxLayout(text);
     textLayout->setContentsMargins(0, 0, 0, 0);
@@ -603,7 +621,7 @@ void CatalogWindow::addRow(const SoundCatalog::Entry &entry)
 
     auto *name = new ElidedLabel(entry.name, text);
     name->setTextFormat(Qt::PlainText);
-    // Полный текст никуда не девается — он во всплывающей подсказке.
+    // The full text does not go anywhere — it is in the tooltip.
     name->setToolTip(entry.description.isEmpty() ? entry.name : entry.description);
     textLayout->addWidget(name);
 
@@ -637,10 +655,10 @@ void CatalogWindow::addRow(const SoundCatalog::Entry &entry)
     textLayout->addWidget(second);
     layout->addWidget(text, 1);
 
-    // --- кнопки ---
+    // --- the buttons ---
     auto *play = new QToolButton(row);
     play->setText(QStringLiteral("▶"));
-    play->setToolTip(tr("Послушать — только в наушники"));
+    play->setToolTip(tr("Preview — headphones only"));
     play->setCursor(Qt::PointingHandCursor);
     play->setFixedWidth(28);
     connect(play, &QToolButton::clicked, this, [this, entry] { togglePreview(entry); });
@@ -648,12 +666,12 @@ void CatalogWindow::addRow(const SoundCatalog::Entry &entry)
 
     auto *add = new QToolButton(row);
     add->setText(QStringLiteral("+"));
-    add->setToolTip(tr("Добавить в категорию…"));
+    add->setToolTip(tr("Add to a category…"));
     add->setPopupMode(QToolButton::InstantPopup);
     add->setCursor(Qt::PointingHandCursor);
     add->setFixedWidth(28);
-    // Стрелку меню убираем: рядом с плюсом она читается как второй значок,
-    // и кнопка перестаёт выглядеть кнопкой.
+    // The menu arrow is removed: next to the plus it reads as a second
+    // symbol, and the button stops looking like a button.
     add->setStyleSheet(QStringLiteral("QToolButton::menu-indicator { image: none; }"));
 
     auto *menu = new QMenu(add);
@@ -665,7 +683,7 @@ void CatalogWindow::addRow(const SoundCatalog::Entry &entry)
             const QString dir = subdir.isEmpty()
                 ? m_library->rootPath()
                 : m_library->rootPath() + QLatin1Char('/') + subdir;
-            setStatus(tr("Скачиваю «%1»…").arg(entry.name));
+            setStatus(tr("Downloading \"%1\"…").arg(entry.name));
             m_catalog->download(entry, dir);
         });
     };
@@ -705,7 +723,7 @@ void CatalogWindow::togglePreview(const SoundCatalog::Entry &entry)
     }
     updatePlayButtons();
 
-    setStatus(tr("Слушаю «%1»…").arg(entry.name));
+    setStatus(tr("Listening to \"%1\"…").arg(entry.name));
     m_catalog->fetchForPreview(entry);
 }
 
@@ -713,12 +731,12 @@ QString CatalogWindow::defaultStatus() const
 {
     if (m_catalog->isCapped()) {
         return m_search->text().trimmed().isEmpty()
-            ? tr("Каталог отдаёт не всё сразу. Ищи по названию — найдётся "
-                 "и то, чего нет в этом списке.")
-            : tr("Слишком много совпадений, каталог показал не все. "
-                 "Уточни запрос.");
+            ? tr("The catalog does not hand everything back at once. Search by "
+                 "name and things absent from this list will turn up too.")
+            : tr("Too many matches, and the catalog showed only some of them. "
+                 "Narrow the query.");
     }
-    return tr("Найдено: %1").arg(m_catalog->totalFound());
+    return tr("Found: %1").arg(m_catalog->totalFound());
 }
 
 void CatalogWindow::stopPreview(bool restoreStatus)
@@ -741,7 +759,8 @@ void CatalogWindow::stopPreview(bool restoreStatus)
     m_playingUrl.clear();
     updatePlayButtons();
 
-    // «Слушаю такой-то» после окончания звука — вранье на экране.
+    // "Listening to such-and-such" after the sound has ended is a lie on
+    // the screen.
     if (restoreStatus) {
         setStatus(defaultStatus());
     }
@@ -759,24 +778,26 @@ void CatalogWindow::onPreviewTick()
     if (position >= 0) {
         m_previewStarted = true;
     } else if (!m_previewStarted) {
-        // Между play() и первым квантом движка положения ещё нет. Без этой
-        // отсрочки полоса решала бы, что звук кончился, в тот же миг, когда
-        // он начался, — и квадратик мигал бы, не успев появиться.
+        // Between play() and the engine's first quantum there is no
+        // position yet. Without this grace period the bar would decide the
+        // sound had ended at the very instant it began — and the stop
+        // square would blink before it had even appeared.
         if (QDateTime::currentMSecsSinceEpoch() - m_previewStartedAt < 1000) {
             return;
         }
         stopPreview();
         return;
     } else {
-        // Вот он, конец: движок больше не знает такого голоса. Раньше это
-        // некому было заметить, и квадратик висел до следующего нажатия.
+        // Here is the end: the engine no longer knows such a voice. There
+        // used to be nobody to notice this, and the square hung about
+        // until the next press.
         stopPreview();
         return;
     }
 
-    // static_cast, а не qobject_cast: у полосы нет Q_OBJECT, и это
-    // намеренно. Приведение безопасно — в этот список кладутся только
-    // PreviewBar, больше туда попасть нечему.
+    // static_cast rather than qobject_cast: the bar has no Q_OBJECT, and
+    // that is deliberate. The cast is safe — only PreviewBars are put into
+    // this list, and nothing else can get in.
     auto *bar = static_cast<PreviewBar *>(m_barSlots.value(m_playingUrl));
     if (bar && m_previewData) {
         bar->setProgress(position * 1000 / 48000, m_previewData->durationMs());
@@ -788,8 +809,8 @@ void CatalogWindow::updatePlayButtons()
     for (auto it = m_playButtons.constBegin(); it != m_playButtons.constEnd(); ++it) {
         const bool playing = (it.key() == m_playingUrl);
         it.value()->setText(playing ? QStringLiteral("■") : QStringLiteral("▶"));
-        it.value()->setToolTip(playing ? tr("Остановить")
-                                       : tr("Послушать — только в наушники"));
+        it.value()->setToolTip(playing ? tr("Stop")
+                                       : tr("Preview — headphones only"));
     }
 }
 

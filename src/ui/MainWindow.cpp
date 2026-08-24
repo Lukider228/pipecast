@@ -57,11 +57,11 @@ constexpr const char *kShortcutStopAll   = "stop-all";
 constexpr const char *kShortcutPause     = "pause-resume";
 constexpr const char *kShortcutPlayFirst = "play-selected";
 
-/// Как часто двигаем курсор по вейвформе. 60 мс — глазу уже плавно,
-/// а процессор при этом спит.
+/// How often the cursor is moved along the waveform. At 60 ms the eye
+/// already sees it as smooth, while the processor sleeps.
 constexpr int kTickIntervalMs = 60;
 
-/// Пределы персональной громкости звука.
+/// The limits of a sound's own volume.
 constexpr int kMinGainPercent = 7;
 constexpr int kMaxGainPercent = 200;
 
@@ -73,10 +73,10 @@ QToolButton *toolButton(const QString &icon, const QString &tip, QWidget *parent
     button->setAutoRaise(true);
     button->setIconSize({20, 20});
 
-    // Если иконки в теме нет, кнопка без текста превращается в пустой
-    // прямоугольник — её просто не видно. Так уже случилось с «cast»,
-    // которой в Breeze не существует. Поэтому подпись обязательна как
-    // запасной вариант.
+    // If the theme has no such icon, a button with no text turns into an
+    // empty rectangle — it simply cannot be seen. That already happened
+    // with "cast", which does not exist in Breeze. So a caption is
+    // mandatory as a fallback.
     const QIcon themed = QIcon::fromTheme(icon);
     if (themed.isNull()) {
         button->setText(fallbackText.isEmpty() ? tip : fallbackText);
@@ -100,8 +100,9 @@ MainWindow::MainWindow(Settings *settings, SoundLibrary *library, AudioEngine *e
 {
     setWindowTitle(tr("Pipecast"));
     setAcceptDrops(true);
-    // Высота с запасом: под списком теперь ещё и строка громкости звука,
-    // и при 620 список заметно ужимался.
+    // The height has room to spare: under the list there is now the
+    // sound's volume row as well, and at 620 the list was noticeably
+    // squeezed.
     resize(880, 700);
 
     buildUi();
@@ -113,7 +114,7 @@ MainWindow::MainWindow(Settings *settings, SoundLibrary *library, AudioEngine *e
 MainWindow::~MainWindow() = default;
 
 // ---------------------------------------------------------------------------
-// Сборка интерфейса
+// Building the interface
 // ---------------------------------------------------------------------------
 
 void MainWindow::buildUi()
@@ -123,65 +124,66 @@ void MainWindow::buildUi()
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
 
-    // --- строка поиска и кнопок -------------------------------------------
+    // --- the search and button row -----------------------------------------
     auto *topBar = new QWidget(central);
     auto *topLayout = new QHBoxLayout(topBar);
     topLayout->setContentsMargins(8, 8, 8, 4);
     topLayout->setSpacing(6);
 
     m_search = new QLineEdit(topBar);
-    m_search->setPlaceholderText(tr("Поиск по звукам…"));
+    m_search->setPlaceholderText(tr("Search the sounds…"));
     m_search->setClearButtonEnabled(true);
     m_search->addAction(QIcon::fromTheme(QStringLiteral("search")), QLineEdit::LeadingPosition);
 
     QToolButton *addButton = toolButton(QStringLiteral("list-add"),
-                                        tr("Добавить звуки из файлов"), topBar);
+                                        tr("Add sounds from files"), topBar);
     QToolButton *folderButton = toolButton(QStringLiteral("folder-open"),
-                                           tr("Открыть папку со звуками"), topBar);
+                                           tr("Open the sounds folder"), topBar);
     m_addButton = addButton;
     m_folderButton = folderButton;
 
-    // Переключатель половин программы. С подписью, а не голой иконкой:
-    // это не мелкая команда, а смена режима, и она должна быть заметна.
+    // The switch between the program's two halves. With a caption rather
+    // than a bare icon: this is not a small command but a change of mode,
+    // and it has to be noticeable.
     m_modeButton = toolButton(QStringLiteral("document-share"),
-                              tr("Ретранслятор"), topBar, tr("Ретранслятор"));
-    m_modeButton->setText(tr("Ретранслятор"));
+                              tr("Relay"), topBar, tr("Relay"));
+    m_modeButton->setText(tr("Relay"));
     m_modeButton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     m_modeButton->setCheckable(true);
     m_modeButton->setToolTip(tr(
-        "Режим ретранслятора\n\n"
-        "Отправляет в микрофон звук того, что играет на компьютере, "
-        "с той же громкостью, с какой ты слышишь его сам."));
+        "Relay mode\n\n"
+        "Sends whatever is playing on the computer into the microphone, at the "
+        "same volume you hear it yourself."));
 
-    m_speechButton = toolButton(QStringLiteral("text-field"), QString(), topBar, tr("Речь"));
+    m_speechButton = toolButton(QStringLiteral("text-field"), QString(), topBar, tr("Speech"));
     m_speechButton->setCheckable(true);
     m_speechButton->setToolTip(tr(
-        "Текст в речь\n\n"
-        "Напечатанное произносится в микрофон — как обычный звук, "
-        "с теми же громкостями."));
+        "Text to speech\n\n"
+        "What you type is spoken into the microphone — like any other sound, at "
+        "the same volumes."));
 
     m_editButton = toolButton(QStringLiteral("document-edit"), QString(), topBar);
     m_editButton->setCheckable(true);
     m_editButton->setToolTip(tr(
-        "Режим редактирования\n\n"
-        "Плитки можно перетаскивать мышью и переименовывать двойным щелчком.\n"
-        "Звуки при этом не запускаются, чтобы не сыграть случайно."));
+        "Editing mode\n\n"
+        "Tiles can be dragged with the mouse and renamed with a double click.\n"
+        "Sounds do not start meanwhile, so nothing is played by accident."));
 
     m_catalogButton = toolButton(QStringLiteral("internet-web-browser"),
-                                 tr("Каталог звуков"), topBar, tr("Каталог"));
+                                 tr("Sound catalog"), topBar, tr("Catalog"));
     m_catalogButton->setToolTip(tr(
-        "Каталог звуков\n\n"
-        "Поиск по открытому каталогу Myinstants. Найденное слушается "
-        "в наушники и добавляется в выбранную тобой категорию."));
+        "Sound catalog\n\n"
+        "A search through the open Myinstants catalog. What you find is previewed "
+        "in your headphones and added to the category you choose."));
     connect(m_catalogButton, &QToolButton::clicked, this, &MainWindow::openCatalog);
 
     QToolButton *settingsButton = toolButton(QStringLiteral("configure"),
-                                             tr("Настройки"), topBar);
+                                             tr("Settings"), topBar);
 
     connect(addButton, &QToolButton::clicked, this, [this] {
         const QStringList files = QFileDialog::getOpenFileNames(
-            this, tr("Выбери звуки"), QDir::homePath(),
-            tr("Аудио (*.mp3 *.wav *.ogg *.opus *.flac *.m4a *.aac);;Все файлы (*)"));
+            this, tr("Choose sounds"), QDir::homePath(),
+            tr("Audio (*.mp3 *.wav *.ogg *.opus *.flac *.m4a *.aac);;All files (*)"));
         if (!files.isEmpty()) {
             const QString category = m_category->currentCategory();
             m_library->importFiles(files,
@@ -194,9 +196,9 @@ void MainWindow::buildUi()
     });
     connect(settingsButton, &QToolButton::clicked, this, &MainWindow::openSettings);
 
-    // Распорка на месте поиска. Без неё кнопки режима и настроек
-    // съезжали влево, когда поиск прячется в ретрансляторе, — кнопка
-    // прыгала под курсором при каждом переключении.
+    // A spacer in the search box's place. Without it the mode and
+    // settings buttons slid left when the search hides in the relay — the
+    // button jumped under the cursor at every switch.
     m_topSpacer = new QWidget(topBar);
     m_topSpacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     m_topSpacer->hide();
@@ -212,9 +214,10 @@ void MainWindow::buildUi()
     topLayout->addWidget(settingsButton);
     root->addWidget(topBar);
 
-    // --- две половины программы --------------------------------------------
-    // Саундпад и ретранслятор — разные занятия, поэтому они не мешаются
-    // в одном окне, а живут на отдельных страницах.
+    // --- the program's two halves ------------------------------------------
+    // The soundboard and the relay are different occupations, so they do
+    // not get in each other's way in one window but live on separate
+    // pages.
     m_pages = new QStackedWidget(central);
 
     auto *padPage = new QWidget(m_pages);
@@ -236,7 +239,7 @@ void MainWindow::buildUi()
 
     root->addWidget(m_pages, 1);
 
-    // --- строка синтеза речи -----------------------------------------------
+    // --- the speech bar ----------------------------------------------------
     m_speech = new Speech(this);
 
     m_speechBar = new QWidget(central);
@@ -246,15 +249,15 @@ void MainWindow::buildUi()
 
     m_speechInput = new QLineEdit(m_speechBar);
     m_speechInput->setPlaceholderText(m_speech->isAvailable()
-        ? tr("Напиши, что сказать, и нажми Enter")
-        : tr("Синтез речи не установлен"));
+        ? tr("Write what to say and press Enter")
+        : tr("No speech synthesis is installed"));
     m_speechInput->setEnabled(m_speech->isAvailable());
     m_speechInput->setToolTip(m_speech->upgradeHint());
 
     auto *stopSpeech = new QToolButton(m_speechBar);
     stopSpeech->setText(QStringLiteral("■"));
-    stopSpeech->setToolTip(tr("Прервать фразу — если случайно отправил "
-                              "на синтез простыню текста"));
+    stopSpeech->setToolTip(tr("Cut the phrase short — for when you accidentally "
+                              "sent a wall of text to be spoken"));
     connect(stopSpeech, &QToolButton::clicked, this, [this] {
         m_speech->cancel();
         if (m_speechVoice != 0) {
@@ -264,15 +267,16 @@ void MainWindow::buildUi()
     });
 
     auto *sayButton = new QToolButton(m_speechBar);
-    sayButton->setText(tr("Сказать"));
+    sayButton->setText(tr("Say"));
     sayButton->setEnabled(m_speech->isAvailable());
     connect(sayButton, &QToolButton::clicked, this, &MainWindow::speakTyped);
     connect(m_speechInput, &QLineEdit::returnPressed, this, &MainWindow::speakTyped);
 
     m_speech->setRate(m_settings->speechRate());
 
-    // Выбор голоса. Характеры собраны из вариантов espeak, живые голоса
-    // RHVoice добавляются в список сами, если установлены.
+    // Choosing a voice. The characters are put together from espeak
+    // variants; RHVoice's natural voices add themselves to the list if
+    // they are installed.
     auto *voiceBox = new QComboBox(m_speechBar);
     for (const Speech::Voice &voice : m_speech->voices()) {
         voiceBox->addItem(voice.label, voice.id);
@@ -282,32 +286,32 @@ void MainWindow::buildUi()
         voiceBox->setCurrentIndex(saved >= 0 ? saved : 0);
         m_speech->setVoice(voiceBox->currentData().toString());
     }
-    voiceBox->setToolTip(tr("Голос. «Стивен Хокинг» и «V1» — подобранные "
-                            "характеры синтезатора, а не записи."));
+    voiceBox->setToolTip(tr("The voice. \"Stephen Hawking\" and \"V1\" are chosen "
+                            "synthesiser characters, not recordings."));
     connect(voiceBox, &QComboBox::currentIndexChanged, this, [this, voiceBox](int) {
         const QString id = voiceBox->currentData().toString();
         m_speech->setVoice(id);
         m_settings->setSpeechVoice(id);
     });
 
-    // Скорость списком, а не ползунком: в тесной строке в него неудобно
-    // целиться, а вернуть обычное значение было нечем — теперь оно просто
-    // один из пунктов и помечено явно.
+    // The rate as a list rather than a slider: in a cramped row a slider
+    // is awkward to aim at, and there was no way to get the usual value
+    // back — now it is simply one of the entries and is marked as such.
     auto *rateBox = new QComboBox(m_speechBar);
     struct RatePreset { const char *label; int wpm; };
     static const RatePreset ratePresets[] = {
-        {QT_TR_NOOP("Очень медленно"), 95},
-        {QT_TR_NOOP("Медленно"),       115},
-        {QT_TR_NOOP("Обычно"),         135},
-        {QT_TR_NOOP("Быстро"),         165},
-        {QT_TR_NOOP("Очень быстро"),   200},
+        {QT_TR_NOOP("Very slow"),   95},
+        {QT_TR_NOOP("Slow"),        115},
+        {QT_TR_NOOP("Normal"),      135},
+        {QT_TR_NOOP("Fast"),        165},
+        {QT_TR_NOOP("Very fast"),   200},
     };
     for (const RatePreset &preset : ratePresets) {
         rateBox->addItem(tr(preset.label), preset.wpm);
     }
 
-    // Ближайший к сохранённому: значение могло прийти со старого ползунка,
-    // где шаг был произвольным.
+    // The nearest to what was saved: the value may have come from the old
+    // slider, where the step was arbitrary.
     {
         const int saved = m_settings->speechRate();
         int best = 0;
@@ -321,8 +325,8 @@ void MainWindow::buildUi()
         m_speech->setRate(rateBox->currentData().toInt());
     }
 
-    rateBox->setToolTip(tr("Скорость речи. «Обычно» — то, при котором "
-                           "русский остаётся разборчивым."));
+    rateBox->setToolTip(tr("The speech rate. \"Normal\" is the one at which "
+                           "speech stays intelligible."));
     connect(rateBox, &QComboBox::currentIndexChanged, this, [this, rateBox](int) {
         const int wpm = rateBox->currentData().toInt();
         m_settings->setSpeechRate(wpm);
@@ -335,15 +339,16 @@ void MainWindow::buildUi()
     speechLayout->addWidget(sayButton);
     speechLayout->addWidget(stopSpeech);
 
-    // Стрелки листают историю, как в командной строке. Обработчик
-    // ставим фильтром, чтобы не заводить наследника ради двух клавиш.
+    // The arrows step through the history, as in a command line. The
+    // handler is installed as a filter, to avoid making a subclass for the
+    // sake of two keys.
     m_speechHistory = m_settings->speechHistory();
     m_speechInput->installEventFilter(this);
 
-    // Как только человек начал печатать сам, листание истории кончается:
-    // следующее «вверх» должно дать самую свежую фразу, а не продолжить
-    // с середины списка. textEdited срабатывает только на ручной ввод,
-    // подстановка из истории его не поднимает.
+    // The moment a person starts typing themselves, stepping through the
+    // history ends: the next "up" should give the freshest phrase rather
+    // than carry on from the middle of the list. textEdited only fires on
+    // manual input; substituting from the history does not raise it.
     connect(m_speechInput, &QLineEdit::textEdited, this, [this] {
         m_speechHistoryPos = -1;
         m_speechDraft.clear();
@@ -351,9 +356,9 @@ void MainWindow::buildUi()
     m_speechBar->hide();
     root->addWidget(m_speechBar);
 
-    // --- вейвформа ---------------------------------------------------------
-    // Пока звук не выбран, полоса прячется целиком: пустая лента с
-    // надписью занимала место и выглядела как дыра.
+    // --- the waveform ------------------------------------------------------
+    // Until a sound is selected the strip hides entirely: an empty ribbon
+    // with a caption took up room and looked like a hole.
     m_waveformArea = new QWidget(central);
     auto *waveLayout = new QVBoxLayout(m_waveformArea);
     waveLayout->setContentsMargins(0, 0, 0, 0);
@@ -366,22 +371,22 @@ void MainWindow::buildUi()
 
     m_waveform = new WaveformWidget(m_waveformArea);
 
-    // Громкость выбранного звука живёт здесь, а не на колесе над плиткой:
-    // колесо в списке — это прокрутка, и отбирать её у длинного списка
-    // нельзя.
+    // The selected sound's volume lives here rather than on the wheel over
+    // a tile: the wheel in a list means scrolling, and that must not be
+    // taken away from a long list.
     auto *gainRow = new QWidget(m_waveformArea);
     auto *gainLayout = new QHBoxLayout(gainRow);
     gainLayout->setContentsMargins(8, 2, 8, 2);
     gainLayout->setSpacing(6);
 
-    auto *gainCaption = new QLabel(tr("Громкость звука"), gainRow);
+    auto *gainCaption = new QLabel(tr("Sound volume"), gainRow);
     gainCaption->setEnabled(false);
 
     m_soundGain = new ClickableSlider(Qt::Horizontal, gainRow);
     m_soundGain->setRange(0, 200);
     m_soundGain->setValue(100);
-    m_soundGain->setToolTip(tr("Своя громкость этого звука. Ctrl + колесо "
-                               "над плиткой делает то же самое."));
+    m_soundGain->setToolTip(tr("This sound's own volume. Ctrl + the wheel over a "
+                               "tile does the same thing."));
 
     m_soundGainLabel = new QLabel(gainRow);
     m_soundGainLabel->setMinimumWidth(46);
@@ -389,7 +394,7 @@ void MainWindow::buildUi()
 
     auto *gainReset = new QToolButton(gainRow);
     gainReset->setText(QStringLiteral("⟲"));
-    gainReset->setToolTip(tr("Вернуть обычную громкость"));
+    gainReset->setToolTip(tr("Return to the usual volume"));
     gainReset->setCursor(Qt::PointingHandCursor);
     connect(gainReset, &QToolButton::clicked, this, [this] { m_soundGain->setValue(100); });
 
@@ -410,15 +415,15 @@ void MainWindow::buildUi()
     gainLayout->addWidget(m_soundGainLabel);
     gainLayout->addWidget(gainReset);
 
-    // Громкость выше, вейвформа ниже — вплотную к кнопкам воспроизведения.
-    // Так от точки перемотки до «стоп» и «пауза» рукой подать, а не через
-    // всю панель.
+    // The volume above, the waveform below — right up against the
+    // playback buttons. That way it is a short reach from the seek point
+    // to "stop" and "pause" rather than across the whole panel.
     waveLayout->addWidget(gainRow);
     waveLayout->addWidget(m_waveform);
     m_waveformArea->hide();
     root->addWidget(m_waveformArea);
 
-    // --- транспорт и громкости в одной строке ------------------------------
+    // --- the transport and the volumes on one row --------------------------
     auto *bottom = new QWidget(central);
     m_bottomBar = bottom;
     auto *bottomLayout = new QHBoxLayout(bottom);
@@ -426,16 +431,16 @@ void MainWindow::buildUi()
     bottomLayout->setSpacing(4);
 
     m_playPause = toolButton(QStringLiteral("media-playback-start"),
-                             tr("Играть выбранный звук"), bottom);
+                             tr("Play the selected sound"), bottom);
     m_playPause->setIconSize({26, 26});
 
     QToolButton *stopButton = toolButton(QStringLiteral("media-playback-stop"),
-                                         tr("Остановить всё"), bottom);
+                                         tr("Stop everything"), bottom);
     stopButton->setIconSize({26, 26});
     connect(stopButton, &QToolButton::clicked, this, &MainWindow::stopAll);
 
     m_loopButton = toolButton(QStringLiteral("media-playlist-repeat"),
-                              tr("Повторять звук по кругу"), bottom, tr("↻"));
+                              tr("Repeat the sound over and over"), bottom, tr("↻"));
     m_loopButton->setCheckable(true);
     m_loopButton->setIconSize({22, 22});
 
@@ -456,9 +461,9 @@ void MainWindow::buildUi()
 
     m_tick = new QTimer(this);
     m_tick->setInterval(kTickIntervalMs);
-    // Не start(): тик заводится по надобности и сам останавливается,
-    // когда делать нечего. Раньше он работал круглосуточно — шестьдесят
-    // пробуждений в секунду на пустом окне, в котором ничего не играет.
+    // Not start(): the tick is set going when needed and stops itself
+    // when there is nothing to do. It used to run round the clock — sixty
+    // wake-ups a second on an idle window with nothing playing in it.
 }
 
 void MainWindow::connectSignals()
@@ -483,7 +488,7 @@ void MainWindow::connectSignals()
         QDesktopServices::openUrl(QUrl::fromLocalFile(path));
     });
 
-    // --- сетка -------------------------------------------------------------
+    // --- the grid ----------------------------------------------------------
     connect(m_grid, &SoundGrid::selectionChanged, this, [this](const QString &path) {
         showSound(m_library->indexOfPath(path));
     });
@@ -503,12 +508,13 @@ void MainWindow::connectSignals()
         }
 
         const QString file = QFileDialog::getOpenFileName(
-            this, tr("Картинка для «%1»").arg(sound->title()),
+            this, tr("A picture for \"%1\"").arg(sound->title()),
             sound->imagePath().isEmpty() ? QDir::homePath() : sound->imagePath(),
-            tr("Картинки (*.png *.jpg *.jpeg *.webp *.gif *.bmp);;Все файлы (*)"));
+            tr("Pictures (*.png *.jpg *.jpeg *.webp *.gif *.bmp);;All files (*)"));
 
-        // Пустой выбор — отмена, а не «убрать». Убирают крестиком в том
-        // же меню, иначе случайное «Отмена» стирало бы картинку.
+        // An empty choice means cancel rather than "remove". Removing is
+        // done with the cross in the same menu, or an accidental "Cancel"
+        // would wipe the picture.
         if (file.isEmpty()) {
             return;
         }
@@ -528,7 +534,7 @@ void MainWindow::connectSignals()
         }
     });
 
-    // Прослушивание себе: собеседник в этот момент не слышит ничего.
+    // A preview to yourself: the other end hears nothing at that moment.
     connect(m_grid, &SoundGrid::previewRequested, this, [this](const QString &path) {
         Sound *sound = m_library->soundAt(m_library->indexOfPath(path));
         if (!sound) {
@@ -540,7 +546,7 @@ void MainWindow::connectSignals()
                                         AudioEngine::ToMonitorOnly);
         m_previewSound = m_library->indexOfPath(path);
         ensureTicking();
-        statusBar()->showMessage(tr("Прослушивание «%1» — только тебе").arg(sound->title()), 3000);
+        statusBar()->showMessage(tr("Previewing \"%1\" — to you only").arg(sound->title()), 3000);
     });
 
     connect(m_grid, &SoundGrid::gainStepRequested, this, [this](const QString &path, int step) {
@@ -549,10 +555,10 @@ void MainWindow::connectSignals()
         if (!sound) {
             return;
         }
-        // qRound, а не int: обрезание дробной части давало дрейф —
-        // 0.95f × 100 это 94.99999, и шаг считался от 94, тогда как на
-        // плитке рисовалось округлённое 95. Отсюда и брались значения
-        // вроде 99 % при шаге в пять.
+        // qRound rather than int: truncating the fraction caused drift —
+        // 0.95f × 100 is 94.99999, and the step was counted from 94 while
+        // the tile drew a rounded 95. That is where values like 99 % with
+        // a step of five came from.
         const int percent = std::clamp(qRound(sound->gain() * 100.0f) + step,
                                        kMinGainPercent, kMaxGainPercent);
         sound->setGain(percent / 100.0f);
@@ -564,7 +570,7 @@ void MainWindow::connectSignals()
             m_soundGain->setValue(percent);
             m_soundGainLabel->setText(QStringLiteral("%1 %").arg(percent));
         }
-        statusBar()->showMessage(tr("Громкость «%1»: %2 %").arg(sound->title()).arg(percent), 2500);
+        statusBar()->showMessage(tr("Volume of \"%1\": %2 %").arg(sound->title()).arg(percent), 2500);
     });
     connect(m_grid, &SoundGrid::moveToCategoryRequested, this, &MainWindow::moveSoundToCategory);
     connect(m_grid, &SoundGrid::orderChanged, this, [this](const QStringList &paths) {
@@ -586,19 +592,21 @@ void MainWindow::connectSignals()
         }
     });
 
-    // Готовая фраза проходит тем же путём, что и обычный звук: декодер,
-    // движок, раздельные громкости, красная кнопка. Ничего отдельного
-    // для речи писать не пришлось.
+    // A finished phrase goes the same way as an ordinary sound: the
+    // decoder, the engine, the separate volumes, the red button. Nothing
+    // special had to be written for speech.
     connect(m_speech, &Speech::ready, this, [this](const QString &wav) {
-        // forget() здесь звать нельзя: он обрывает декодирование, которое
-        // только что началось, и фраза уходит в тишину. Кэш почистится
-        // сам, когда файл перезапишется следующей фразой — путь тот же,
-        // поэтому запись в кэше просто обновится.
+        // forget() must not be called here: it cuts short the decoding
+        // that has only just begun, and the phrase goes off into silence.
+        // The cache clears itself when the file is overwritten by the next
+        // phrase — the path is the same, so the cache entry is simply
+        // refreshed.
         m_decoder->forget(wav.toStdString());
         AudioDataPtr data = m_decoder->acquire(wav.toStdString());
-        // Голоса выдают разный уровень: SAM почти на 12 дБ громче
-        // espeak. Без выравнивания переключение голоса меняло бы
-        // громкость в эфире, и собеседник получал бы это внезапно.
+        // The voices put out different levels: SAM is nearly 12 dB louder
+        // than espeak. Without levelling, switching voices would change
+        // the volume on the air, and the other end would get that out of
+        // the blue.
         m_speechVoice = m_engine->play(data, 0, m_speech->currentVoiceGain());
     });
     connect(m_speech, &Speech::failed, this, [this](const QString &reason) {
@@ -606,8 +614,8 @@ void MainWindow::connectSignals()
     });
 
     connect(m_modeButton, &QToolButton::toggled, this, [this](bool broadcast) {
-        // Плавное проявление новой половины: мгновенная подмена
-        // выглядела как рывок, а не как переезд в другой инструмент.
+        // The new half fades in: an instant substitution looked like a
+        // jolt rather than a move to another tool.
         QWidget *page = m_pages->widget(broadcast ? 1 : 0);
         auto *fade = new QGraphicsOpacityEffect(page);
         page->setGraphicsEffect(fade);
@@ -618,27 +626,30 @@ void MainWindow::connectSignals()
         animation->setEndValue(1.0);
         animation->setEasingCurve(QEasingCurve::OutCubic);
         connect(animation, &QPropertyAnimation::finished, page, [page] {
-            // Эффект снимаем: он перерисовывает виджет через буфер и
-            // без нужды тормозит анимацию плиток.
+            // The effect is taken off: it repaints the widget through a
+            // buffer and needlessly slows the tile animations.
             page->setGraphicsEffect(nullptr);
         });
         animation->start(QAbstractAnimation::DeleteWhenStopped);
 
         m_pages->setCurrentIndex(broadcast ? 1 : 0);
-        // Частый опрос графа нужен, только когда на ретранслятор смотрят.
+        // Frequent polling of the graph is only needed while someone is
+    // looking at the relay.
         m_router->setWatching(broadcast);
-        // Поиск и режим правки относятся к саундпаду — в ретрансляторе
-        // им делать нечего.
-        // Режим — это отдельный инструмент, а не вкладка внутри саундпада.
-        // Поэтому вместе со страницей уезжает всё, что относится к звукам:
-        // поиск, добавление файлов, правка, вейвформа и панель громкости.
+        // The search and editing mode belong to the soundboard — they
+        // have no business in the relay.
+        // The mode is a separate tool rather than a tab inside the
+        // soundboard. So everything to do with sounds travels away with
+        // the page: the search, adding files, editing, the waveform and
+        // the volume panel.
         m_search->setVisible(!broadcast);
         m_topSpacer->setVisible(broadcast);
         m_editButton->setVisible(!broadcast);
         m_addButton->setVisible(!broadcast);
         m_folderButton->setVisible(!broadcast);
-        // Панель воспроизведения в ретрансляторе обычно не нужна, но
-        // если звук саундпада ещё играет — без неё его нечем остановить.
+        // The playback panel is usually not needed in the relay, but if a
+        // soundboard sound is still playing there would be nothing to stop
+        // it with.
         m_bottomBar->setVisible(!broadcast || m_currentVoice != 0);
         m_waveformArea->setVisible(!broadcast && m_shownSound >= 0);
         if (broadcast && m_editButton->isChecked()) {
@@ -690,19 +701,19 @@ void MainWindow::connectSignals()
         m_settings->setNuclearMode(on);
         applyVolumes();
         statusBar()->showMessage(on
-            ? tr("☢ Красная кнопка активирована — громкость ×%1")
+            ? tr("☢ The red button is armed — volume ×%1")
                   .arg(int(VolumePanel::kNuclearGain))
-            : tr("Красная кнопка выключена"), 5000);
+            : tr("The red button is off"), 5000);
     });
 
     connect(m_tick, &QTimer::timeout, this, &MainWindow::onTick);
     connect(m_virtualMic, &VirtualMic::statusChanged,
             this, &MainWindow::onVirtualMicStatusChanged);
 
-    // Состояние микрофона зависит от звукового графа, а тот уже под
-    // наблюдением. Раньше его переспрашивали по таймеру, запуская pactl
-    // каждые две секунды, — та самая схема, которую мы выкорчевали из
-    // ретранслятора, просто в другом месте.
+    // The microphone's state depends on the audio graph, and that is
+    // already being watched. It used to be asked again on a timer, running
+    // pactl every two seconds — the very scheme we tore out of the relay,
+    // just in another place.
     connect(m_router, &BroadcastRouter::graphChanged, this, [this] {
         m_virtualMic->check();
     });
@@ -716,7 +727,8 @@ void MainWindow::restoreState()
     m_volumes->setMonitorVolume(m_settings->monitorVolume());
     m_volumes->setMonitorEnabled(m_settings->monitorEnabled());
 
-    // Ядерный режим намеренно не восстанавливаем: включённым его забывают.
+    // The nuclear mode is deliberately not restored: people forget it is
+    // on.
     m_volumes->setNuclear(false);
     applyVolumes();
 
@@ -734,14 +746,14 @@ void MainWindow::restoreState()
     refreshGrid();
     setEditMode(false);
 
-    // Строка речи открывается сразу, если её так и оставили.
+    // The speech bar opens straight away if that is how it was left.
     if (m_settings->speechBarOpen()) {
         m_speechButton->setChecked(true);
     }
 
     onVirtualMicStatusChanged();
 
-    // --- клавиши, которые экономят движения --------------------------------
+    // --- the keys that save movements --------------------------------------
     auto *playShortcut = new QShortcut(QKeySequence(Qt::Key_Space), this);
     connect(playShortcut, &QShortcut::activated, this, [this] {
         if (m_currentVoice != 0) {
@@ -775,10 +787,11 @@ void MainWindow::restoreState()
 
 void MainWindow::registerShortcuts()
 {
-    // Единственный механизм глобальных клавиш — своя служба. Портал xdg
-    // отсюда убран: он клавишу ЗАБИРАЕТ, из-за чего ею нельзя печатать,
-    // на отдельные звуки клавиши через него не повесить, и вдобавок
-    // приложение зависело от того, что настроено в KDE.
+    // The only mechanism for global keys is our own service. The xdg
+    // portal was removed from here: it TAKES the key, which makes typing
+    // with it impossible, individual sounds cannot be bound through it,
+    // and on top of that the application depended on what had been set up
+    // in KDE.
     m_hotkeys = new HotkeyClient(this);
     connect(m_hotkeys, &HotkeyClient::activated, this, &MainWindow::onShortcutActivated);
     connect(m_hotkeys, &HotkeyClient::connected, this, &MainWindow::applyHotkeyBindings);
@@ -805,12 +818,12 @@ void MainWindow::applyHotkeyBindings()
         m_hotkeys->setBindings(m_settings->hotkeyBindings());
     }
 
-    // Звуки с клавишами прогреваем заранее.
+    // Sounds with keys are warmed up in advance.
     //
-    // Их запускают, не выбирая в списке, поэтому обычный прогрев по
-    // выделению до них не доходит — и первое нажатие ждало чтения файла
-    // с диска. Замер: холодный файл отдаёт первый звук через 35 мс,
-    // прогретый — мгновенно.
+    // They are fired without being selected in the list, so the ordinary
+    // warm-up on selection never reaches them — and the first press waited
+    // for the file to be read from disk. Measured: a cold file gives its
+    // first sound after 35 ms, a warm one instantly.
     const QString prefix = QString::fromLatin1(kSoundActionPrefix);
     const QHash<QString, QString> bindings = m_settings->hotkeyBindings();
     for (auto it = bindings.constBegin(); it != bindings.constEnd(); ++it) {
@@ -835,16 +848,16 @@ void MainWindow::remapSoundBinding(const QString &oldPath, const QString &newPat
         return;
     }
 
-    // Клавиша привязана к пути, а переименование звука переименовывает
-    // файл. Без переноса бинд остался бы висеть на несуществующем пути
-    // и молча перестал бы работать.
+    // A key is bound to a path, and renaming a sound renames the file.
+    // Without moving it, the binding would be left hanging on a path that
+    // does not exist and would silently stop working.
     bindings.insert(prefix + newPath, combo);
     m_settings->setHotkeyBindings(bindings);
     applyHotkeyBindings();
 }
 
 // ---------------------------------------------------------------------------
-// Содержимое
+// Contents
 // ---------------------------------------------------------------------------
 
 void MainWindow::refreshGrid()
@@ -884,7 +897,7 @@ void MainWindow::updateCategoryBar()
     }
 
     m_category->setCategories(SoundLibrary::rootCategoryLabel(),
-                              m_library->categories(), counts, tr("Все"));
+                              m_library->categories(), counts, tr("All"));
 }
 
 void MainWindow::showSound(int soundIndex)
@@ -902,7 +915,7 @@ void MainWindow::showSound(int soundIndex)
         return;
     }
 
-    // Ползунок показывает громкость именно выбранного звука.
+    // The slider shows the volume of the selected sound in particular.
     {
         const int percent = int(sound->gain() * 100 + 0.5f);
         QSignalBlocker blocker(m_soundGain);
@@ -910,7 +923,8 @@ void MainWindow::showSound(int soundIndex)
         m_soundGainLabel->setText(QStringLiteral("%1 %").arg(percent));
     }
 
-    // Прогреваем заранее: к моменту нажатия звук уже в памяти.
+    // Warmed up in advance: by the time it is pressed the sound is
+    // already in memory.
     m_shownData = m_decoder->acquire(sound->path().toStdString());
     m_waveform->setAudioData(m_shownData);
     ensureTicking();
@@ -922,7 +936,7 @@ int MainWindow::currentSoundIndex() const
 }
 
 // ---------------------------------------------------------------------------
-// Воспроизведение
+// Playback
 // ---------------------------------------------------------------------------
 
 void MainWindow::playSound(int soundIndex, qint64 positionMs)
@@ -940,9 +954,10 @@ void MainWindow::playSound(int soundIndex, qint64 positionMs)
 
     const qint64 startMs = (positionMs >= 0) ? positionMs : sound->startPositionMs();
 
-    // В ядерном режиме персональная громкость звука не применяется:
-    // она подгоняет тихие записи под остальные, а здесь задача ровно
-    // обратная — выдать всё на одном предельном уровне.
+    // In the nuclear mode a sound's own volume is not applied: it brings
+    // quiet recordings up to the level of the rest, whereas the job here
+    // is the exact opposite — to put everything out at one extreme
+    // level.
     const float gain = m_volumes->isNuclear() ? 1.0f : sound->gain();
     m_currentVoice = m_engine->play(data, startMs * kSampleRate / 1000, gain);
     m_currentSound = soundIndex;
@@ -965,8 +980,9 @@ void MainWindow::applyLiveGain(int soundIndex, float gain)
         return;
     }
 
-    // В ядерном режиме персональная громкость не в деле — там всё звучит
-    // на одном предельном уровне, и трогать играющее нельзя.
+    // In the nuclear mode a sound's own volume is out of play — there
+    // everything sounds at one extreme level, and what is playing must not
+    // be touched.
     if (m_volumes->isNuclear()) {
         return;
     }
@@ -1022,7 +1038,7 @@ void MainWindow::onScrubbed(qint64 positionMs, bool finished)
     }
 
     if (m_currentVoice != 0 && m_currentSound == shown) {
-        // Играющий перематываем непрерывно, прямо во время ведения.
+        // What is playing is sought continuously, right through the drag.
         m_engine->seek(m_currentVoice, positionMs * kSampleRate / 1000);
         if (m_paused) {
             togglePause();
@@ -1030,14 +1046,14 @@ void MainWindow::onScrubbed(qint64 positionMs, bool finished)
         return;
     }
 
-    // Остановленный запускаем один раз, когда отпустили.
+    // What is stopped is started once, on release.
     if (finished) {
         playSound(shown, positionMs);
     }
 }
 
 // ---------------------------------------------------------------------------
-// Редактирование
+// Editing
 // ---------------------------------------------------------------------------
 
 void MainWindow::setEditMode(bool on)
@@ -1048,8 +1064,8 @@ void MainWindow::setEditMode(bool on)
     if (on) {
         stopAll();
         statusBar()->showMessage(
-            tr("Режим редактирования: тащи плитки мышью, двойной щелчок — "
-               "переименовать, правая кнопка — меню"), 8000);
+            tr("Editing mode: drag the tiles with the mouse, double-click to "
+               "rename, right-click for the menu"), 8000);
     } else {
         statusBar()->clearMessage();
     }
@@ -1062,7 +1078,8 @@ void MainWindow::speakTyped()
         return;
     }
 
-    // История как в командной строке: свежее сверху, повторы не плодятся.
+    // A history as in a command line: the freshest on top, and repeats do
+    // not breed.
     m_speechHistory.removeAll(text);
     m_speechHistory.prepend(text);
     while (m_speechHistory.size() > 10) {
@@ -1070,15 +1087,16 @@ void MainWindow::speakTyped()
     }
     m_settings->setSpeechHistory(m_speechHistory);
 
-    // Стоим НА свежей записи, а не под ней. Сказанная фраза остаётся в
-    // поле, и она же лежит первой в истории — при позиции −1 первое
-    // нажатие вверх подставляло ровно тот же текст, и выглядело это как
-    // будто стрелка не работает с первого раза.
+    // We stand ON the freshest entry rather than below it. The phrase
+    // just spoken stays in the field and is also first in the history —
+    // with a position of −1 the first press of up substituted exactly the
+    // same text, and it looked as though the arrow did not work the first
+    // time.
     m_speechHistoryPos = 0;
     m_speechDraft.clear();
 
     m_speech->say(text);
-    m_speechInput->selectAll(); // повторить или переписать — одним движением
+    m_speechInput->selectAll(); // repeat or rewrite in one movement
 }
 
 void MainWindow::renameSound(const QString &path)
@@ -1091,8 +1109,8 @@ void MainWindow::renameSound(const QString &path)
 
     bool ok = false;
     const QString name = QInputDialog::getText(
-        this, tr("Переименовать звук"),
-        tr("Новое имя (файл на диске тоже переименуется):"),
+        this, tr("Rename the sound"),
+        tr("The new name (the file on disk is renamed too):"),
         QLineEdit::Normal, sound->title(), &ok);
 
     if (!ok || name.trimmed().isEmpty()) {
@@ -1102,12 +1120,13 @@ void MainWindow::renameSound(const QString &path)
     QString error;
     QString newPath;
     if (!m_library->renameSound(index, name, &error, &newPath)) {
-        QMessageBox::warning(this, tr("Не переименовалось"), error);
+        QMessageBox::warning(this, tr("It was not renamed"), error);
         return;
     }
 
-    // Путь спрашиваем у библиотеки, а не у sound: renameSound() внутри
-    // делает rescan(), и прежний объект к этому моменту уже уничтожен.
+    // The path is asked of the library rather than of sound:
+    // renameSound() does a rescan() inside, and the previous object has
+    // been destroyed by that point.
     if (!newPath.isEmpty() && newPath != path) {
         remapSoundBinding(path, newPath);
     }
@@ -1121,14 +1140,14 @@ void MainWindow::moveSoundToCategory(const QString &path)
         options.prepend(SoundLibrary::rootCategoryLabel());
     }
     if (options.isEmpty()) {
-        QMessageBox::information(this, tr("Некуда переносить"),
-            tr("Других папок пока нет. Создай подпапку в папке со звуками."));
+        QMessageBox::information(this, tr("Nowhere to move it"),
+            tr("There are no other folders yet. Create a subfolder in the sounds folder."));
         return;
     }
 
     bool ok = false;
     const QString target = QInputDialog::getItem(
-        this, tr("Переместить звук"), tr("В какую категорию:"), options, 0, false, &ok);
+        this, tr("Move the sound"), tr("Into which category:"), options, 0, false, &ok);
     if (!ok || target.isEmpty()) {
         return;
     }
@@ -1138,8 +1157,8 @@ void MainWindow::moveSoundToCategory(const QString &path)
         (target == SoundLibrary::rootCategoryLabel()) ? QString() : target;
 
     if (!m_library->moveToCategory(index, category)) {
-        QMessageBox::warning(this, tr("Не получилось"),
-            tr("Файл с таким именем уже есть в «%1».").arg(target));
+        QMessageBox::warning(this, tr("It did not work"),
+            tr("A file with that name is already in \"%1\".").arg(target));
     }
 }
 
@@ -1147,8 +1166,8 @@ void MainWindow::createCategory()
 {
     bool ok = false;
     const QString name = QInputDialog::getText(
-        this, tr("Новая категория"),
-        tr("Название (в папке со звуками появится подпапка):"),
+        this, tr("New category"),
+        tr("The name (a subfolder will appear in the sounds folder):"),
         QLineEdit::Normal, QString(), &ok);
 
     const QString trimmed = name.trimmed();
@@ -1156,35 +1175,35 @@ void MainWindow::createCategory()
         return;
     }
     if (trimmed.contains(QLatin1Char('/'))) {
-        QMessageBox::warning(this, tr("Не получилось"),
-                             tr("В названии папки не может быть косой черты."));
+        QMessageBox::warning(this, tr("It did not work"),
+                             tr("A folder name cannot contain a slash."));
         return;
     }
 
     const QString path = m_library->rootPath() + QLatin1Char('/') + trimmed;
     if (QFileInfo::exists(path)) {
-        QMessageBox::warning(this, tr("Не получилось"),
-                             tr("Папка «%1» уже есть.").arg(trimmed));
+        QMessageBox::warning(this, tr("It did not work"),
+                             tr("The folder \"%1\" already exists.").arg(trimmed));
         return;
     }
     if (!QDir().mkpath(path)) {
-        QMessageBox::warning(this, tr("Не получилось"),
-                             tr("Не удалось создать папку на диске."));
+        QMessageBox::warning(this, tr("It did not work"),
+                             tr("The folder could not be created on disk."));
         return;
     }
 
     m_library->rescan();
     m_category->setCurrentCategory(trimmed);
     refreshGrid();
-    statusBar()->showMessage(tr("Категория «%1» создана.").arg(trimmed), 5000);
+    statusBar()->showMessage(tr("The category \"%1\" has been created.").arg(trimmed), 5000);
 }
 
 void MainWindow::onCategoryRenameRequested(const QString &category)
 {
     bool ok = false;
     const QString name = QInputDialog::getText(
-        this, tr("Переименовать категорию"),
-        tr("Новое имя (папка на диске тоже переименуется):"),
+        this, tr("Rename the category"),
+        tr("The new name (the folder on disk is renamed too):"),
         QLineEdit::Normal, category, &ok);
 
     if (!ok || name.trimmed().isEmpty()) {
@@ -1199,7 +1218,7 @@ void MainWindow::onCategoryRenameRequested(const QString &category)
         }
         m_settings->setCategoryOrder(m_library->categoryOrder());
     } else if (!error.isEmpty()) {
-        QMessageBox::warning(this, tr("Не переименовалось"), error);
+        QMessageBox::warning(this, tr("It was not renamed"), error);
     }
 }
 
@@ -1223,7 +1242,7 @@ void MainWindow::onCategoryMoveRequested(const QString &category, int delta)
 }
 
 // ---------------------------------------------------------------------------
-// Точки старта
+// Cue points
 // ---------------------------------------------------------------------------
 
 void MainWindow::onCueActivated(int cueIndex)
@@ -1244,8 +1263,8 @@ void MainWindow::onCueAddRequested(qint64 positionMs)
 
     bool ok = false;
     const QString name = QInputDialog::getText(
-        this, tr("Точка старта"), tr("Как назовём это место?"), QLineEdit::Normal,
-        tr("Точка %1").arg(sound->cuePoints().size() + 1), &ok);
+        this, tr("Cue point"), tr("What shall we call this spot?"), QLineEdit::Normal,
+        tr("Point %1").arg(sound->cuePoints().size() + 1), &ok);
     if (!ok || name.trimmed().isEmpty()) {
         return;
     }
@@ -1274,7 +1293,7 @@ void MainWindow::onCueRenameRequested(int cueIndex)
 
     bool ok = false;
     const QString name = QInputDialog::getText(
-        this, tr("Точка старта"), tr("Новое имя:"), QLineEdit::Normal,
+        this, tr("Cue point"), tr("The new name:"), QLineEdit::Normal,
         sound->cuePoints().at(cueIndex).name, &ok);
     if (ok && !name.trimmed().isEmpty()) {
         sound->renameCuePoint(cueIndex, name.trimmed());
@@ -1298,15 +1317,15 @@ void MainWindow::refreshCurrentSound()
 }
 
 // ---------------------------------------------------------------------------
-// Периодические задачи
+// Periodic work
 // ---------------------------------------------------------------------------
 
 void MainWindow::onTick()
 {
     m_engine->collectGarbage();
 
-    // Панель управления звуком появляется и исчезает вместе с
-    // воспроизведением, пока мы в ретрансляторе.
+    // The sound control panel appears and disappears along with playback
+    // while we are in the relay.
     if (m_modeButton->isChecked()) {
         const bool needed = m_currentVoice != 0;
         if (m_bottomBar->isVisible() != needed) {
@@ -1320,12 +1339,13 @@ void MainWindow::onTick()
         if (pos >= 0) {
             m_voiceStarted = true;
         } else if (!m_voiceStarted) {
-            // Голос ещё не подхвачен realtime-потоком. Это не «доиграл»,
-            // а «не начал»: между командой и первым квантом движка
-            // позиции просто нет.
+            // The voice has not been picked up by the realtime thread
+            // yet. This is not "it finished" but "it has not begun":
+            // between the command and the engine's first quantum there
+            // simply is no position.
             //
-            // Ждём не дольше секунды: если за это время голос так и не
-            // появился, значит он и правда не запустился.
+            // We wait no longer than a second: if the voice has still not
+            // appeared by then, it really did fail to start.
             if (QDateTime::currentMSecsSinceEpoch() - m_voiceStartedAt < 1000) {
                 return;
             }
@@ -1334,8 +1354,8 @@ void MainWindow::onTick()
         if (pos < 0) {
             const int finished = m_currentSound;
             stopAll();
-            // Повтор запускаем после stopAll: тот сбрасывает состояние,
-            // и запуск до него потерялся бы.
+            // The repeat is started after stopAll: that resets the state,
+            // and a start before it would be lost.
             if (m_loopButton->isChecked() && finished >= 0) {
                 playSound(finished);
             }
@@ -1353,11 +1373,12 @@ void MainWindow::onTick()
     Sound *sound = m_library->soundAt(m_shownSound);
     if (sound && m_shownData && m_shownData->isComplete()
         && sound->durationMs() != m_shownData->durationMs()) {
-        // Сравниваем с текущей, а не с нулём: файл могли заменить другим под
-        // тем же именем, и тогда на плитке осталось бы время прежней записи.
+        // Compared with the current one rather than with zero: the file
+        // may have been replaced by another under the same name, and the
+        // tile would then keep the previous recording's time.
         sound->setDurationMs(m_shownData->durationMs());
-        // Точечно, без пересборки: она двигала плитки под курсором и
-        // съедала каждый четвёртый щелчок.
+        // One at a time, without a rebuild: that moved tiles under the
+        // cursor and ate every fourth click.
         m_grid->updateDuration(sound->path(), formatDuration(sound->durationMs()));
 
         if (sound->clampToDuration(sound->durationMs())) {
@@ -1370,21 +1391,22 @@ void MainWindow::onTick()
         if (!m_shownData->isComplete()) {
             m_waveform->update();
         } else if (!m_waveformFinal) {
-            // Один обязательный кадр после завершения: без него на экране
-            // навсегда оставалась предпоследняя, обрезанная волна.
+            // One mandatory frame after completion: without it the screen
+            // kept the second-to-last, truncated wave for ever.
             m_waveformFinal = true;
             m_waveform->update();
         }
     }
 
-    // Есть ли ещё ради чего просыпаться.
+    // Is there anything left worth waking up for?
     const bool waveformGrowing = m_shownData && !m_shownData->isComplete();
     const bool anythingLive = m_currentVoice != 0 || m_previewVoice != 0
                            || m_speechVoice != 0 || m_engine->isPlaying();
 
     if (!waveformGrowing && !anythingLive) {
-        // Последний сбор мусора — и спать. Отыгравшие голоса освобождаются
-        // здесь, в потоке интерфейса: в realtime-потоке этого делать нельзя.
+        // One last collection of the rubbish, and off to sleep. Voices
+        // that have finished are freed here, on the interface thread: it
+        // must not be done on the realtime thread.
         m_engine->collectGarbage();
         m_tick->stop();
     }
@@ -1412,7 +1434,8 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
     }
 
     if (up) {
-        // Первый шаг вверх — прячем черновик, чтобы было куда вернуться.
+        // On the first step up we stash the draft, so there is something
+        // to come back to.
         if (m_speechHistoryPos < 0) {
             m_speechDraft = m_speechInput->text();
         }
@@ -1421,7 +1444,7 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         }
     } else {
         if (m_speechHistoryPos < 0) {
-            return true; // ниже черновика ничего нет
+            return true; // there is nothing below the draft
         }
         --m_speechHistoryPos;
     }
@@ -1429,8 +1452,9 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
     m_speechInput->setText(m_speechHistoryPos < 0
                            ? m_speechDraft
                            : m_speechHistory.at(m_speechHistoryPos));
-    // Курсор в конец, а не выделение: обычно фразу дописывают, а не
-    // заменяют целиком — иначе первая же буква стёрла бы её.
+    // The cursor goes to the end rather than selecting: usually a phrase
+    // is added to rather than replaced outright — otherwise the very first
+    // letter would wipe it.
     m_speechInput->end(false);
     return true;
 }
@@ -1443,8 +1467,9 @@ void MainWindow::onShortcutActivated(const QString &id)
         if (index >= 0) {
             playSound(index);
         }
-        // Звук могли удалить, а клавиша осталась. Молчим: ругаться
-        // всплывашкой посреди игры — худшее, что тут можно сделать.
+        // The sound may have been deleted while the key stayed. We keep
+        // quiet: complaining with a popup in the middle of a game is the
+        // worst thing that could be done here.
         return;
     }
 
@@ -1473,8 +1498,8 @@ void MainWindow::onVirtualMicStatusChanged()
 
     m_micStatus->setText(QStringLiteral("%1 %2").arg(icon, VirtualMic::describe(status)));
     m_micStatus->setToolTip(status == VirtualMic::Status::Ready
-        ? tr("Устройство «Pipecast Microphone» на месте. Выбери его в Discord или в игре.")
-        : tr("Настройки → Дополнительно → «Починить виртуальный микрофон»."));
+        ? tr("The \"Pipecast Microphone\" device is in place. Choose it in Discord or in a game.")
+        : tr("Settings → Microphone → \"Repair the virtual microphone\"."));
 }
 
 void MainWindow::applyVolumes()
@@ -1487,8 +1512,9 @@ void MainWindow::applyVolumes()
 
 void MainWindow::openCatalog()
 {
-    // Одно окно на всё приложение: второе такое же только запутало бы,
-    // да и качать один звук дважды незачем.
+    // One window for the whole application: a second one just like it
+    // would only confuse, and there is no point downloading one sound
+    // twice.
     if (!m_catalog) {
         m_catalog = new CatalogWindow(m_settings, m_library, m_engine, m_decoder, this);
     }
@@ -1515,8 +1541,8 @@ void MainWindow::openSettings()
                                                           : SoundGrid::Style::Rows);
     });
     connect(&dialog, &SettingsDialog::appearanceChanged, this, [this] {
-        // Плитки и карточки рисуют себя сами и про таблицу стилей не
-        // знают — им нужен явный пинок.
+        // Tiles and cards draw themselves and know nothing about the
+        // style sheet — they need an explicit nudge.
         m_category->applyStyle();
         update();
         m_grid->viewport()->update();
@@ -1529,7 +1555,7 @@ void MainWindow::openSettings()
 }
 
 // ---------------------------------------------------------------------------
-// Окно
+// The window
 // ---------------------------------------------------------------------------
 
 void MainWindow::closeEvent(QCloseEvent *event)
@@ -1563,8 +1589,8 @@ void MainWindow::dropEvent(QDropEvent *event)
         current == SoundLibrary::rootCategoryLabel() ? QString() : current);
 
     statusBar()->showMessage(imported.isEmpty()
-        ? tr("Не удалось добавить ни одного файла")
-        : tr("Добавлено звуков: %1").arg(imported.size()), 5000);
+        ? tr("Not a single file could be added")
+        : tr("Sounds added: %1").arg(imported.size()), 5000);
 
     event->acceptProposedAction();
 }
