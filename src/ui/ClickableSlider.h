@@ -7,17 +7,18 @@
 
 namespace sp {
 
-/// Ползунок, который подхватывается в любой точке дорожки.
+/// A slider you can grab anywhere along the groove.
 ///
-/// Обычный QSlider по клику мимо ручки делает шаг на страницу — чтобы
-/// утащить его, надо попасть точно в кружок. На тонкой дорожке это
-/// раздражает: целишься в ползунок, а он прыгает на фиксированный шаг
-/// и уезжает не туда.
+/// A plain QSlider clicked next to the handle jumps by one page — to drag
+/// it you have to hit the little circle exactly. On a thin groove that is
+/// infuriating: you aim for the handle, and it hops by a fixed step and
+/// lands somewhere else entirely.
 ///
-/// Здесь клик в любом месте сразу ставит значение под курсор, а ручка
-/// оказывается под ним — поэтому дальше работает штатное перетаскивание.
-/// Своих сигналов и слотов у класса нет, поэтому Q_OBJECT ему не нужен:
-/// с макросом header-only класс потребовал бы отдельного прогона moc.
+/// Here a click anywhere sets the value under the cursor right away, and
+/// the handle ends up under it — so the normal dragging takes over from
+/// there. The class has no signals or slots of its own, so it needs no
+/// Q_OBJECT: with the macro, a header-only class would need a separate moc
+/// pass.
 class ClickableSlider : public QSlider {
 public:
     using QSlider::QSlider;
@@ -34,8 +35,8 @@ protected:
 
             const QPoint position = event->position().toPoint();
 
-            // Если попали по самой ручке, ничего не меняем — иначе
-            // значение дёрнулось бы в момент захвата.
+            // If the handle itself was hit, change nothing — otherwise the
+            // value would twitch at the moment you grabbed it.
             if (!handle.contains(position)) {
                 const int span = width() - handle.width();
                 const int value = QStyle::sliderValueFromPosition(
@@ -45,8 +46,8 @@ protected:
             }
         }
 
-        // Базовый обработчик вызывается всегда: после setValue ручка уже
-        // под курсором, и он честно начинает перетаскивание.
+        // The base handler always runs: after setValue the handle is
+        // already under the cursor, and it honestly starts a drag.
         QSlider::mousePressEvent(event);
     }
 };

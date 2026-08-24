@@ -4,8 +4,8 @@
 
 namespace sp {
 
-/// Модификаторы в том виде, в каком их присылает pipecast-hotkeyd.
-/// Значения должны совпадать с enum Mods в src/hotkeyd/main.cpp.
+/// Modifiers exactly as pipecast-hotkeyd sends them.
+/// The values must match enum Mods in src/hotkeyd/main.cpp.
 enum KeyMods {
     ModNone  = 0,
     ModShift = 1 << 0,
@@ -14,28 +14,28 @@ enum KeyMods {
     ModMeta  = 1 << 3,
 };
 
-/// Идентификатор действия «сыграть вот этот звук»: «sound:/путь/к/файлу».
-/// Общие действия («stop-all» и прочие) живут без префикса.
+/// The id of a "play this particular sound" action: "sound:/path/to/file".
+/// General actions ("stop-all" and the rest) live without a prefix.
 inline constexpr const char *kSoundActionPrefix = "sound:";
 
-/// Клавиша с цифрового блока?
+/// Is this a key from the numeric keypad?
 ///
-/// На уровне /dev/input Num Lock ничего не меняет: код приходит один и
-/// тот же, а «0 или Insert» решает раскладка слоем выше. Поэтому решать,
-/// стрелять ли при выключенном Num Lock, приходится нам самим — а для
-/// этого надо знать, что клавиша с нампада.
+/// At the /dev/input level Num Lock changes nothing: the same code arrives
+/// either way, and "0 or Insert" is decided by a layer above. So deciding
+/// whether to fire with Num Lock off is left to us — and for that we have
+/// to know the key is on the numpad.
 bool isNumpadKey(int code);
 
-/// Читаемое имя клавиши по коду evdev: 82 → «Num 0».
-/// Незнакомый код показывается как «Клавиша 245» — лучше так, чем пусто.
+/// A readable name for an evdev key code: 82 → "Num 0".
+/// An unknown code is shown as "Key 245" — better that than nothing.
 QString keyName(int code);
 
-/// Полное имя сочетания: «Ctrl + Num 0».
+/// The full name of a combination: "Ctrl + Num 0".
 QString comboName(int code, int mods);
 
-/// Строка для хранения в настройках, например «ctrl+82». Разбирается
-/// обратно parseCombo(). Формат нарочно простой и человекочитаемый:
-/// в конфиг иногда заглядывают руками.
+/// The string kept in the settings, for example "ctrl+82". Parsed back by
+/// parseCombo(). The format is deliberately simple and human-readable:
+/// people do look into the config by hand now and then.
 QString comboToString(int code, int mods);
 bool    parseCombo(const QString &text, int *code, int *mods);
 

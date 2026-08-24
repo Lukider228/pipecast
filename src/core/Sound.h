@@ -6,11 +6,11 @@
 
 namespace sp {
 
-/// Именованная точка старта на таймлайне.
+/// A named start point on the timeline.
 ///
-/// Смысл в том, чтобы не отматывать каждый раз вручную: у длинного трека
-/// можно один раз отметить «припев», «дроп», «вступление» — и дальше
-/// запускать сразу оттуда.
+/// The point is to avoid scrubbing by hand every time: in a long track you
+/// can mark "chorus", "drop", "intro" once — and from then on start
+/// straight from there.
 struct CuePoint {
     QString name;
     qint64  positionMs = 0;
@@ -19,7 +19,7 @@ struct CuePoint {
     static CuePoint fromJson(const QJsonObject &obj);
 };
 
-/// Один звук в библиотеке.
+/// One sound in the library.
 class Sound {
 public:
     Sound() = default;
@@ -32,18 +32,19 @@ public:
     void setTitle(const QString &title) { m_title = title; }
     void setCategory(const QString &category) { m_category = category; }
 
-    /// Длительность известна только после первого декодирования; до этого
-    /// ноль, и интерфейс просто не показывает время.
+    /// The duration is only known after the first decode; zero until then,
+    /// and the interface simply shows no time.
     qint64 durationMs() const { return m_durationMs; }
     void setDurationMs(qint64 ms) { m_durationMs = ms; }
 
-    /// Своя картинка для плитки. Пустой путь — картинки нет, тогда в
-    /// квадратном виде рисуется первая буква названия.
+    /// A custom picture for the tile. An empty path means there is none,
+    /// and square tiles then draw the first letter of the name.
     const QString &imagePath() const { return m_imagePath; }
     void setImagePath(const QString &path) { m_imagePath = path; }
 
-    /// Персональная громкость звука, 0.0…2.0. Нужна, чтобы подтянуть
-    /// тихие записи до остальных, не трогая общий уровень.
+    /// The sound's own volume, 0.0…2.0. It is there to pull quiet
+    /// recordings up to the level of the rest without touching the overall
+    /// volume.
     float gain() const { return m_gain; }
     void setGain(float gain) { m_gain = gain; }
 
@@ -52,31 +53,32 @@ public:
     void removeCuePoint(int index);
     void renameCuePoint(int index, const QString &name);
 
-    /// С какой точки запускать по умолчанию: −1 — с начала, иначе индекс
-    /// в cuePoints(). Именно это избавляет от ручной перемотки.
+    /// Where to start by default: −1 means from the beginning, otherwise
+    /// an index into cuePoints(). This is exactly what saves the manual
+    /// scrubbing.
     int defaultCue() const { return m_defaultCue; }
     void setDefaultCue(int index) { m_defaultCue = index; }
 
-    /// Позиция старта в миллисекундах с учётом точки по умолчанию.
-    /// Никогда не выходит за пределы записи: точка за концом файла означает
-    /// старт с начала, а не тишину.
+    /// The start position in milliseconds, taking the default cue into
+    /// account. Never runs off the end of the recording: a point past the
+    /// end of the file means start from the beginning, not silence.
     qint64 startPositionMs() const;
 
-    /// Подтянуть метки под фактическую длину записи. Нужно, когда файл
-    /// заменили другим под тем же именем: метки остаются от прежнего и
-    /// могут указывать за конец нового.
-    /// Возвращает true, если что-то подвинулось — тогда настройки надо
-    /// сохранить.
+    /// Pull the cue points back inside the actual length of the recording.
+    /// Needed when the file has been replaced by another one under the
+    /// same name: the points are left over from the previous one and may
+    /// sit past the end of the new one.
+    /// Returns true if anything moved — the settings then have to be saved.
     bool clampToDuration(qint64 durationMs);
 
-    /// Место звука в списке своей категории, выставленное перетаскиванием.
-    /// −1 — порядок не задан, такие звуки идут после расставленных вручную,
-    /// по алфавиту.
+    /// The sound's place in its category, set by dragging. −1 means no
+    /// order was given; those sounds come after the hand-arranged ones, in
+    /// alphabetical order.
     int order() const { return m_order; }
     void setOrder(int order) { m_order = order; }
 
-    /// Сохраняются только настройки пользователя — сам файл на диске
-    /// остаётся источником правды для всего остального.
+    /// Only the user's settings are saved — the file on disk stays the
+    /// source of truth for everything else.
     QJsonObject toJson() const;
     void applyJson(const QJsonObject &obj);
 

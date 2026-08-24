@@ -6,17 +6,18 @@ namespace sp {
 namespace Theme {
 namespace {
 
-/// Схемы подобраны так, чтобы каждая читалась и на тёмном, и на светлом
-/// фоне. Слишком тёмные и слишком бледные акценты сюда не попали: первые
-/// сливаются с тёмной темой, вторые — со светлой.
+/// The schemes are chosen so that each one reads on both a dark and a
+/// light background. Accents that are too dark or too pale did not make
+/// it in: the first kind merges with a dark theme, the second with a
+/// light one.
 const QList<Scheme> kSchemes = {
-    {"violet", QT_TRANSLATE_NOOP("Theme", "Фиолетовая"), "#6C5CE7"},
-    {"ocean",  QT_TRANSLATE_NOOP("Theme", "Океан"),      "#1E9AF0"},
-    {"mint",   QT_TRANSLATE_NOOP("Theme", "Мята"),       "#12B886"},
-    {"amber",  QT_TRANSLATE_NOOP("Theme", "Янтарь"),     "#E8A317"},
-    {"coral",  QT_TRANSLATE_NOOP("Theme", "Коралл"),     "#F0555F"},
-    {"orchid", QT_TRANSLATE_NOOP("Theme", "Орхидея"),    "#D45BC8"},
-    {"steel",  QT_TRANSLATE_NOOP("Theme", "Сталь"),      "#7A8AA0"},
+    {"violet", QT_TRANSLATE_NOOP("Theme", "Violet"), "#6C5CE7"},
+    {"ocean",  QT_TRANSLATE_NOOP("Theme", "Ocean"),  "#1E9AF0"},
+    {"mint",   QT_TRANSLATE_NOOP("Theme", "Mint"),   "#12B886"},
+    {"amber",  QT_TRANSLATE_NOOP("Theme", "Amber"),  "#E8A317"},
+    {"coral",  QT_TRANSLATE_NOOP("Theme", "Coral"),  "#F0555F"},
+    {"orchid", QT_TRANSLATE_NOOP("Theme", "Orchid"), "#D45BC8"},
+    {"steel",  QT_TRANSLATE_NOOP("Theme", "Steel"),  "#7A8AA0"},
 };
 
 QString g_current = QStringLiteral("violet");
@@ -31,7 +32,7 @@ const Scheme &currentSchemeRef()
     return kSchemes.first();
 }
 
-/// Строка вида «108, 92, 231» — для rgba() в таблице стилей.
+/// A string like "108, 92, 231" — for rgba() in the style sheet.
 QString rgbList(const QColor &c)
 {
     return QStringLiteral("%1, %2, %3").arg(c.red()).arg(c.green()).arg(c.blue());
@@ -67,8 +68,8 @@ QColor accent()
 
 QColor accentHover()
 {
-    // Светлее основного, но не выбеленный: подсветка должна читаться как
-    // тот же цвет, а не как другой.
+    // Lighter than the main colour, but not washed out: the highlight
+    // has to read as the same colour, not a different one.
     return accent().lighter(118);
 }
 
@@ -81,12 +82,14 @@ QPalette tunedPalette(const QPalette &base)
 {
     QPalette palette = base;
 
-    // Только выделение. Фон и текст остаются от темы рабочего стола:
-    // приложение должно быть к месту и в тёмном, и в светлом окружении.
+    // Selection only. The background and the text stay with the desktop
+    // theme: the application should be in keeping with dark and light
+    // surroundings alike.
     palette.setColor(QPalette::Highlight, accent());
     palette.setColor(QPalette::HighlightedText, Qt::white);
-    // Неактивное окно — тот же цвет, но приглушённый: иначе выделение
-    // пропадает совсем, стоит переключиться на другое окно.
+    // An inactive window gets the same colour, but muted: otherwise the
+    // selection disappears entirely the moment you switch to another
+    // window.
     QColor dimmed = accent();
     dimmed.setAlphaF(0.55f);
     palette.setColor(QPalette::Inactive, QPalette::Highlight, dimmed);
@@ -102,10 +105,10 @@ QString applicationStyleSheet()
     const QString rgb     = rgbList(accent());
 
     return QStringLiteral(R"(
-        /* --- ползунки громкости --- */
-        /* Полупрозрачный серый, а не palette(alternate-base): тот на
-           тёмной теме почти совпадает с фоном, и незаполненная часть
-           дорожки пропадала — ползунок выглядел обрубленным. */
+        /* --- volume sliders --- */
+        /* Translucent grey rather than palette(alternate-base): in a dark
+           theme that one almost matches the background, and the unfilled
+           part of the groove vanished — the slider looked cut off. */
         QSlider::groove:horizontal {
             height: 5px;
             border-radius: 2px;
@@ -126,7 +129,7 @@ QString applicationStyleSheet()
         QSlider::handle:horizontal:hover   { background: %2; }
         QSlider::handle:horizontal:pressed { background: %1; }
 
-        /* --- поле поиска --- */
+        /* --- the search field --- */
         QLineEdit {
             border: 1px solid palette(mid);
             border-radius: 8px;
@@ -136,10 +139,11 @@ QString applicationStyleSheet()
         QLineEdit:hover { border-color: rgba(%3, 0.6); }
         QLineEdit:focus { border-color: %1; }
 
-        /* --- кнопки панели ---
-           Наведение красится акцентом, а не palette(alternate-base):
-           тот на тёмной теме неотличим от фона, и кнопки выглядели
-           неживыми — непонятно, нажимается ли вообще. */
+        /* --- toolbar buttons ---
+           Hovering is painted with the accent rather than
+           palette(alternate-base): in a dark theme that one is
+           indistinguishable from the background, and the buttons looked
+           dead — no way to tell whether they press at all. */
         QToolButton {
             border: none;
             border-radius: 6px;
@@ -149,24 +153,24 @@ QString applicationStyleSheet()
         QToolButton:pressed { background: rgba(%3, 0.55); }
         QToolButton:checked { background: rgba(%3, 0.45); }
 
-        /* Флажки намеренно не трогаем.
-           Стоит задать ::indicator хоть одно свойство — Qt перестаёт
-           рисовать его сам, и нужно выкладывать собственную галочку.
-           Без неё получился невидимый квадрат в снятом состоянии и
-           пустой фиолетовый в поставленном. Системный флажок и так
-           берёт цвета темы и выглядит правильно. */
+        /* Check boxes are deliberately left alone.
+           Give ::indicator so much as one property and Qt stops drawing
+           it itself, and you have to supply a tick of your own. Without
+           one we got an invisible square when unchecked and an empty
+           violet one when checked. The system check box already takes the
+           theme colours and looks right. */
 
-        /* --- список звуков --- */
+        /* --- the sound list --- */
         QListView {
             border: none;
             background: palette(base);
             outline: none;
         }
 
-        /* --- красная кнопка ---
-           Единственное место, где цвет не следует за схемой, и это
-           намеренно: она должна выглядеть как то, что просто так не
-           нажимают, в любой схеме. */
+        /* --- the red button ---
+           The one place where the colour does not follow the scheme, and
+           that is deliberate: it has to look like something you do not
+           press idly, in every scheme. */
         QToolButton#nuclearButton {
             font-size: 18px;
             padding: 2px 8px;

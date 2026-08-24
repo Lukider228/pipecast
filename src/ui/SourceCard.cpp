@@ -17,7 +17,7 @@ QColor blend(const QColor &from, const QColor &to, double amount)
                             from.blueF()  + (to.blueF()  - from.blueF())  * amount);
 }
 
-/// Ширина переключателя справа.
+/// The width of the switch on the right.
 constexpr int kSwitchWidth  = 46;
 constexpr int kSwitchHeight = 22;
 
@@ -83,8 +83,8 @@ void SourceCard::mouseReleaseEvent(QMouseEvent *event)
         return;
     }
 
-    // Нажимается вся карточка, а не только переключатель: целиться
-    // в маленький элемент в списке неудобно.
+    // The whole card is clickable, not just the switch: aiming for a
+    // small element in a list is awkward.
     m_onAir = !m_onAir;
     update();
     Q_EMIT toggled(m_key, m_onAir);
@@ -107,12 +107,12 @@ void SourceCard::paintEvent(QPaintEvent *)
     shape.addRoundedRect(rect().adjusted(0, 0, -1, -1), 8, 8);
     painter.fillPath(shape, background);
 
-    // --- название ----------------------------------------------------------
+    // --- the name ----------------------------------------------------------
     const QRect textRect = rect().adjusted(12, 0, -kSwitchWidth - 24, 0);
 
     QColor textColor = pal.color(QPalette::Text);
     if (!m_onAir) {
-        textColor.setAlphaF(0.5f); // выключенный источник заметно тусклее
+        textColor.setAlphaF(0.5f); // a source that is off is noticeably dimmer
     }
 
     QString title = m_label;
@@ -124,7 +124,7 @@ void SourceCard::paintEvent(QPaintEvent *)
     painter.drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter,
                      QFontMetrics(font()).elidedText(title, Qt::ElideRight, textRect.width()));
 
-    // --- переключатель -----------------------------------------------------
+    // --- the switch --------------------------------------------------------
     const QRect track = switchRect();
 
     QColor trackColor = m_onAir ? (m_live ? kOnAir : blend(kOnAir, idle, 0.55))

@@ -13,12 +13,12 @@
 
 namespace sp {
 
-/// Окно подсказки, закрывающееся от любого прикосновения.
+/// A help window that closes at any touch.
 ///
-/// Полагаться на встроенное поведение Qt::Popup не вышло: щелчки внутри
-/// приложения его не закрывали, и подсказку приходилось снимать щелчком
-/// куда-то вообще мимо окна. Теперь закрытие явное — по любому нажатию
-/// мыши и по любой клавише.
+/// Relying on Qt::Popup's built-in behaviour did not work out: clicks
+/// inside the application did not dismiss it, and the help had to be
+/// cleared by clicking somewhere outside the window entirely. Now the
+/// closing is explicit — on any mouse press and any key.
 class HelpPopup : public QLabel {
 public:
     using QLabel::QLabel;
@@ -42,12 +42,13 @@ inline void showHelpPopup(const QString &text, QWidget *anchor)
     popup->setAutoFillBackground(true);
     popup->adjustSize();
 
-    // Появляемся под кнопкой, а не под курсором: так текст не прыгает
-    // и не оказывается под самой рукой.
+    // Appear below the button rather than under the cursor: that way the
+    // text does not jump about and does not end up under your own hand.
     QPoint pos = anchor ? anchor->mapToGlobal(QPoint(0, anchor->height() + 4))
                         : QCursor::pos();
 
-    // За край экрана не вылезаем — иначе конец абзаца окажется за ним.
+    // Do not run off the edge of the screen — the end of the paragraph
+    // would be beyond it.
     if (QScreen *screen = QGuiApplication::screenAt(pos)) {
         const QRect area = screen->availableGeometry();
         pos.setX(qBound(area.left(), pos.x(), area.right() - popup->width()));
@@ -56,29 +57,32 @@ inline void showHelpPopup(const QString &text, QWidget *anchor)
 
     popup->move(pos);
     popup->show();
-    // Фокус нужен, чтобы дошла клавиатура: без него Esc закрывал бы не то.
+    // The focus is needed for the keyboard to arrive: without it Esc would
+    // close the wrong thing.
     popup->setFocus();
 }
 
-/// Кнопка с вопросительным знаком, прячущая пояснение.
+/// A question-mark button that keeps an explanation out of sight.
 ///
-/// Раньше пояснения висели серым текстом прямо в окне. Для того, кто
-/// разбирается впервые, это помощь; для того, кто уже всё понял, — шум,
-/// который читается каждый раз и занимает место. Кнопка отдаёт текст
-/// только тому, кто за ним пришёл.
+/// The explanations used to hang in the window as grey text. For someone
+/// working it out for the first time that is help; for someone who has
+/// already understood it, it is noise that gets read every time and takes
+/// up room. The button gives the text only to whoever came looking for it.
 ///
-/// Показывает не QToolTip, а собственное окно. QToolTip гасит себя по
-/// таймеру, вычисляя его из длины текста, и абзац успевал исчезнуть
-/// раньше, чем его дочитывали. Здесь окно живёт, пока не щёлкнешь мимо
-/// или не нажмёшь Esc, — читать можно сколько угодно.
+/// It shows a window of its own rather than a QToolTip. QToolTip puts
+/// itself out on a timer computed from the length of the text, and a
+/// paragraph would vanish before it had been read to the end. Here the
+/// window stays until you click elsewhere or press Esc — you can read for
+/// as long as you like.
 ///
-/// Своих цветов кнопка не назначает и значок из темы не берёт. Первая
-/// версия рисовала кружок с `color: palette(mid)`, и в тёмной теме он
-/// совпал с фоном — кнопки просто не было видно. Значок из темы тоже не
-/// годится: его нужно перекрашивать под схему, и промахнуться так же
-/// легко (с иконкой «cast» это уже случалось — её в Breeze нет, и кнопка
-/// выходила пустым прямоугольником). Обычный текст системный стиль
-/// рисует цветом ButtonText, а тот попадает в тему всегда.
+/// The button assigns no colours of its own and takes no icon from the
+/// theme. The first version drew a circle with `color: palette(mid)`, and
+/// in a dark theme it matched the background — the button simply could not
+/// be seen. A themed icon is no good either: it needs recolouring to match
+/// the scheme, and it is just as easy to miss (that already happened with
+/// the "cast" icon — Breeze does not have it, and the button came out as
+/// an empty rectangle). Plain text is drawn by the system style in
+/// ButtonText, and that always lands in the theme.
 inline QToolButton *helpButton(const QString &text, QWidget *parent)
 {
     auto *button = new QToolButton(parent);
@@ -86,10 +90,10 @@ inline QToolButton *helpButton(const QString &text, QWidget *parent)
     button->setCursor(Qt::PointingHandCursor);
     button->setAutoRaise(true);
     button->setFocusPolicy(Qt::NoFocus);
-    // Всплывающей подсказки по наведению намеренно нет: она бы гасла по
-    // тому же таймеру, от которого мы уходим. Знак вопроса под курсором-
-    // рукой и так читается как «нажми».
-    button->setToolTip(QCoreApplication::translate("HelpButton", "Пояснение"));
+    // There is deliberately no hover tooltip: it would fade out on the
+    // very timer we are getting away from. A question mark under a hand
+    // cursor already reads as "press me".
+    button->setToolTip(QCoreApplication::translate("HelpButton", "Explanation"));
 
     QObject::connect(button, &QToolButton::clicked, button, [button, text] {
         showHelpPopup(text, button);
@@ -98,13 +102,13 @@ inline QToolButton *helpButton(const QString &text, QWidget *parent)
     return button;
 }
 
-/// Раздел настроек со знаком вопроса в правом верхнем углу.
+/// A settings section with a question mark in its top right corner.
 ///
-/// Пояснение относится ко всему разделу, а не к отдельной строчке в нём,
-/// и вешать его на что-то одно внутри — врать. Стоять же самому по себе
-/// посреди пустой строки знак вопроса не может: без якоря он читается как
-/// случайный значок. Место у заголовка — единственное, где видно, что он
-/// про раздел целиком.
+/// The explanation is about the whole section rather than one line inside
+/// it, and hanging it on a single thing within would be a lie. Nor can the
+/// question mark stand on its own in the middle of an empty row: with
+/// nothing to anchor it, it reads as a stray symbol. A spot by the title
+/// is the only place where it is visible that it covers the whole section.
 class HelpGroupBox : public QGroupBox {
 public:
     HelpGroupBox(const QString &title, const QString &help, QWidget *parent = nullptr)
@@ -119,7 +123,7 @@ protected:
     {
         QGroupBox::resizeEvent(event);
 
-        // Кладём кнопку на линию заголовка, у правого края рамки.
+        // Put the button on the title line, by the right edge of the frame.
         const int side = m_help->sizeHint().height();
         m_help->resize(side, side);
         m_help->move(width() - side - 8, 0);

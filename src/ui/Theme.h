@@ -7,57 +7,60 @@
 
 namespace sp {
 
-/// Цветовые схемы приложения.
+/// The application's colour schemes.
 ///
-/// Не «выбери любой из шестнадцати миллионов», а несколько готовых
-/// вариантов. Подобранный набор всегда выглядит лучше самодельного:
-/// акцент участвует в наведении, нажатии, выделении и в подсветке
-/// играющей плитки, и каждый из этих оттенков выводится из основного.
-/// Отдать это ползункам RGB — значит гарантированно получить сочетания,
-/// в которых текст не читается.
+/// Not "pick any of sixteen million", but a handful of ready-made options.
+/// A curated set always looks better than a home-made one: the accent
+/// takes part in hovering, pressing, selection and in the glow of the tile
+/// that is playing, and every one of those shades is derived from the main
+/// colour. Handing that to RGB sliders means guaranteed combinations in
+/// which the text cannot be read.
 ///
-/// Фон и текст берутся из темы KDE и схемой не трогаются: приложение
-/// должно оставаться к месту и в тёмном, и в светлом окружении. Своим
-/// красится только то, что показывает состояние.
+/// The background and the text come from the KDE theme and the scheme does
+/// not touch them: the application should stay in keeping with both dark
+/// and light surroundings. Only what shows state is painted in our own
+/// colour.
 namespace Theme {
 
 struct Scheme {
     const char *id;
-    const char *name; ///< как называется для человека
-    const char *hex;  ///< основной акцент
+    const char *name; ///< what it is called for a human
+    const char *hex;  ///< the main accent
 };
 
-/// Порядок важен: первым идёт умолчание — тот же фиолетовый, что в иконке.
+/// The order matters: the default comes first — the same violet as in the
+/// icon.
 const QList<Scheme> &schemes();
 
-/// Выбрать схему по идентификатору. Незнакомый идентификатор возвращает
-/// к умолчанию, а не роняет приложение: конфиг мог приехать из будущей
-/// версии или быть поправлен руками.
+/// Select a scheme by id. An unknown id falls back to the default rather
+/// than bringing the application down: the config may have arrived from a
+/// future version or been edited by hand.
 void setScheme(const QString &id);
 QString currentScheme();
 
-/// Текущий акцент. Именно этим красится всё, что рисуется вручную.
+/// The current accent. This is what everything drawn by hand is painted
+/// with.
 QColor accent();
 
-/// Оттенки, выведенные из акцента, — чтобы они не расползались по коду
-/// отдельными константами и всегда меняись вместе с ним.
+/// Shades derived from the accent — so they do not scatter through the
+/// code as separate constants and always change along with it.
 QColor accentHover();
 QColor accentPressed();
 
-/// Глобальная таблица стилей под текущую схему.
+/// The global style sheet for the current scheme.
 QString applicationStyleSheet();
 
-/// Перекрасить цвет выделения в цвет схемы.
+/// Repaint the selection colour in the scheme's colour.
 ///
-/// Таблица стилей достаёт не всё: списки, деревья и боковые панели берут
-/// выделение из палитры, а не из CSS. Из-за этого настройки светились
-/// системным синим, пока остальное приложение было фиолетовым — выглядело
-/// как два разных приложения в одном окне.
+/// The style sheet does not reach everything: lists, trees and side panels
+/// take their selection from the palette, not from CSS. Because of that
+/// the settings glowed system blue while the rest of the application was
+/// violet — it looked like two different applications in one window.
 QPalette tunedPalette(const QPalette &base);
 
 } // namespace Theme
 
-/// Короткий доступ для рисующего кода.
+/// A short hand for drawing code.
 inline QColor kAccentColor() { return Theme::accent(); }
 
 } // namespace sp

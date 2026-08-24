@@ -15,17 +15,17 @@ struct Named {
     const char *name;
 };
 
-/// Клавиши, которые имеет смысл показывать по имени. Всё остальное
-/// выводится как «Клавиша N»: на клавиатурах встречается такое, чему
-/// названия всё равно нет.
+/// The keys worth showing by name. Everything else comes out as "Key N":
+/// keyboards carry things that have no name to give anyway.
 ///
-/// Коды берём макросами из ядерного заголовка, а не числами: так таблица
-/// не разъедется, если что-то поменяется, и её видно глазами.
+/// The codes are taken as macros from the kernel header rather than as
+/// numbers: that way the table cannot drift if something changes, and it
+/// can be read with the naked eye.
 const Named kNames[] = {
     {KEY_ESC, "Esc"},         {KEY_TAB, "Tab"},         {KEY_CAPSLOCK, "Caps Lock"},
     {KEY_BACKSPACE, QT_TRANSLATE_NOOP("KeyNames", "Backspace")},
     {KEY_ENTER, QT_TRANSLATE_NOOP("KeyNames", "Enter")},
-    {KEY_SPACE, QT_TRANSLATE_NOOP("KeyNames", "Пробел")},
+    {KEY_SPACE, QT_TRANSLATE_NOOP("KeyNames", "Space")},
 
     {KEY_1, "1"}, {KEY_2, "2"}, {KEY_3, "3"}, {KEY_4, "4"}, {KEY_5, "5"},
     {KEY_6, "6"}, {KEY_7, "7"}, {KEY_8, "8"}, {KEY_9, "9"}, {KEY_0, "0"},
@@ -49,8 +49,8 @@ const Named kNames[] = {
     {KEY_F17, "F17"}, {KEY_F18, "F18"}, {KEY_F19, "F19"}, {KEY_F20, "F20"},
     {KEY_F21, "F21"}, {KEY_F22, "F22"}, {KEY_F23, "F23"}, {KEY_F24, "F24"},
 
-    // Цифровой блок. Ради него всё и затевалось: «Num 0» должен и звуки
-    // останавливать, и ноль печатать.
+    // The numeric keypad. It is what the whole thing was started for:
+    // "Num 0" has to both stop the sounds and type a zero.
     {KEY_KP0, QT_TRANSLATE_NOOP("KeyNames", "Num 0")},
     {KEY_KP1, QT_TRANSLATE_NOOP("KeyNames", "Num 1")},
     {KEY_KP2, QT_TRANSLATE_NOOP("KeyNames", "Num 2")},
@@ -109,7 +109,7 @@ QString keyName(int code)
     if (it != table().constEnd()) {
         return *it;
     }
-    return QCoreApplication::translate("KeyNames", "Клавиша %1").arg(code);
+    return QCoreApplication::translate("KeyNames", "Key %1").arg(code);
 }
 
 QString comboName(int code, int mods)

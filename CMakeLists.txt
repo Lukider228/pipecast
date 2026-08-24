@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 
 project(pipecast
     VERSION 0.1.0
-    DESCRIPTION "Саундпад и ретранслятор системного звука для PipeWire"
+    DESCRIPTION "Soundboard and system audio relay for PipeWire"
     LANGUAGES CXX
 )
 
@@ -28,7 +28,7 @@ include(KDECMakeSettings)
 include(KDECompilerSettings NO_POLICY_SCOPE)
 include(FeatureSummary)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network LinguistTools)
 find_package(KF6 REQUIRED COMPONENTS
     Config
     ConfigWidgets
@@ -107,6 +107,54 @@ target_link_libraries(pipecast PRIVATE
     KF6::Notifications
     PkgConfig::PIPEWIRE
     PkgConfig::FFMPEG
+)
+
+# Перевод интерфейса.
+#
+# Язык оригинала — английский: строки написаны по-английски прямо в
+# коде, а русский лежит переводом в translations/pipecast_ru.ts.
+# Так проект читается снаружи и так же устроены все Qt-программы.
+#
+# Готовые .qm встраиваются в сам бинарник (ресурс :/i18n/), поэтому
+# перевод не может отстать от программы или потеряться при установке.
+#
+# Собрано вручную, а не готовым qt_add_translations. Та функция ломается
+# о пробел в пути к проекту: путь «/data/Code Projects/Pipecast» она
+# режет по пробелу и ищет несуществующую цель «Projects/Pipecast/build».
+# Здесь пути передаются в кавычках и VERBATIM, поэтому пробел безвреден.
+set(PIPECAST_TS_FILES "${CMAKE_CURRENT_SOURCE_DIR}/translations/pipecast_ru.ts")
+set(PIPECAST_QM_DIR "${CMAKE_CURRENT_BINARY_DIR}/i18n")
+file(MAKE_DIRECTORY "${PIPECAST_QM_DIR}")
+
+set(PIPECAST_QM_FILES "")
+foreach(ts IN LISTS PIPECAST_TS_FILES)
+    get_filename_component(ts_name "${ts}" NAME_WE)
+    set(qm "${PIPECAST_QM_DIR}/${ts_name}.qm")
+    add_custom_command(
+        OUTPUT "${qm}"
+        COMMAND Qt6::lrelease "${ts}" -qm "${qm}"
+        DEPENDS "${ts}"
+        COMMENT "lrelease ${ts_name}.qm"
+        VERBATIM
+    )
+    list(APPEND PIPECAST_QM_FILES "${qm}")
+endforeach()
+
+qt_add_resources(pipecast "pipecast_translations"
+    PREFIX "/i18n"
+    BASE "${PIPECAST_QM_DIR}"
+    FILES ${PIPECAST_QM_FILES}
+)
+
+# Пересобрать .ts по строкам из кода: cmake --build build --target update_translations
+# Отдельной целью, а не при каждой сборке: lupdate переписывает файл
+# переводчика, и делать это молча за спиной нельзя.
+add_custom_target(update_translations
+    COMMAND Qt6::lupdate -no-obsolete -locations relative
+            "${CMAKE_CURRENT_SOURCE_DIR}/src"
+            -ts ${PIPECAST_TS_FILES}
+    COMMENT "lupdate: собираю строки из src/ в translations/"
+    VERBATIM
 )
 
 install(TARGETS pipecast ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})

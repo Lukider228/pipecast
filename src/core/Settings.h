@@ -129,6 +129,12 @@ public:
     QString colorScheme() const;
     void setColorScheme(const QString &id);
 
+    /// Язык интерфейса: «en», «ru» или пустая строка — «как в системе».
+    /// Пустая по умолчанию: программа должна открываться на языке
+    /// системы, а не спрашивать об этом при первом запуске.
+    QString language() const;
+    void setLanguage(const QString &code);
+
     /// Действие → сочетание, например «stop-all» → «82», «play-selected»
     /// → «ctrl+82». Формат разбирается parseCombo() из input/KeyNames.h.
     QHash<QString, QString> hotkeyBindings() const;

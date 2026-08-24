@@ -5,16 +5,17 @@
 
 namespace sp {
 
-/// Время в виде «М:СС», а от часа и больше — «Ч:ММ:СС».
+/// Time as "M:SS", and from an hour up as "H:MM:SS".
 ///
-/// Лежит отдельно, потому что писалось трижды: в главном окне, в
-/// вейвформе и в каталоге. Три копии одной строки — три места, где формат
-/// разойдётся, когда его однажды поправят в одном из них. Так и вышло:
-/// две копии не умели часы, и часовой микс подписывался как «60:00».
+/// It lives on its own because it was written three times over: in the
+/// main window, in the waveform and in the catalog. Three copies of one
+/// line are three places for the format to drift apart the day someone
+/// fixes it in just one of them. Which is what happened: two copies could
+/// not do hours, and an hour-long mix was labelled "60:00".
 inline QString formatClock(qint64 ms)
 {
-    // Округляем к ближайшей секунде, а не отбрасываем: иначе запись на
-    // 1,9 секунды подписывалась одной.
+    // Round to the nearest second rather than truncating: otherwise a
+    // 1.9-second clip was labelled as one second.
     const qint64 total = (ms + 500) / 1000;
     const qint64 minutes = total / 60;
     const qint64 seconds = total % 60;
@@ -28,15 +29,16 @@ inline QString formatClock(qint64 ms)
     return QStringLiteral("%1:%2").arg(minutes).arg(seconds, 2, 10, QLatin1Char('0'));
 }
 
-/// Длительность записи. Пусто, если она ещё не известна: показывать
-/// «0:00» там, где длину просто не успели узнать, — врать числом.
+/// The length of a recording. Empty while it is still unknown: showing
+/// "0:00" where the length simply has not been read yet is lying with a
+/// number.
 inline QString formatDuration(qint64 ms)
 {
     return ms > 0 ? formatClock(ms) : QString();
 }
 
-/// Положение внутри записи. Здесь ноль — это законное значение: звук
-/// стоит в начале, и подпись обязана это показывать.
+/// The position inside a recording. Here zero is a legitimate value: the
+/// sound is sitting at the start, and the label has to say so.
 inline QString formatPosition(qint64 ms)
 {
     return formatClock(ms > 0 ? ms : 0);

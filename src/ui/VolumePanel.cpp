@@ -12,7 +12,8 @@
 namespace sp {
 namespace {
 
-/// Ползунки в процентах, 0…200. Выше 100 % — усиление тихих записей.
+/// The sliders are in percent, 0…200. Above 100 % is a boost for quiet
+/// recordings.
 constexpr int kMaxPercent = 200;
 
 int toPercent(float value) { return int(value * 100.0f + 0.5f); }
@@ -24,16 +25,16 @@ VolumePanel::VolumePanel(QWidget *parent)
     : QWidget(parent)
 {
     auto *layout = new QGridLayout(this);
-    // Боковых отступов нет: панель вложена в строку, у которой они уже
-    // есть, и вдвоём они отодвигали кнопки от края заметно дальше, чем
-    // всё остальное в окне.
+    // No side margins: the panel sits inside a row that already has
+    // them, and together they pushed the buttons noticeably further from
+    // the edge than everything else in the window.
     layout->setContentsMargins(0, 2, 0, 2);
     layout->setVerticalSpacing(2);
 
-    // --- микрофон ----------------------------------------------------------
-    auto *micTitle = new QLabel(tr("Собеседнику"), this);
-    micTitle->setToolTip(tr("Громкость звуков в виртуальном микрофоне — "
-                            "то, что слышат в Discord или в игре."));
+    // --- the microphone ----------------------------------------------------
+    auto *micTitle = new QLabel(tr("To them"), this);
+    micTitle->setToolTip(tr("The volume of the sounds in the virtual microphone — "
+                            "what people hear in Discord or in a game."));
 
     m_micSlider = new ClickableSlider(Qt::Horizontal, this);
     m_micSlider->setRange(0, kMaxPercent);
@@ -44,24 +45,24 @@ VolumePanel::VolumePanel(QWidget *parent)
     m_micLabel->setMinimumWidth(48);
     m_micLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
 
-    // --- связка ------------------------------------------------------------
+    // --- the link ----------------------------------------------------------
     m_linkButton = new QToolButton(this);
     m_linkButton->setCheckable(true);
     m_linkButton->setChecked(true);
     m_linkButton->setAutoRaise(true);
     m_linkButton->setIcon(QIcon::fromTheme(QStringLiteral("link")));
     m_linkButton->setText(QStringLiteral("⛓"));
-    m_linkButton->setToolTip(tr("Связать громкости.\n\n"
-                                "Пока связка включена, ты слышишь ровно то же, "
-                                "что и собеседник, и не приходится гадать, "
-                                "насколько громко получилось."));
+    m_linkButton->setToolTip(tr("Link the volumes.\n\n"
+                                "While the link is on you hear exactly what the "
+                                "other end hears, and there is no guessing how "
+                                "loud it turned out."));
 
-    // --- наушники ----------------------------------------------------------
-    m_monitorToggle = new QCheckBox(tr("Себе"), this);
+    // --- the headphones ----------------------------------------------------
+    m_monitorToggle = new QCheckBox(tr("To me"), this);
     m_monitorToggle->setChecked(true);
-    m_monitorToggle->setToolTip(tr("Проигрывать звук себе в наушники. "
-                                   "Выключи, если не хочешь слышать то, "
-                                   "что отправляешь."));
+    m_monitorToggle->setToolTip(tr("Play the sound into your own headphones. "
+                                   "Turn it off if you would rather not hear "
+                                   "what you are sending."));
 
     m_monitorSlider = new ClickableSlider(Qt::Horizontal, this);
     m_monitorSlider->setRange(0, kMaxPercent);
@@ -71,16 +72,16 @@ VolumePanel::VolumePanel(QWidget *parent)
     m_monitorLabel->setMinimumWidth(48);
     m_monitorLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
 
-    // --- ядерная кнопка ----------------------------------------------------
+    // --- the nuclear button ------------------------------------------------
     m_nuclearButton = new QToolButton(this);
     m_nuclearButton->setCheckable(true);
     m_nuclearButton->setText(QStringLiteral("☢"));
     m_nuclearButton->setObjectName(QStringLiteral("nuclearButton"));
     m_nuclearButton->setCursor(Qt::PointingHandCursor);
     m_nuclearButton->setToolTip(tr(
-        "Красная кнопка\n\n"
-        "Множит громкость в %1 раз. Всё, что не влезает, срезается "
-        "ограничителем — получается не «громче», а грязный перегруз.")
+        "The red button\n\n"
+        "Multiplies the volume by %1. Everything that does not fit is clipped "
+        "by the limiter — the result is not \"louder\", it is dirty overdrive.")
         .arg(int(kNuclearGain)));
 
     connect(m_nuclearButton, &QToolButton::toggled, this, [this](bool on) {
@@ -129,8 +130,9 @@ VolumePanel::VolumePanel(QWidget *parent)
 
     connect(m_linkButton, &QToolButton::toggled, this, [this](bool linked) {
         if (linked && m_monitorSlider->value() != m_micSlider->value()) {
-            // При включении связки подтягиваем «себе» к тому, что уходит
-            // собеседнику: ориентир всегда эфирная громкость.
+            // When the link is switched on, pull "to me" up to what goes
+            // out to the other end: the on-air volume is always the
+            // reference.
             m_monitorSlider->setValue(m_micSlider->value());
         }
         updateLabels();
@@ -148,9 +150,9 @@ VolumePanel::VolumePanel(QWidget *parent)
 
 void VolumePanel::applyNuclearLook(bool on)
 {
-    // Пока режим включён, ползунки красные. Цифры рядом с ними в этот
-    // момент показывают шестикратные значения, и без явного сигнала
-    // легко решить, что это обычная громкость.
+    // While the mode is on, the sliders are red. The numbers beside them
+    // show sixfold values at that point, and without an explicit signal it
+    // is easy to take them for ordinary volume.
     const QString nuclearStyle = QStringLiteral(R"(
         QSlider::sub-page:horizontal { background: #C0392B; }
         QSlider::handle:horizontal   { background: #E74C3C; }
@@ -180,7 +182,7 @@ void VolumePanel::updateLabels()
         m_monitorLabel->setText(
             QStringLiteral("%1 %").arg(m_monitorSlider->value() * multiplier));
     } else {
-        m_monitorLabel->setText(tr("выкл"));
+        m_monitorLabel->setText(tr("off"));
     }
 }
 

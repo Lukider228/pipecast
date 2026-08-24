@@ -298,6 +298,18 @@ void Settings::setColorScheme(const QString &id)
     m_config->sync();
 }
 
+QString Settings::language() const
+{
+    return KConfigGroup(m_config, kGroup).readEntry("Language", QString());
+}
+
+void Settings::setLanguage(const QString &code)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("Language", code);
+    m_config->sync();
+}
+
 bool Settings::numpadNeedsNumLock() const
 {
     return KConfigGroup(m_config, kGroup).readEntry("NumpadNeedsNumLock", false);

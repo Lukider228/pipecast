@@ -28,11 +28,10 @@ Sound::Sound(const QString &filePath)
 {
     const QFileInfo info(filePath);
 
-    // completeBaseName отрезал бы всё после первой точки, а в именах
-    // вроде «Skibidi Or Not.mp3» и «ты слава марлоу？.mp3» точка одна и
-    // та же — расширение. Но есть и файлы вообще без расширения
-    // («Driving in my car RUS»), поэтому берём baseName только когда
-    // расширение действительно есть.
+    // completeBaseName would cut off everything after the first dot, and
+    // in names like "Skibidi Or Not.mp3" that dot is the extension. But
+    // there are also files with no extension at all ("Driving in my car
+    // RUS"), so we take baseName only when there really is one.
     m_title = info.suffix().isEmpty() ? info.fileName() : info.completeBaseName();
 }
 
@@ -40,8 +39,8 @@ void Sound::addCuePoint(const CuePoint &cue)
 {
     m_cuePoints.append(cue);
 
-    // Держим точки в порядке следования по треку: так их удобно перебирать
-    // и рисовать на вейвформе.
+    // Keep the points in the order they occur in the track: that way they
+    // are convenient to step through and to draw on the waveform.
     std::sort(m_cuePoints.begin(), m_cuePoints.end(),
               [](const CuePoint &a, const CuePoint &b) { return a.positionMs < b.positionMs; });
 }
@@ -71,9 +70,10 @@ qint64 Sound::startPositionMs() const
 {
     if (m_defaultCue >= 0 && m_defaultCue < m_cuePoints.size()) {
         const qint64 ms = m_cuePoints.at(m_defaultCue).positionMs;
-        // Длительность известна и точка в неё не влезает — играем с начала.
-        // Иначе движок стартовал бы за концом записи, и нажатие давало бы
-        // тишину без всяких объяснений.
+        // The duration is known and the point does not fit inside it — so
+        // play from the start. Otherwise the engine would begin past the
+        // end of the recording, and a press would give silence with no
+        // explanation at all.
         if (m_durationMs > 0 && ms >= m_durationMs) {
             return 0;
         }
@@ -111,9 +111,9 @@ QJsonObject Sound::toJson() const
         {QStringLiteral("cues"), cues},
     };
 
-    // Пишем только то, что пользователь действительно поменял: так файл
-    // настроек остаётся читаемым, а переименование звука на диске не
-    // тащит за собой мусор.
+    // Write only what the user actually changed: that keeps the settings
+    // file readable, and renaming a sound on disk does not drag a trail of
+    // rubbish along with it.
     if (m_durationMs > 0) {
         obj.insert(QStringLiteral("durationMs"), m_durationMs);
     }

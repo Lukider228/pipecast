@@ -9,21 +9,23 @@ class QToolButton;
 
 namespace sp {
 
-/// Две громкости: что слышит собеседник и что слышишь ты.
+/// Two volumes: what the person on the other end hears, and what you
+/// hear.
 ///
-/// По умолчанию они связаны — это главное, ради чего панель сделана так,
-/// а не одним ползунком: пока связка включена, по своей громкости сразу
-/// понятно, насколько громко звук уходит в эфир. Разорвать связку можно
-/// в один клик, когда нужно приглушить звук себе, не трогая собеседника.
+/// By default they are linked — that is the main reason the panel is built
+/// this way instead of as a single slider: while the link is on, your own
+/// volume tells you straight away how loud the sound is going out on the
+/// air. The link can be broken in one click when you want to quieten
+/// things for yourself without touching the other end.
 class VolumePanel : public QWidget {
     Q_OBJECT
 
 public:
     explicit VolumePanel(QWidget *parent = nullptr);
 
-    /// Во сколько раз режим недопустимой громкости множит уровень.
-    /// Всё, что вылезает за единицу, срезается ограничителем в микшере —
-    /// получается грязный перегруз, а не просто «громче».
+    /// How much the outrageous-volume mode multiplies the level by.
+    /// Everything past unity is clipped by the limiter in the mixer — what
+    /// comes out is dirty overdrive, not simply "louder".
     static constexpr float kNuclearGain = 6.0f;
 
     float micVolume() const;
@@ -58,8 +60,8 @@ private:
     QCheckBox   *m_monitorToggle = nullptr;
     QToolButton *m_nuclearButton = nullptr;
 
-    /// Защита от бесконечного пинг-понга, когда связка тянет второй
-    /// ползунок, а тот пытается тянуть первый.
+    /// Guards against endless ping-pong, where the link drags the second
+    /// slider and that one tries to drag the first back.
     bool m_updating = false;
 };
 

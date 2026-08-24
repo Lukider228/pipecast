@@ -5,15 +5,16 @@
 
 namespace sp {
 
-/// Карточка источника звука в ретрансляторе.
+/// A card for one audio source in the relay.
 ///
-/// Своя отрисовка вместо QCheckBox в строке — по двум причинам.
+/// Drawn by hand instead of a QCheckBox in a row, for two reasons.
 ///
-/// Первая: стандартный флажок со стилем на родителе протекал цветом на
-/// подписи, и всё сливалось в кашу. Вторая и главная: карточки живут
-/// долго и обновляются на месте. Прошлая версия пересобирала список
-/// каждую секунду, и виджеты успевали пересоздаться прямо под курсором —
-/// клик попадал уже в другую карточку, а часть кликов пропадала вовсе.
+/// The first: a standard check box with a style set on the parent leaked
+/// its colour onto the labels, and the whole thing turned to mush. The
+/// second and the main one: the cards are long-lived and update in place.
+/// The previous version rebuilt the list every second, and the widgets
+/// managed to be recreated right under the cursor — a click landed on a
+/// different card by then, and some clicks were lost altogether.
 class SourceCard : public QWidget {
     Q_OBJECT
 

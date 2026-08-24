@@ -7,29 +7,30 @@
 
 namespace sp {
 
-/// Очередь на одного писателя и одного читателя без блокировок.
+/// A lock-free queue for one writer and one reader.
 ///
-/// Нужна ровно для одного: передать команды из потока интерфейса в
-/// realtime-поток PipeWire, ни разу не взяв мьютекс. Если бы realtime-поток
-/// ждал на блокировке, занятой отрисовкой вейвформы, звук бы заикался —
-/// а на слух это ровно тот «отваливающийся саундпад», от которого мы уходим.
+/// It exists for exactly one purpose: to hand commands from the interface
+/// thread to the PipeWire realtime thread without ever taking a mutex. If
+/// the realtime thread ever waited on a lock held by waveform drawing, the
+/// audio would stutter — and that stutter is precisely the "soundboard
+/// that keeps dropping out" we are getting away from.
 ///
-/// Слоты сконструированы заранее и никогда не разрушаются внутри очереди:
-/// значения переносятся move-ом, поэтому в realtime-потоке нет ни одного
-/// вызова аллокатора.
+/// The slots are constructed up front and never destroyed inside the
+/// queue: values are moved in and out, so the realtime thread never makes
+/// a single allocator call.
 template <typename T, size_t Capacity>
 class SpscQueue {
-    static_assert((Capacity & (Capacity - 1)) == 0, "Capacity должна быть степенью двойки");
+    static_assert((Capacity & (Capacity - 1)) == 0, "Capacity must be a power of two");
 
 public:
-    /// Вызывается только из потока-писателя.
+    /// Called from the writer thread only.
     bool push(T value)
     {
         const size_t head = m_head.load(std::memory_order_relaxed);
         const size_t next = (head + 1) & kMask;
 
         if (next == m_tail.load(std::memory_order_acquire)) {
-            return false; // очередь забита
+            return false; // queue is full
         }
 
         m_slots[head] = std::move(value);
@@ -37,12 +38,12 @@ public:
         return true;
     }
 
-    /// Вызывается только из потока-читателя.
+    /// Called from the reader thread only.
     bool pop(T &out)
     {
         const size_t tail = m_tail.load(std::memory_order_relaxed);
         if (tail == m_head.load(std::memory_order_acquire)) {
-            return false; // пусто
+            return false; // empty
         }
 
         out = std::move(m_slots[tail]);
