@@ -13,29 +13,31 @@ class BroadcastMixer;
 class PipeWireGraph;
 class Settings;
 
-/// Одно звучащее приложение в списке ретранслятора.
+/// One sounding application in the relay's list.
 struct AudioApp {
-    QString key;      ///< устойчивый ключ (имя приложения) — по нему исключения
-    QString label;    ///< что показать человеку
+    QString key;      ///< the stable key (application name) — exclusions go by it
+    QString label;    ///< what to show a human
     int     streams = 0;
-    /// Разрешён ли эфир этому приложению. По умолчанию нет.
+    /// Whether this application is allowed on the air. Not by default.
     bool    allowed = false;
-    bool    live = false; ///< сейчас реально подключено в эфир
+    bool    live = false; ///< actually connected to the air right now
 };
 
-/// Ретранслятор: отправляет звук приложений в виртуальный микрофон.
+/// The relay: sends the audio of applications into the virtual
+/// microphone.
 ///
-/// Работает не через монитор системного вывода, а раздвоением потоков.
-/// Это принципиально: в мониторе всё уже смешано, и вычесть оттуда
-/// Discord невозможно — собеседники слышали бы собственное эхо, а ты
-/// свой голос из самопрослушки EasyEffects.
+/// It works by splitting the streams rather than through the monitor of
+/// the system output. That is fundamental: in the monitor everything is
+/// already mixed, and Discord cannot be subtracted back out of it — the
+/// people you are talking to would hear their own echo, and you would hear
+/// your own voice from the EasyEffects self-monitoring.
 ///
-///     Firefox ─┬→ колонки (как обычно)
-///              └→ pipecast_broadcast → pipecast_mic_sink → микрофон
-///     Discord ─X  (в исключениях — только в колонки)
+///     Firefox ─┬→ speakers (as usual)
+///              └→ pipecast_broadcast → pipecast_mic_sink → microphone
+///     Discord ─X  (excluded — speakers only)
 ///
-/// Громкость шины следует за системной, поэтому собеседник слышит ровно
-/// то же, что и ты: выкрутил до 40% — у него 40%.
+/// The bus volume follows the system one, so the other end hears exactly
+/// what you hear: turn it down to 40 % and they get 40 %.
 class BroadcastRouter : public QObject {
     Q_OBJECT
 
@@ -46,21 +48,23 @@ public:
     bool isEnabled() const { return m_enabled; }
     void setEnabled(bool on);
 
-    /// Смотрит ли пользователь на страницу ретранслятора.
+    /// Whether the user is looking at the relay page.
     ///
-    /// Раньше от этого зависела частота опроса графа. Опроса больше нет —
-    /// граф присылает изменения сам, — так что метод остался только чтобы
-    /// обновить список при заходе на страницу.
+    /// The polling rate of the graph used to depend on this. There is no
+    /// polling any more — the graph reports changes itself — so the method
+    /// only remains in order to refresh the list when the page is
+    /// opened.
     void setWatching(bool on);
 
-    /// Что звучит прямо сейчас, вместе с состоянием исключений.
+    /// What is sounding right now, together with the state of the
+    /// exclusions.
     QList<AudioApp> apps() const;
 
-    /// Уровень эфира по умолчанию — подобран на слух, совпадает с тем,
-    /// что слышишь сам.
+    /// The default broadcast level — chosen by ear, it matches what you
+    /// hear yourself.
     static constexpr int kDefaultLevel = 100;
 
-    /// Уровень эфира в процентах.
+    /// The broadcast level in percent.
     int level() const;
     void setLevel(int percent);
 
@@ -69,33 +73,38 @@ public:
 
 Q_SIGNALS:
     void appsChanged();
-    /// Граф PipeWire изменился. Пробрасывается наружу, чтобы всё
-    /// остальное, что зависит от состояния звуковой системы, не заводило
-    /// собственных опросов: живое зеркало графа в приложении одно.
+    /// The PipeWire graph has changed. Passed outwards so that everything
+    /// else depending on the state of the audio system does not start
+    /// polling of its own: there is one live mirror of the graph in the
+    /// application.
     void graphChanged();
-    /// Текущий пик сигнала в эфире, 0…1. Приходит несколько раз в секунду.
+    /// The current signal peak on the air, 0…1. Arrives several times a
+    /// second.
     void levelChanged(float peak);
     void enabledChanged(bool on);
     void failed(const QString &reason);
 
 private:
-    /// Пересобрать список приложений и связи по текущему состоянию графа.
-    /// Вызывается не по таймеру, а когда PipeWire сообщил об изменении.
+    /// Rebuild the list of applications and the links from the current
+    /// state of the graph. Called not on a timer, but when PipeWire has
+    /// reported a change.
     void rebuild();
 
-    /// Наши собственные узлы, которые нельзя пускать в эфир: иначе звуки
-    /// саундпада задвоятся, а голос уйдёт петлёй.
+    /// Our own nodes, which must not be let on the air: otherwise the
+    /// soundboard's sounds would double up and the voice would go round in
+    /// a loop.
     static bool isOwnNode(const QString &nodeName, const QString &appName);
 
     Settings       *m_settings = nullptr;
     PipeWireGraph  *m_graph = nullptr;
-    /// Узел, через который проходит эфир. Не системное устройство —
-    /// именно поэтому его нет в списке наушников.
+    /// The node the broadcast passes through. Not a system device — which
+    /// is exactly why it is absent from the list of headphones.
     BroadcastMixer *m_mixer = nullptr;
-    /// Обновление показометра. Единственный таймер в ретрансляторе, и он
-    /// живёт ТОЛЬКО пока идёт эфир. Уровень — величина непрерывная, на неё
-    /// нельзя подписаться: она меняется каждый квант звука, и вопрос лишь
-    /// в том, как часто её показывать глазу.
+    /// Refreshing the level meter. The only timer in the relay, and it
+    /// lives ONLY while the broadcast is running. The level is a
+    /// continuous quantity and cannot be subscribed to: it changes every
+    /// quantum of audio, and the only question is how often to show it to
+    /// the eye.
     QTimer         *m_meterTick = nullptr;
     bool            m_watching = false;
 

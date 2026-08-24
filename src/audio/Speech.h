@@ -7,16 +7,17 @@ class QProcess;
 
 namespace sp {
 
-/// Синтез речи через внешний движок.
+/// Speech synthesis through an external engine.
 ///
-/// Движок не зашит: класс сам находит лучший из установленных. Так
-/// человек может улучшить качество голоса, ничего не пересобирая —
-/// поставил RHVoice, и следующий запуск говорит им.
+/// The engine is not hard-wired: the class finds the best of the installed
+/// ones itself. That way a person can improve the quality of the voice
+/// without rebuilding anything — install RHVoice, and the next run speaks
+/// with it.
 ///
-/// Результат — обычный WAV во временном файле. Дальше он проходит через
-/// тот же декодер и тот же движок воспроизведения, что и звуки: значит
-/// работают и раздельные громкости, и прослушивание себе, и красная
-/// кнопка, и ничего для этого не пришлось писать заново.
+/// The result is an ordinary WAV in a temporary file. From there it goes
+/// through the same decoder and the same playback engine as the sounds:
+/// which means the separate volumes work, and the self-monitoring, and the
+/// red button, and none of it had to be written again.
 class Speech : public QObject {
     Q_OBJECT
 
@@ -24,49 +25,52 @@ public:
     explicit Speech(QObject *parent = nullptr);
     ~Speech() override;
 
-    /// Есть ли в системе хоть какой-то движок.
+    /// Whether there is any engine at all in the system.
     bool isAvailable() const { return !m_engine.isEmpty(); }
 
-    /// Название найденного движка — показывается в интерфейсе, чтобы было
-    /// понятно, чей голос звучит и что можно улучшить.
+    /// The name of the engine that was found — shown in the interface so
+    /// it is clear whose voice is speaking and what could be improved.
     QString engineName() const { return m_engineName; }
 
-    /// Готовый голос: движок плюс набор параметров под характер.
+    /// A ready-made voice: an engine plus a set of parameters for a
+    /// character.
     struct Voice {
-        QString id;        ///< ключ для настроек
-        QString label;     ///< что видно в списке
-        QString engine;    ///< "espeak" или "rhvoice"
-        QString variant;   ///< вариант голоса espeak или профиль RHVoice
+        QString id;        ///< the key for the settings
+        QString label;     ///< what shows up in the list
+        QString engine;    ///< "espeak" or "rhvoice"
+        QString variant;   ///< an espeak voice variant or an RHVoice profile
         int     pitch = 50;
-        int     rateShift = 0; ///< поправка к общей скорости, слов/мин
-        /// Выравнивание громкости. Движки выдают заметно разный уровень,
-        /// и без поправки переключение голоса меняло бы громкость в эфире.
+        int     rateShift = 0; ///< an adjustment to the overall rate, words/min
+        /// Volume levelling. The engines put out noticeably different
+        /// levels, and without an adjustment switching voices would change
+        /// the volume on the air.
         float   gain = 1.0f;
     };
 
-    /// Голоса, доступные прямо сейчас. Первым идёт тот, что выбран.
+    /// The voices available right now. The chosen one comes first.
     QList<Voice> voices() const;
 
     void setVoice(const QString &id);
     QString currentVoiceId() const { return m_voiceId; }
 
-    /// Поправка громкости выбранного голоса.
+    /// The volume adjustment of the chosen voice.
     float currentVoiceGain() const;
 
-    /// Совет по установке голоса получше, если стоит только запасной.
+    /// Advice on installing a better voice, if only the fallback is there.
     QString upgradeHint() const;
 
-    /// Синтезировать фразу. Результат придёт сигналом ready().
+    /// Synthesise a phrase. The result arrives as a ready() signal.
     void say(const QString &text);
 
-    /// Прервать синтез, если он ещё идёт.
+    /// Interrupt the synthesis if it is still running.
     void cancel();
 
-    /// Скорость речи в словах в минуту.
+    /// The speech rate in words per minute.
     void setRate(int wordsPerMinute) { m_rate = wordsPerMinute; }
 
 Q_SIGNALS:
-    /// Путь к готовому WAV. Файл временный, удаляется при следующем вызове.
+    /// The path to the finished WAV. The file is temporary and is removed
+    /// on the next call.
     void ready(const QString &wavPath);
     void failed(const QString &reason);
 
@@ -75,11 +79,11 @@ private:
     static bool hasRHVoiceVoices();
 
     QProcess *m_process = nullptr;
-    QString   m_engine;      ///< путь к исполняемому файлу
-    QString   m_engineName;  ///< человеческое имя
+    QString   m_engine;      ///< the path to the executable
+    QString   m_engineName;  ///< the human-readable name
     QString   m_outputPath;
-    /// RHVoice есть, но голосов нет — говорим об этом отдельно,
-    /// иначе человек видит рабочий движок, который молчит.
+    /// RHVoice is there but has no voices — we say so separately, or a
+    /// person sees a working engine that stays silent.
     bool      m_rhvoiceWithoutVoices = false;
     int       m_rate = 135;
     QString   m_voiceId;

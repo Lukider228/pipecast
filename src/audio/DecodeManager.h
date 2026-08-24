@@ -13,20 +13,21 @@
 
 namespace sp {
 
-/// Держит декодированные звуки в памяти и следит, чтобы они её не съели.
+/// Keeps decoded sounds in memory and makes sure they do not eat it all.
 ///
-/// Логика простая: раз нажатый звук почти наверняка нажмут ещё раз, поэтому
-/// он остаётся в памяти и повторное нажатие срабатывает мгновенно. Когда
-/// суммарный объём переваливает за бюджет, из кэша вылетают те, которых
-/// дольше всех не трогали.
+/// The logic is simple: a sound pressed once is almost certain to be
+/// pressed again, so it stays in memory and the next press fires
+/// instantly. When the total size runs past the budget, whatever has gone
+/// untouched the longest drops out of the cache.
 ///
-/// Вылет из кэша не обрывает воспроизведение: если звук сейчас играет,
-/// движок держит на него свою ссылку, и данные живут ровно до конца.
+/// Dropping out of the cache does not cut playback short: if the sound is
+/// playing right now, the engine holds a reference of its own, and the
+/// data lives exactly to the end.
 class DecodeManager {
 public:
-    /// Бюджет по умолчанию. Часовой микс из /data/pipecast/phonk занимает
-    /// около 700 МБ, поэтому запас взят с расчётом «один такой монстр
-    /// плюс вся остальная библиотека».
+    /// The default budget. An hour-long mix from /data/pipecast/phonk
+    /// takes about 700 MB, so the allowance is sized for "one such monster
+    /// plus the whole rest of the library".
     static constexpr size_t kDefaultBudget = 1024ull * 1024 * 1024;
 
     explicit DecodeManager(size_t budgetBytes = kDefaultBudget);
@@ -35,28 +36,29 @@ public:
     DecodeManager(const DecodeManager &) = delete;
     DecodeManager &operator=(const DecodeManager &) = delete;
 
-    /// Возвращает данные звука, запуская декодирование, если его ещё нет.
-    /// Возврат немедленный — воспроизведение можно начинать сразу, дальше
-    /// декодер сам догоняет.
+    /// Returns the sound's data, starting a decode if there is none yet.
+    /// It returns immediately — playback can start at once, and the
+    /// decoder catches up on its own from there.
     AudioDataPtr acquire(const std::string &path);
 
-    /// Заранее прогреть звук, не начиная его играть. Дёргается, когда
-    /// пользователь просто выделил строку в списке.
+    /// Warm a sound up in advance without starting it. Triggered when the
+    /// user has merely selected a row in the list.
     void preload(const std::string &path);
 
-    /// Забыть конкретный файл (например, он изменился на диске).
+    /// Forget one particular file (because it changed on disk, say).
     void forget(const std::string &path);
 
     void setBudget(size_t bytes);
     size_t budget() const;
     size_t usedBytes() const;
 
-    /// Выкинуть всё. Играющие звуки при этом не обрываются.
+    /// Throw everything out. Sounds that are playing are not cut short.
     void clear();
 
 private:
-    /// Отпечаток файла на диске: размер и время правки. По нему видно, что
-    /// файл подменили другим — имя осталось прежним, а содержимое новое.
+    /// A fingerprint of the file on disk: size and modification time. It
+    /// shows when a file has been swapped for another — the name stayed
+    /// the same, but the contents are new.
     struct Stamp {
         int64_t size      = -1;
         int64_t mtimeSec  = 0;
@@ -75,14 +77,14 @@ private:
         Stamp                              stamp;
     };
 
-    /// Вызывается под захваченным мьютексом. Вытесненные записи не
-    /// уничтожает на месте, а складывает в `retired`: их фоновые потоки
-    /// надо дождаться, а делать это под замком нельзя — окно замирало бы
-    /// на щелчке, пока доедет огромный файл.
+    /// Called with the mutex held. It does not destroy evicted entries on
+    /// the spot but puts them into `retired`: their background threads
+    /// have to be joined, and that cannot be done under the lock — the
+    /// window would freeze on a click while a huge file finished up.
     void evictIfNeeded(std::vector<Entry> &retired);
 
-    /// Остановить фоновое декодирование и дождаться потока.
-    /// ВНЕ мьютекса: join под замком блокирует всех остальных.
+    /// Stop the background decode and join the thread.
+    /// OUTSIDE the mutex: a join under the lock blocks everyone else.
     static void finish(Entry &e);
     static void finishAll(std::vector<Entry> &entries);
 

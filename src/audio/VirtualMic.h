@@ -6,74 +6,79 @@
 
 namespace sp {
 
-/// Присмотр за виртуальным микрофоном.
+/// Keeping an eye on the virtual microphone.
 ///
-/// Сами устройства создаёт PipeWire по конфигу из
-/// ~/.config/pipewire/pipewire.conf.d/99-pipecast.conf — приложение их
-/// не создаёт и не удаляет. Этот класс только смотрит, всё ли на месте,
-/// и умеет поставить конфиг, если его ещё нет.
+/// The devices themselves are created by PipeWire from the config in
+/// ~/.config/pipewire/pipewire.conf.d/99-pipecast.conf — the application
+/// neither creates nor removes them. This class only watches whether
+/// everything is in place, and can install the config if it is not there
+/// yet.
 ///
-/// Разделение важное: пока Pipecast ничего не создаёт на лету, ему нечего
-/// и ломать. Микрофон в Discord не может исчезнуть из-за перезапуска
-/// приложения, потому что приложение к его существованию не причастно.
+/// The separation matters: as long as Pipecast creates nothing on the fly,
+/// it has nothing to break either. The microphone in Discord cannot
+/// disappear because the application was restarted, because the
+/// application has no part in its existence.
 class VirtualMic : public QObject {
     Q_OBJECT
 
 public:
     enum class Status {
-        Ready,           ///< и микрофон, и проброс голоса на месте
-        NoPassthrough,   ///< микрофон есть, но живой голос в него не идёт
-        Missing,         ///< виртуального микрофона нет вообще
-        NoPipeWire,      ///< не удалось опросить звуковой сервер
+        Ready,           ///< both the microphone and the voice passthrough are there
+        NoPassthrough,   ///< the microphone is there, but no live voice goes into it
+        Missing,         ///< there is no virtual microphone at all
+        NoPipeWire,      ///< the audio server could not be queried
     };
     Q_ENUM(Status)
 
     explicit VirtualMic(QObject *parent = nullptr);
 
-    /// Опросить текущее состояние. Дешёвая операция, дёргается по таймеру.
+    /// Query the current state. A cheap operation.
     Status check();
     Status lastStatus() const { return m_status; }
 
-    /// Человеческое описание того, что сейчас не так.
+    /// A human description of what is wrong right now.
     static QString describe(Status status);
 
-    /// Установлен ли конфиг PipeWire.
+    /// Whether the PipeWire config is installed.
     static bool configInstalled();
     static QString configPath();
 
-    /// Поставить конфиг и перезапустить PipeWire. Возвращает false и
-    /// заполняет error, если что-то пошло не так.
+    /// Install the config and restart PipeWire. Returns false and fills
+    /// in error if something went wrong.
     ///
-    /// `realMicSource` — имя настоящего источника (по умолчанию берётся
-    /// текущий по умолчанию, у тебя это easyeffects_source, чтобы
-    /// сохранилась вся обработка).
+    /// `realMicSource` is the name of the real source (by default the
+    /// current default one is taken, which here is easyeffects_source, so
+    /// that all the processing is preserved).
     bool install(const QString &realMicSource, QString *error);
 
-    /// Имя источника по умолчанию прямо сейчас.
+    /// The name of the default source right now.
     static QString defaultSource();
 
-    /// Один источник звука, пригодный на роль настоящего микрофона.
+    /// One audio source fit to serve as the real microphone.
     struct SourceInfo {
-        QString name;        ///< системное имя, оно же пишется в настройку
-        QString description; ///< как называется для человека
-        /// Прошёл ли звук обработку. Такие показываем первыми: именно их
-        /// человек слышит в самопрослушке и ждёт, что их же услышат другие.
+        QString name;        ///< the system name, which is what goes into the setting
+        QString description; ///< what it is called for a human
+        /// Whether the audio has been through processing. Those are shown
+        /// first: they are what a person hears in their own monitoring and
+        /// expects others to hear too.
         bool    processed = false;
     };
 
-    /// Настоящие входы: мониторы выводов и сам pipecast_mic отброшены.
-    /// Монитор вывода — это то, что играет в колонках, микрофоном он быть
-    /// не может; а свой же виртуальный микрофон дал бы петлю.
+    /// The real inputs: output monitors and pipecast_mic itself are
+    /// discarded. An output monitor is what is playing in the speakers and
+    /// cannot be a microphone; and our own virtual microphone would make a
+    /// loop.
     static QList<SourceInfo> inputSources();
 
-    /// Что записано источником сейчас — то и пойдёт в эфир.
+    /// Whatever is written down as the source now is what goes on the air.
     static QString configuredSource();
 
-    /// Сменить источник. Подействует после перезапуска моста.
+    /// Change the source. It takes effect after the bridge is restarted.
     static bool setConfiguredSource(const QString &name, QString *error);
 
-    /// Перезапустить мост, чтобы смена вступила в силу. Микрофон при этом
-    /// на секунду пропадает, поэтому спрашивать разрешение обязательно.
+    /// Restart the bridge so the change takes effect. The microphone
+    /// disappears for a second while this happens, so asking permission is
+    /// mandatory.
     static bool restartBridge(QString *error);
 
 Q_SIGNALS:

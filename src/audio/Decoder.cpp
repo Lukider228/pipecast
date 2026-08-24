@@ -23,20 +23,20 @@ std::string avError(int code)
     return buf;
 }
 
-/// Запас поверх заявленной контейнером длины. VBR-mp3 и файлы с битым
-/// заголовком регулярно декодируются чуть длиннее, чем обещали, а
-/// перевыделять буфер во время игры нельзя — realtime-поток держит на
-/// него указатель. Дешевле сразу взять с запасом.
+/// Slack on top of the length the container claims. VBR mp3 and files
+/// with a broken header regularly decode a little longer than promised,
+/// and the buffer cannot be reallocated while playing — the realtime
+/// thread holds a pointer into it. Taking extra up front is cheaper.
 constexpr int64_t kSlackFrames = 2 * kSampleRate;
 
 } // namespace
 
 Decoder::Decoder()
 {
-    // ffmpeg по умолчанию сыплет в stderr предупреждениями вроде
-    // «Could not update timestamps for skipped samples» на каждом втором
-    // mp3. На воспроизведение это не влияет, а вывод забивает — оставляем
-    // только настоящие ошибки.
+    // By default ffmpeg pours warnings into stderr — things like "Could
+    // not update timestamps for skipped samples" on every other mp3. It
+    // makes no difference to playback and clogs the output, so we keep
+    // only the real errors.
     static const bool logLevelSet = [] {
         av_log_set_level(AV_LOG_ERROR);
         return true;
@@ -81,44 +81,46 @@ bool Decoder::open(const std::string &path, std::string *error)
 
     int rc = avformat_open_input(&m_fmt, path.c_str(), nullptr, nullptr);
     if (rc < 0) {
-        return fail("не удалось открыть файл: " + avError(rc));
+        return fail("could not open the file: " + avError(rc));
     }
 
     rc = avformat_find_stream_info(m_fmt, nullptr);
     if (rc < 0) {
-        return fail("не удалось разобрать поток: " + avError(rc));
+        return fail("could not parse the stream: " + avError(rc));
     }
 
     const AVCodec *codec = nullptr;
     m_streamIndex = av_find_best_stream(m_fmt, AVMEDIA_TYPE_AUDIO, -1, -1, &codec, 0);
     if (m_streamIndex < 0 || !codec) {
-        return fail("в файле нет аудиодорожки");
+        return fail("the file has no audio track");
     }
 
     AVStream *stream = m_fmt->streams[m_streamIndex];
 
     m_codec = avcodec_alloc_context3(codec);
     if (!m_codec) {
-        return fail("нет памяти под декодер");
+        return fail("out of memory for the decoder");
     }
 
     rc = avcodec_parameters_to_context(m_codec, stream->codecpar);
     if (rc < 0) {
-        return fail("не удалось настроить декодер: " + avError(rc));
+        return fail("could not configure the decoder: " + avError(rc));
     }
 
-    // Декодирование одного файла и так уходит в отдельный поток, но на
-    // часовом миксе многопоточность внутри кодека ещё раза в три ускоряет
-    // прогрев — файл догоняет realtime задолго до того, как он понадобится.
+    // Decoding one file already goes to a thread of its own, but on an
+    // hour-long mix threading inside the codec speeds the warm-up up by
+    // another factor of three — the file overtakes realtime long before it
+    // is needed.
     m_codec->thread_count = 0;
 
     rc = avcodec_open2(m_codec, codec, nullptr);
     if (rc < 0) {
-        return fail("не удалось открыть декодер: " + avError(rc));
+        return fail("could not open the decoder: " + avError(rc));
     }
 
-    // Некоторые контейнеры не сообщают раскладку каналов — подставляем
-    // разумную по их числу, иначе swresample откажется работать.
+    // Some containers do not report a channel layout — we substitute a
+    // sensible one based on the channel count, or swresample refuses to
+    // work.
     if (m_codec->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC) {
         av_channel_layout_default(&m_codec->ch_layout, m_codec->ch_layout.nb_channels);
     }
@@ -129,21 +131,21 @@ bool Decoder::open(const std::string &path, std::string *error)
                              &m_codec->ch_layout, m_codec->sample_fmt, m_codec->sample_rate,
                              0, nullptr);
     if (rc < 0 || !m_swr) {
-        return fail("не удалось настроить ресемплер: " + avError(rc));
+        return fail("could not configure the resampler: " + avError(rc));
     }
 
     rc = swr_init(m_swr);
     if (rc < 0) {
-        return fail("не удалось запустить ресемплер: " + avError(rc));
+        return fail("could not start the resampler: " + avError(rc));
     }
 
     m_packet = av_packet_alloc();
     m_frame  = av_frame_alloc();
     if (!m_packet || !m_frame) {
-        return fail("нет памяти под буферы декодера");
+        return fail("out of memory for the decoder buffers");
     }
 
-    // Длительность: сначала пробуем дорожку, потом контейнер целиком.
+    // Duration: try the track first, then the container as a whole.
     int64_t durationUs = 0;
     if (stream->duration > 0 && stream->time_base.den > 0) {
         durationUs = av_rescale_q(stream->duration, stream->time_base, AV_TIME_BASE_Q);
@@ -154,9 +156,9 @@ bool Decoder::open(const std::string &path, std::string *error)
     if (durationUs > 0) {
         m_estimatedFrames = av_rescale(durationUs, kSampleRate, AV_TIME_BASE);
     } else {
-        // Длительность неизвестна (поток без заголовка). Берём минуту —
-        // если файл окажется длиннее, лишнее просто не влезет, но
-        // воспроизведение не сломается.
+        // The duration is unknown (a stream with no header). Take a
+        // minute — if the file turns out longer, the excess simply will
+        // not fit, but playback will not break.
         m_estimatedFrames = 60 * kSampleRate;
     }
 
@@ -175,8 +177,9 @@ void Decoder::appendSamples(const AudioDataPtr &data, const int16_t *src, int fr
                 src,
                 static_cast<size_t>(frames) * kChannels * sizeof(int16_t));
 
-    // Пики считаем здесь же, по горячим данным — отдельный проход по
-    // сотням мегабайт стоил бы дороже, чем само декодирование.
+    // The peaks are computed right here, on hot data — a separate pass
+    // over hundreds of megabytes would cost more than the decoding
+    // itself.
     for (int i = 0; i < frames; ++i) {
         const int16_t l = src[i * kChannels];
         const int16_t r = src[i * kChannels + 1];
@@ -197,7 +200,8 @@ void Decoder::appendSamples(const AudioDataPtr &data, const int16_t *src, int fr
 
     m_writePos += frames;
 
-    // Публикуем новую границу последней: всё, что ниже неё, уже записано.
+    // The new boundary is published last: everything below it is already
+    // written.
     data->m_availableFrames.store(m_writePos, std::memory_order_release);
 }
 
@@ -211,13 +215,14 @@ void Decoder::run(const AudioDataPtr &data, const std::atomic<bool> &cancel)
 
     const int64_t capacityFrames = m_estimatedFrames + kSlackFrames;
 
-    // Единственное выделение памяти под звук. Дальше указатели неизменны,
-    // и realtime-поток может читать их без всяких блокировок.
+    // The one and only allocation for the sound. From here on the
+    // pointers are fixed, and the realtime thread can read them with no
+    // locking whatsoever.
     //
-    // make_unique_for_overwrite, а не resize/assign: обнуление буфера на
-    // часовом файле — это 700 МБ записи, четверть секунды на ровном месте.
-    // Мусор в хвосте никому не виден, потому что читают только ниже
-    // availableFrames.
+    // make_unique_for_overwrite rather than resize/assign: zeroing the
+    // buffer for an hour-long file means writing 700 MB, a quarter of a
+    // second out of nowhere. Nobody can see the rubbish in the tail,
+    // because reads only ever go below availableFrames.
     data->m_sampleCapacity = static_cast<size_t>(capacityFrames) * kChannels;
     data->m_samples = std::make_unique_for_overwrite<int16_t[]>(data->m_sampleCapacity);
 
@@ -233,7 +238,7 @@ void Decoder::run(const AudioDataPtr &data, const std::atomic<bool> &cancel)
         int rc = av_read_frame(m_fmt, m_packet);
         if (rc == AVERROR_EOF) {
             eof = true;
-            avcodec_send_packet(m_codec, nullptr); // сливаем хвост декодера
+            avcodec_send_packet(m_codec, nullptr); // flush the decoder's tail
         } else if (rc < 0) {
             break;
         } else if (m_packet->stream_index != m_streamIndex) {
@@ -276,7 +281,7 @@ void Decoder::run(const AudioDataPtr &data, const std::atomic<bool> &cancel)
         }
     }
 
-    // Дренируем то, что осталось внутри ресемплера.
+    // Drain whatever is left inside the resampler.
     if (!cancel.load(std::memory_order_relaxed)) {
         while (true) {
             const int pending = swr_get_out_samples(m_swr, 0);
@@ -293,8 +298,8 @@ void Decoder::run(const AudioDataPtr &data, const std::atomic<bool> &cancel)
         }
     }
 
-    // Незакрытый хвостовой блок пиков — чтобы вейвформа не обрывалась
-    // раньше конца дорожки.
+    // The unfinished trailing peak block — so the waveform does not stop
+    // short of the end of the track.
     if (m_peakBlockPos > 0) {
         const size_t n = data->m_peakCount.load(std::memory_order_relaxed);
         if (n < data->m_peakCapacity) {
@@ -304,8 +309,8 @@ void Decoder::run(const AudioDataPtr &data, const std::atomic<bool> &cancel)
         m_peakBlockPos = 0;
     }
 
-    // Реальная длина известна только сейчас: заявленная контейнером могла
-    // и завышать, и занижать.
+    // The real length is only known now: what the container claimed could
+    // have been too high or too low.
     data->m_totalFrames = m_writePos;
     data->m_availableFrames.store(m_writePos, std::memory_order_release);
 

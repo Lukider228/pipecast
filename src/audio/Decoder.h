@@ -13,11 +13,12 @@ struct SwrContext;
 
 namespace sp {
 
-/// Декодирует любой поддерживаемый ffmpeg файл в формат движка
-/// (48 кГц, стерео, s16) и попутно считает пики вейвформы.
+/// Decodes any file ffmpeg supports into the engine's format (48 kHz,
+/// stereo, s16) and computes the waveform peaks along the way.
 ///
-/// Формат определяется по содержимому, а не по расширению, поэтому файлы
-/// без расширения (вроде «Driving in my car RUS») читаются нормально.
+/// The format is determined from the contents rather than the extension,
+/// so files with no extension (like "Driving in my car RUS") read just
+/// fine.
 class Decoder {
 public:
     Decoder();
@@ -26,19 +27,22 @@ public:
     Decoder(const Decoder &) = delete;
     Decoder &operator=(const Decoder &) = delete;
 
-    /// Открывает файл и вычитывает заголовки. Ничего не декодирует.
+    /// Opens the file and reads the headers. Decodes nothing.
     bool open(const std::string &path, std::string *error = nullptr);
 
-    /// Оценка длины в кадрах на 48 кГц по данным контейнера.
-    /// Для VBR-mp3 может слегка врать — буфер выделяется с запасом,
-    /// а точная длина проставляется по факту в конце декодирования.
+    /// The length estimated in 48 kHz frames from the container's data.
+    /// For VBR mp3 it may lie a little — the buffer is allocated with room
+    /// to spare, and the exact length is set from the facts once decoding
+    /// finishes.
     int64_t estimatedFrames() const { return m_estimatedFrames; }
 
-    /// Выделяет буфер и декодирует файл целиком, двигая availableFrames
-    /// по мере готовности. Блокирующий вызов — запускать в рабочем потоке.
+    /// Allocates the buffer and decodes the whole file, advancing
+    /// availableFrames as it goes. A blocking call — run it on a worker
+    /// thread.
     ///
-    /// `cancel` проверяется между пакетами: снятый с очереди звук
-    /// перестаёт декодироваться сразу, а не дочитывается впустую.
+    /// `cancel` is checked between packets: a sound taken off the queue
+    /// stops being decoded at once instead of being read to the end for
+    /// nothing.
     void run(const AudioDataPtr &data, const std::atomic<bool> &cancel);
 
 private:
@@ -54,12 +58,12 @@ private:
     int     m_streamIndex    = -1;
     int64_t m_estimatedFrames = 0;
 
-    // Незакрытый блок пиков между вызовами appendSamples.
+    // The unfinished peak block carried between appendSamples calls.
     int64_t m_peakBlockPos = 0;
     int16_t m_peakMin = 0;
     int16_t m_peakMax = 0;
 
-    // Куда писать следующий кадр.
+    // Where the next frame goes.
     int64_t m_writePos = 0;
 };
 

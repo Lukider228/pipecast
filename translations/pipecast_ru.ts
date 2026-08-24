@@ -4,24 +4,24 @@
 <context>
     <name>BroadcastMixer</name>
     <message>
-        <location filename="../src/audio/BroadcastMixer.cpp" line="+51"/>
-        <source>Не удалось создать поток смесителя.</source>
-        <translation type="unfinished"></translation>
+        <location filename="../src/audio/BroadcastMixer.cpp" line="+52"/>
+        <source>Could not create the mixer stream.</source>
+        <translation>Не удалось создать поток смесителя.</translation>
     </message>
     <message>
-        <location line="+26"/>
-        <source>Не удалось создать узел эфира.</source>
-        <translation type="unfinished"></translation>
+        <location line="+27"/>
+        <source>Could not create the broadcast node.</source>
+        <translation>Не удалось создать узел эфира.</translation>
     </message>
     <message>
         <location line="+25"/>
-        <source>Не удалось подключить узел эфира к PipeWire.</source>
-        <translation type="unfinished"></translation>
+        <source>Could not connect the broadcast node to PipeWire.</source>
+        <translation>Не удалось подключить узел эфира к PipeWire.</translation>
     </message>
     <message>
         <location line="+9"/>
-        <source>Не удалось запустить поток смесителя.</source>
-        <translation type="unfinished"></translation>
+        <source>Could not start the mixer stream.</source>
+        <translation>Не удалось запустить поток смесителя.</translation>
     </message>
 </context>
 <context>
@@ -138,36 +138,6 @@
 <context>
     <name>QObject</name>
     <message>
-        <location filename="../src/audio/VirtualMic.cpp" line="+100"/>
-        <source>Не удалось записать %1</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+20"/>
-        <source>systemctl вернул код %1</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+68"/>
-        <source>Виртуальный микрофон работает</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+2"/>
-        <source>Звуки уходят собеседнику, но твой голос — нет. Похоже, не запущен EasyEffects.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+3"/>
-        <source>Виртуальный микрофон не установлен</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location line="+2"/>
-        <source>Не удалось опросить PipeWire</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../src/main.cpp" line="+143"/>
         <source>Audio unavailable</source>
         <translation>Звук недоступен</translation>
@@ -182,6 +152,36 @@ Check that PipeWire is running: systemctl --user status pipewire</source>
 %1
 
 Проверь, что PipeWire работает: systemctl --user status pipewire</translation>
+    </message>
+    <message>
+        <location filename="../src/audio/VirtualMic.cpp" line="+103"/>
+        <source>Could not write %1</source>
+        <translation>Не удалось записать %1</translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>systemctl returned code %1</source>
+        <translation>systemctl вернул код %1</translation>
+    </message>
+    <message>
+        <location line="+69"/>
+        <source>The virtual microphone is working</source>
+        <translation>Виртуальный микрофон работает</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The sounds reach the other end, but your voice does not. It looks like EasyEffects is not running.</source>
+        <translation>Звуки уходят собеседнику, но твой голос — нет. Похоже, не запущен EasyEffects.</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>The virtual microphone is not installed</source>
+        <translation>Виртуальный микрофон не установлен</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>PipeWire could not be queried</source>
+        <translation>Не удалось опросить PipeWire</translation>
     </message>
 </context>
 <context>
@@ -927,18 +927,18 @@ Discord включать не нужно: его собеседники услы
     <name>sp::PipeWireGraph</name>
     <message>
         <location filename="../src/audio/PipeWireGraph.cpp" line="+71"/>
-        <source>Не удалось создать поток PipeWire.</source>
-        <translation type="unfinished"></translation>
+        <source>Could not create the PipeWire thread.</source>
+        <translation>Не удалось создать поток PipeWire.</translation>
     </message>
     <message>
         <location line="+17"/>
-        <source>Не удалось подключиться к PipeWire.</source>
-        <translation type="unfinished"></translation>
+        <source>Could not connect to PipeWire.</source>
+        <translation>Не удалось подключиться к PipeWire.</translation>
     </message>
     <message>
-        <location line="+18"/>
-        <source>Не удалось запустить поток PipeWire.</source>
-        <translation type="unfinished"></translation>
+        <location line="+19"/>
+        <source>Could not start the PipeWire thread.</source>
+        <translation>Не удалось запустить поток PipeWire.</translation>
     </message>
 </context>
 <context>
@@ -1375,92 +1375,97 @@ Discord включать не нужно: его собеседники услы
 <context>
     <name>sp::Speech</name>
     <message>
-        <location filename="../src/audio/Speech.cpp" line="+43"/>
-        <source>%1 упал. %2</source>
-        <translation type="unfinished"></translation>
+        <location filename="../src/audio/Speech.cpp" line="+44"/>
+        <source>%1 crashed. %2</source>
+        <translation>%1 упал. %2</translation>
     </message>
     <message>
         <location line="+4"/>
-        <source>%1 завершился с кодом %2. %3</source>
-        <translation type="unfinished"></translation>
+        <source>%1 finished with code %2. %3</source>
+        <translation>%1 завершился с кодом %2. %3</translation>
     </message>
     <message>
         <location line="+5"/>
-        <source>%1 отработал, но файл %2 не появился.</source>
-        <translation type="unfinished"></translation>
+        <source>%1 ran, but the file %2 never appeared.</source>
+        <translation>%1 отработал, но файл %2 не появился.</translation>
     </message>
     <message>
         <location line="+9"/>
-        <source>Не удалось запустить %1 (%2).</source>
-        <translation type="unfinished"></translation>
+        <source>Could not start %1 (%2).</source>
+        <translation>Не удалось запустить %1 (%2).</translation>
     </message>
     <message>
         <location line="+20"/>
-        <source>Стивен Хокинг</source>
-        <translation type="unfinished"></translation>
+        <source>Stephen Hawking</source>
+        <translation>Стивен Хокинг</translation>
     </message>
     <message>
         <location line="+13"/>
-        <source>SAM (V1, только английский)</source>
-        <translation type="unfinished"></translation>
+        <source>SAM (V1, English only)</source>
+        <translation>SAM (V1, только английский)</translation>
     </message>
     <message>
         <location line="+10"/>
-        <source>%1 (живой голос)</source>
-        <translation type="unfinished"></translation>
+        <source>%1 (natural voice)</source>
+        <translation>%1 (живой голос)</translation>
     </message>
     <message>
-        <location line="+83"/>
-        <source>RHVoice установлен, но без голосов — пакет с языком их не содержит. Поставь любой:
+        <location line="+84"/>
+        <source>RHVoice is installed but has no voices — the language package does not contain any. Install one:
 sudo pacman -S rhvoice-voice-elena
-(ещё есть anna, irina, aleksandr, pavel, artemiy, marianna)</source>
-        <translation type="unfinished"></translation>
+(there are also anna, irina, aleksandr, pavel, artemiy, marianna)</source>
+        <translation>RHVoice установлен, но без голосов — пакет с языком их не содержит. Поставь любой:
+sudo pacman -S rhvoice-voice-elena
+(ещё есть anna, irina, aleksandr, pavel, artemiy, marianna)</translation>
     </message>
     <message>
         <location line="+7"/>
-        <source>Синтез речи не установлен. Поставь любой движок:
+        <source>No speech synthesis is installed. Install an engine:
+sudo pacman -S espeak-ng   — simple, sounds like a robot
+sudo pacman -S rhvoice rhvoice-language-russian   — a better voice</source>
+        <translation>Синтез речи не установлен. Поставь любой движок:
 sudo pacman -S espeak-ng   — простой, звучит роботом
-sudo pacman -S rhvoice rhvoice-language-russian   — голос получше</source>
-        <translation type="unfinished"></translation>
+sudo pacman -S rhvoice rhvoice-language-russian   — голос получше</translation>
     </message>
     <message>
         <location line="+5"/>
-        <source>Сейчас говорит %1 — он звучит роботом. Голос получше:
+        <source>%1 is speaking right now, and it sounds like a robot. A better voice:
 sudo pacman -S rhvoice rhvoice-language-russian</source>
-        <translation type="unfinished"></translation>
+        <translation>Сейчас говорит %1 — он звучит роботом. Голос получше:
+sudo pacman -S rhvoice rhvoice-language-russian</translation>
     </message>
     <message>
         <location line="+3"/>
-        <source>Голос: %1</source>
-        <translation type="unfinished"></translation>
+        <source>Voice: %1</source>
+        <translation>Голос: %1</translation>
     </message>
 </context>
 <context>
     <name>sp::VirtualMic</name>
     <message>
-        <location filename="../src/audio/VirtualMic.cpp" line="+33"/>
-        <source>Не удалось определить микрофон: PipeWire не отвечает.</source>
-        <translation type="unfinished"></translation>
+        <location filename="../src/audio/VirtualMic.cpp" line="+34"/>
+        <source>The microphone could not be determined: PipeWire is not answering.</source>
+        <translation>Не удалось определить микрофон: PipeWire не отвечает.</translation>
     </message>
     <message>
         <location line="+3"/>
-        <source>Источником выбран сам виртуальный микрофон Pipecast — получилась бы петля. Укажи настоящий микрофон.</source>
-        <translation type="unfinished"></translation>
+        <source>Pipecast&apos;s own virtual microphone has been chosen as the source — that would make a loop. Point at a real microphone.</source>
+        <translation>Источником выбран сам виртуальный микрофон Pipecast — получилась бы петля. Укажи настоящий микрофон.</translation>
     </message>
     <message>
-        <location line="+25"/>
-        <source>Не найден скрипт install-virtual-mic.sh.</source>
-        <translation type="unfinished"></translation>
+        <location line="+26"/>
+        <source>The install-virtual-mic.sh script was not found.</source>
+        <translation>Не найден скрипт install-virtual-mic.sh.</translation>
     </message>
     <message>
-        <location line="+28"/>
-        <source>Установка зависла и была прервана.</source>
-        <translation type="unfinished"></translation>
+        <location line="+29"/>
+        <source>The installation hung and was interrupted.</source>
+        <translation>Установка зависла и была прервана.</translation>
     </message>
     <message>
         <location line="+6"/>
-        <source>Скрипт установки завершился с ошибкой.</source>
-        <translation type="unfinished"></translation>
+        <source>The install script finished with an error.</source>
+        <translation>Скрипт установки завершился с ошибкой.</translation>
     </message>
 </context>
 <context>

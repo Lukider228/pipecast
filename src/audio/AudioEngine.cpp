@@ -10,11 +10,11 @@
 namespace sp {
 namespace {
 
-/// Длина сглаживания при остановке — 8 мс. Достаточно, чтобы убрать
-/// щелчок на обрыве, и слишком мало, чтобы это воспринималось как затухание.
+/// The smoothing length on stopping is 8 ms. Enough to take the click off
+/// the cut, and far too little to be perceived as a fade.
 constexpr float kFadeStep = 1.0f / (0.008f * kSampleRate);
 
-/// Из s16 в float.
+/// From s16 to float.
 constexpr float kSampleScale = 1.0f / 32768.0f;
 
 } // namespace
@@ -37,7 +37,7 @@ AudioEngine::~AudioEngine()
 }
 
 // ---------------------------------------------------------------------------
-// Запуск и остановка
+// Starting and stopping
 // ---------------------------------------------------------------------------
 
 bool AudioEngine::start(bool connectMic, std::string *error)
@@ -51,14 +51,14 @@ bool AudioEngine::start(bool connectMic, std::string *error)
     m_loop = pw_thread_loop_new("pipecast-audio", nullptr);
     if (!m_loop) {
         if (error) {
-            *error = "не удалось создать поток PipeWire";
+            *error = "could not create the PipeWire stream";
         }
         return false;
     }
 
     if (pw_thread_loop_start(m_loop) < 0) {
         if (error) {
-            *error = "не удалось запустить поток PipeWire";
+            *error = "could not start the PipeWire stream";
         }
         pw_thread_loop_destroy(m_loop);
         m_loop = nullptr;
@@ -67,26 +67,26 @@ bool AudioEngine::start(bool connectMic, std::string *error)
 
     pw_thread_loop_lock(m_loop);
 
-    // Микрофонный поток жёстко целится в sink виртуального микрофона.
+    // The microphone stream aims squarely at the virtual microphone's sink.
     bool micOk = createStream(m_streams[0],
                               "pipecast-to-mic",
-                              "Pipecast → микрофон",
+                              "Pipecast → microphone",
                               kMicSinkName,
                               error);
 
-    // Монитор идёт в устройство вывода по умолчанию — куда бы ты ни
-    // переключил наушники, он поедет за ними.
+    // The monitor goes to the default output device — wherever you switch
+    // your headphones to, it follows them.
     const bool monOk = createStream(m_streams[1],
                                     "pipecast-monitor",
-                                    "Pipecast → наушники",
+                                    "Pipecast → headphones",
                                     nullptr,
                                     nullptr)
                     && connectStreamLocked(m_streams[1], nullptr);
 
-    // Микрофонный поток подключаем, только если виртуальный микрофон
-    // действительно существует. Иначе PipeWire, не найдя цели, честно
-    // подключит его к колонкам по умолчанию — и каждый звук зазвучит
-    // в наушниках дважды, а собеседник не услышит ничего.
+    // The microphone stream is connected only if the virtual microphone
+    // really exists. Otherwise PipeWire, finding no target, honestly
+    // connects it to the default speakers — and every sound plays twice in
+    // the headphones while the other end hears nothing.
     if (micOk && connectMic) {
         micOk = connectStreamLocked(m_streams[0], error);
         m_micEnabled.store(micOk, std::memory_order_relaxed);
@@ -134,7 +134,7 @@ bool AudioEngine::createStream(Stream &s, const char *nodeName, const char *desc
         PW_KEY_APP_ID,         "io.github.pipecast",
         PW_KEY_NODE_NAME,        nodeName,
         PW_KEY_NODE_DESCRIPTION, description,
-        // Небольшой квант: нажатие на звук должно отзываться сразу.
+        // A small quantum: pressing a sound has to answer at once.
         PW_KEY_NODE_LATENCY,   "512/48000",
         nullptr);
 
@@ -142,8 +142,8 @@ bool AudioEngine::createStream(Stream &s, const char *nodeName, const char *desc
         pw_properties_set(props, PW_KEY_TARGET_OBJECT, targetObject);
     }
 
-    // Локальная статика, а не переменная файла: так колбэки могут
-    // оставаться приватными деталями класса.
+    // A local static rather than a file-scope variable: this way the
+    // callbacks can stay private details of the class.
     static const pw_stream_events events = {
         .version       = PW_VERSION_STREAM_EVENTS,
         .state_changed = &AudioEngine::onStateChanged,
@@ -154,7 +154,7 @@ bool AudioEngine::createStream(Stream &s, const char *nodeName, const char *desc
                                     nodeName, props, &events, &s);
     if (!s.stream) {
         if (error) {
-            *error = std::string("не удалось создать поток ") + nodeName;
+            *error = std::string("could not create the stream ") + nodeName;
         }
         return false;
     }
@@ -185,7 +185,7 @@ bool AudioEngine::connectStreamLocked(Stream &s, std::string *error)
     const int rc = pw_stream_connect(s.stream, PW_DIRECTION_OUTPUT, PW_ID_ANY, flags, params, 1);
     if (rc < 0) {
         if (error) {
-            *error = std::string("не удалось подключить поток: ") + spa_strerror(rc);
+            *error = std::string("could not connect the stream: ") + spa_strerror(rc);
         }
         return false;
     }
@@ -212,7 +212,7 @@ void AudioEngine::stop()
 
     m_running.store(false);
 
-    // Потоков больше нет — можно спокойно разобрать всё, что осталось.
+    // The streams are gone — whatever is left can be taken apart safely.
     for (auto &s : m_streams) {
         for (auto &v : s.voices) {
             v.data.reset();
@@ -225,16 +225,16 @@ void AudioEngine::stop()
 }
 
 // ---------------------------------------------------------------------------
-// Команды из потока интерфейса
+// Commands from the interface thread
 // ---------------------------------------------------------------------------
 
 void AudioEngine::post(const Command &cmd, Destination destination)
 {
-    // Команда уходит в оба выхода: у каждого свой экземпляр голоса,
-    // общие у них только неизменяемые семплы.
+    // The command goes to both outputs: each has its own instance of the
+    // voice, and all they share are the immutable samples.
     //
-    // Для прослушивания «только себе» микрофонный выход пропускается —
-    // собеседник в этот момент не слышит ничего.
+    // For "to me only" listening the microphone output is skipped — the
+    // other end hears nothing at that moment.
     for (int i = 0; i < kOutputCount; ++i) {
         if (destination == ToMonitorOnly && i == int(Output::Mic)) {
             continue;
@@ -313,9 +313,9 @@ void AudioEngine::seek(uint64_t id, int64_t frame)
 
 void AudioEngine::setVolume(Output out, float volume)
 {
-    // Потолок высоко поднят ради режима недопустимой громкости: всё, что
-    // вылезет за единицу, срежется ограничителем в микшере и превратится
-    // в грязный перегруз — ровно то, чего от этого режима и ждут.
+    // The ceiling is raised high for the outrageous-volume mode:
+    // everything past unity is clipped by the limiter in the mixer and
+    // turns into dirty overdrive — exactly what that mode is wanted for.
     m_streams[static_cast<int>(out)].volume.store(std::clamp(volume, 0.0f, 16.0f),
                                                  std::memory_order_relaxed);
 }
@@ -327,7 +327,8 @@ float AudioEngine::volume(Output out) const
 
 int64_t AudioEngine::position(uint64_t id) const
 {
-    // Позицию публикуют оба выхода; берём первый, который знает про голос.
+    // Both outputs publish the position; take the first one that knows
+    // about the voice.
     for (const auto &s : m_streams) {
         for (int v = 0; v < kMaxVoices; ++v) {
             if (s.pubId[v].load(std::memory_order_acquire) == id) {
@@ -353,25 +354,26 @@ void AudioEngine::collectGarbage()
     AudioDataPtr dead;
     for (auto &s : m_streams) {
         while (s.garbage.pop(dead)) {
-            dead.reset(); // освобождение случается здесь, а не в realtime-потоке
+            dead.reset(); // the freeing happens here, not in the realtime thread
         }
     }
 }
 
 // ---------------------------------------------------------------------------
-// Realtime-поток
+// The realtime thread
 // ---------------------------------------------------------------------------
 
 void AudioEngine::endVoice(Stream &s, int slot)
 {
     Voice &v = s.voices[slot];
 
-    // Не уничтожаем shared_ptr здесь — только переносим. Уничтожение
-    // может дёрнуть free() на сотни мегабайт, и это последнее, что стоит
-    // делать в потоке, у которого есть дедлайн в пару миллисекунд.
+    // The shared_ptr is not destroyed here, only moved. Destroying it
+    // could trigger a free() of hundreds of megabytes, and that is the
+    // last thing to do in a thread with a deadline of a couple of
+    // milliseconds.
     if (!s.garbage.push(std::move(v.data))) {
-        // Очередь утилизации переполнена (интерфейс завис?). Отпускаем
-        // здесь — заикание лучше, чем утечка.
+        // The disposal queue is full (has the interface hung?). Release
+        // it here — a stutter is better than a leak.
         v.data.reset();
     }
 
@@ -400,8 +402,9 @@ void AudioEngine::drainCommands(Stream &s)
             }
 
             if (slot < 0) {
-                // Все голоса заняты — новый звук просто не берём,
-                // но данные всё равно отдаём на утилизацию как положено.
+                // Every voice is taken — we simply do not accept the new
+                // sound, but the data still goes off for disposal as it
+                // should.
                 if (!s.garbage.push(std::move(c.data))) {
                     c.data.reset();
                 }
@@ -524,18 +527,20 @@ void AudioEngine::processStream(Stream &s)
 
         const AudioData *d = v.data.get();
 
-        // Порядок важен: сначала флаг завершения, потом граница. Если
-        // декодер уже закончил, прочитанная следом граница точно финальная,
-        // и мы не оборвём звук на середине недокодированного файла.
+        // The order matters: the completion flag first, the boundary
+        // after. If the decoder has already finished, the boundary read
+        // next is certainly the final one, and we will not cut the sound
+        // off in the middle of a partly decoded file.
         const bool    complete = d->isComplete();
         const int64_t avail    = d->availableFrames();
         const int16_t *src     = d->samples();
 
         const float scale = master * kSampleScale;
 
-        // Если громкость этого голоса поменяли на лету, разбираем разницу
-        // по семплам за один квант. Скачок множителя на границе кванта
-        // слышен ровно тем же щелчком, ради которого сделано затухание.
+        // If this voice's volume was changed on the fly, the difference
+        // is spread across the samples of a single quantum. A jump of the
+        // multiplier at a quantum boundary is audible as exactly the click
+        // the fade was made for.
         const float gainStep = frames > 0 ? (v.gainTarget - v.gain) / float(frames) : 0.0f;
 
         uint32_t i = 0;
@@ -568,17 +573,18 @@ void AudioEngine::processStream(Stream &s)
             endVoice(s, slot);
             --active;
         }
-        // Если данные ещё не докодировались (v.pos >= avail, но !complete),
-        // голос остаётся жив и в этом кванте просто молчит. На практике
-        // декодер обгоняет воспроизведение в десятки раз, так что это
-        // случается разве что на первых миллисекундах огромного файла.
+        // If the data has not been decoded that far yet (v.pos >= avail
+        // but !complete), the voice stays alive and simply keeps quiet for
+        // this quantum. In practice the decoder outruns playback by tens
+        // of times, so this happens only in the first milliseconds of a
+        // huge file, if at all.
     }
 
     s.activeVoices.store(active, std::memory_order_relaxed);
 
-    // Мягкое ограничение: несколько одновременных звуков на полной
-    // громкости легко вылезают за пределы, а клиппинг в микрофоне
-    // собеседник слышит как хрип.
+    // Soft limiting: several simultaneous sounds at full volume easily
+    // run past the limits, and clipping in the microphone reaches the
+    // other end as a rasp.
     const uint32_t samples = frames * kChannels;
     for (uint32_t i = 0; i < samples; ++i) {
         out[i] = std::clamp(out[i], -1.0f, 1.0f);

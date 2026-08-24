@@ -15,10 +15,11 @@ Speech::Speech(QObject *parent)
 {
     detectEngine();
 
-    // В рантайм-каталоге пользователя, а не в общей /tmp, и с номером
-    // процесса в имени. Постоянное имя в общей папке означало, что две
-    // копии дерутся за один файл, а посторонний может подложить туда
-    // свой — и Pipecast произнесёт его в микрофон.
+    // In the user's runtime directory rather than the shared /tmp, and
+    // with the process number in the name. A fixed name in a shared folder
+    // meant two copies fighting over one file, and an outsider being able
+    // to slip their own in — and Pipecast would speak it into the
+    // microphone.
     QString base = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
     if (base.isEmpty()) {
         base = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
@@ -33,23 +34,23 @@ Speech::Speech(QObject *parent)
     }
 
     m_process = new QProcess(this);
-    // Сообщение должно называть причину, а не разводить руками:
-    // «не справился» не даёт ни одной зацепки ни мне, ни человеку.
+    // The message has to name the cause rather than shrug: "it did not
+    // manage" gives neither me nor the user a single thing to go on.
     connect(m_process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         const QString stderrText =
             QString::fromUtf8(m_process->readAllStandardError()).trimmed();
 
         if (status == QProcess::CrashExit) {
-            Q_EMIT failed(tr("%1 упал. %2").arg(m_engineName, stderrText));
+            Q_EMIT failed(tr("%1 crashed. %2").arg(m_engineName, stderrText));
             return;
         }
         if (code != 0) {
-            Q_EMIT failed(tr("%1 завершился с кодом %2. %3")
+            Q_EMIT failed(tr("%1 finished with code %2. %3")
                               .arg(m_engineName).arg(code).arg(stderrText));
             return;
         }
         if (!QFile::exists(m_outputPath)) {
-            Q_EMIT failed(tr("%1 отработал, но файл %2 не появился.")
+            Q_EMIT failed(tr("%1 ran, but the file %2 never appeared.")
                               .arg(m_engineName, m_outputPath));
             return;
         }
@@ -58,7 +59,7 @@ Speech::Speech(QObject *parent)
 
     connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) {
-            Q_EMIT failed(tr("Не удалось запустить %1 (%2).").arg(m_engineName, m_engine));
+            Q_EMIT failed(tr("Could not start %1 (%2).").arg(m_engineName, m_engine));
         }
     });
 }
@@ -75,33 +76,33 @@ void Speech::buildVoiceList()
     if (!QStandardPaths::findExecutable(QStringLiteral("espeak-ng")).isEmpty()
         || !QStandardPaths::findExecutable(QStringLiteral("espeak")).isEmpty()) {
 
-        // Характеры собраны из вариантов espeak. Это не записи настоящих
-        // голосов, а подобранные параметры синтезатора — узнаваемо, но
-        // не выдаётся за оригинал.
-        m_voices.append({QStringLiteral("hawking"), tr("Стивен Хокинг"),
+        // The characters are put together from espeak variants. These are
+        // not recordings of real voices but chosen synthesiser parameters
+        // — recognisable, but not passed off as the original.
+        m_voices.append({QStringLiteral("hawking"), tr("Stephen Hawking"),
                          QStringLiteral("espeak"), QString(), 40, -10});
 
     }
 
-    // SAM — Software Automatic Mouth, 1982 год, тот самый хриплый
-    // посимвольный синтезатор с Commodore 64. Комьюнити считает его
-    // голосом V1 из ULTRAKILL.
+    // SAM — Software Automatic Mouth, 1982, that same raspy
+    // character-by-character synthesiser from the Commodore 64. The
+    // community takes it for the voice of V1 from ULTRAKILL.
     //
-    // Английский он знает, русского не знает вовсе — в этом его суть,
-    // а не недоделка: движок родом из времён, когда кириллицы в таких
-    // программах не бывало.
+    // It knows English and no Russian at all — that is the point of it
+    // rather than a shortcoming: the engine comes from a time when such
+    // programs had no Cyrillic in them.
     if (!QStandardPaths::findExecutable(QStringLiteral("sam")).isEmpty()) {
-        m_voices.append({QStringLiteral("sam"), tr("SAM (V1, только английский)"),
+        m_voices.append({QStringLiteral("sam"), tr("SAM (V1, English only)"),
                          QStringLiteral("sam"), QString(), 64, 72, 0.26f});
     }
 
-    // Голоса RHVoice, если установлены — они звучат по-человечески.
+    // RHVoice voices, if installed — they sound human.
     for (const QString &root : {QStringLiteral("/usr/share/RHVoice/voices"),
                                 QStringLiteral("/usr/local/share/RHVoice/voices")}) {
         QDir dir(root);
         for (const QString &name : dir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
             m_voices.append({QStringLiteral("rhvoice:") + name,
-                             tr("%1 (живой голос)").arg(name),
+                             tr("%1 (natural voice)").arg(name),
                              QStringLiteral("rhvoice"), name, 50, 0});
         }
     }
@@ -134,8 +135,8 @@ QList<Speech::Voice> Speech::voices() const
 
 void Speech::detectEngine()
 {
-    // От лучшего к худшему. RHVoice и piper звучат по-человечески,
-    // espeak-ng — робот, но он есть почти везде и не требует установки.
+    // From best to worst. RHVoice and piper sound human; espeak-ng is a
+    // robot, but it is almost everywhere and needs no installing.
     struct Candidate {
         const char *binary;
         const char *name;
@@ -153,9 +154,10 @@ void Speech::detectEngine()
             continue;
         }
 
-        // RHVoice без установленных голосов завершается с кодом 0 и не
-        // создаёт файл — то есть выглядит рабочим, а на деле молчит.
-        // Пакет с языком голосов не содержит, они ставятся отдельно.
+        // RHVoice with no voices installed exits with code 0 and creates
+        // no file — that is, it looks like it works while actually staying
+        // silent. The language package contains no voices; they are
+        // installed separately.
         if (qstrcmp(candidate.binary, "RHVoice-test") == 0 && !hasRHVoiceVoices()) {
             m_rhvoiceWithoutVoices = true;
             continue;
@@ -169,8 +171,8 @@ void Speech::detectEngine()
 
 bool Speech::hasRHVoiceVoices()
 {
-    // Голоса лежат каталогами; пустая или отсутствующая папка означает,
-    // что синтезировать нечем.
+    // The voices live as directories; an empty or missing folder means
+    // there is nothing to synthesise with.
     for (const QString &root : {QStringLiteral("/usr/share/RHVoice/voices"),
                                 QStringLiteral("/usr/local/share/RHVoice/voices")}) {
         QDir dir(root);
@@ -184,22 +186,22 @@ bool Speech::hasRHVoiceVoices()
 QString Speech::upgradeHint() const
 {
     if (m_rhvoiceWithoutVoices) {
-        return tr("RHVoice установлен, но без голосов — пакет с языком их не "
-                  "содержит. Поставь любой:\n"
+        return tr("RHVoice is installed but has no voices — the language package "
+                  "does not contain any. Install one:\n"
                   "sudo pacman -S rhvoice-voice-elena\n"
-                  "(ещё есть anna, irina, aleksandr, pavel, artemiy, marianna)");
+                  "(there are also anna, irina, aleksandr, pavel, artemiy, marianna)");
     }
 
     if (m_engine.isEmpty()) {
-        return tr("Синтез речи не установлен. Поставь любой движок:\n"
-                  "sudo pacman -S espeak-ng   — простой, звучит роботом\n"
-                  "sudo pacman -S rhvoice rhvoice-language-russian   — голос получше");
+        return tr("No speech synthesis is installed. Install an engine:\n"
+                  "sudo pacman -S espeak-ng   — simple, sounds like a robot\n"
+                  "sudo pacman -S rhvoice rhvoice-language-russian   — a better voice");
     }
     if (m_engineName.startsWith(QLatin1String("eSpeak"))) {
-        return tr("Сейчас говорит %1 — он звучит роботом. Голос получше:\n"
+        return tr("%1 is speaking right now, and it sounds like a robot. A better voice:\n"
                   "sudo pacman -S rhvoice rhvoice-language-russian").arg(m_engineName);
     }
-    return tr("Голос: %1").arg(m_engineName);
+    return tr("Voice: %1").arg(m_engineName);
 }
 
 void Speech::cancel()
@@ -221,15 +223,15 @@ void Speech::say(const QString &text)
         return;
     }
     if (m_process->state() != QProcess::NotRunning) {
-        // Прошлая фраза ещё синтезируется. Обрываем её: человек уже
-        // передумал и написал новое.
+        // The previous phrase is still being synthesised. Cut it off: the
+        // person has changed their mind and written something new.
         m_process->kill();
         m_process->waitForFinished(300);
     }
 
     QFile::remove(m_outputPath);
 
-    // Ищем выбранный голос.
+    // Find the chosen voice.
     Voice voice;
     for (const Voice &candidate : m_voices) {
         if (candidate.id == m_voiceId) {
@@ -252,19 +254,21 @@ void Speech::say(const QString &text)
     }
 
     if (voice.engine == QLatin1String("sam")) {
-        // У SAM свой параметр скорости, и он обратный: это период, а не
-        // темп, поэтому большее число означает более медленную речь.
-        // Штатное значение — 72, и от него мы и пляшем: «Обычно» даёт
-        // ровно его, остальные скорости отходят в стороны.
+        // SAM has its own speed parameter, and it runs the other way: it
+        // is a period rather than a tempo, so a larger number means slower
+        // speech. Its standard value is 72, and that is what we build
+        // around: "Normal" gives exactly that, and the other speeds move
+        // away from it in both directions.
         //
-        // Прошлый расчёт упирался в потолок 200 почти на любой скорости,
-        // а это 4.97 секунды на фразу вместо 1.89 — отсюда и бралось
-        // «SAM тянет на любой скорости».
+        // The previous calculation hit the ceiling of 200 at almost any
+        // speed, which is 4.97 seconds per phrase instead of 1.89 — that
+        // is where "SAM drags at every speed" came from.
         //
-        // Диапазон широкий намеренно. Прежние 35…110 давали разброс
-        // всего от 1.4 до 2.2 секунды — переключатель работал, но на
-        // слух разницы почти не было. Замер по всему диапазону движка
-        // показал 0.64 с на 20 и 4.01 с на 160, туда и растягиваем.
+        // The range is deliberately wide. The old 35…110 gave a spread of
+        // only 1.4 to 2.2 seconds — the switch worked, but by ear there
+        // was hardly any difference. Measuring across the engine's whole
+        // range gave 0.64 s at 20 and 4.01 s at 160, and that is what we
+        // stretch to.
         const int samSpeed = std::clamp(72 - (m_rate - 135) * 9 / 10, 22, 150);
 
         args << QStringLiteral("-wav") << m_outputPath
@@ -296,8 +300,8 @@ void Speech::say(const QString &text)
     }
 
     if (m_engineName == QLatin1String("RHVoice")) {
-        // RHVoice читает текст со стандартного ввода. Скорость у него
-        // задаётся в процентах от обычной, а не в словах в минуту.
+        // RHVoice reads the text from standard input. Its rate is given
+        // as a percentage of normal rather than in words per minute.
         args << QStringLiteral("-r") << QString::number(m_rate * 100 / 175)
              << QStringLiteral("-o") << m_outputPath;
         m_process->start(m_engine, args);
@@ -314,18 +318,19 @@ void Speech::say(const QString &text)
         return;
     }
 
-    // eSpeak: язык определяем грубо по наличию кириллицы. Точное
-    // определение здесь избыточно — фразы короткие и пишутся на одном
-    // языке, а ошибка слышна сразу и правится переписыванием.
+    // eSpeak: the language is guessed roughly from the presence of
+    // Cyrillic. Precise detection would be overkill here — the phrases are
+    // short and written in one language, and a mistake is audible at once
+    // and fixed by rewriting.
     const bool cyrillic = std::any_of(trimmed.begin(), trimmed.end(), [](QChar c) {
         return c.script() == QChar::Script_Cyrillic;
     });
 
     args << QStringLiteral("-v") << (cyrillic ? QStringLiteral("ru") : QStringLiteral("en"))
          << QStringLiteral("-s") << QString::number(m_rate)
-         // Пауза между словами. На русском espeak слипает слова в кашу,
-         // и три единицы паузы дают больше разборчивости, чем ещё
-         // двадцать слов в минуту замедления.
+         // The gap between words. In Russian espeak runs words together
+         // into mush, and three units of gap buy more intelligibility than
+         // another twenty words per minute of slowing down.
          << QStringLiteral("-g") << QStringLiteral("3")
          << QStringLiteral("-w") << m_outputPath
          << trimmed;

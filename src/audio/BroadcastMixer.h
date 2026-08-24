@@ -6,31 +6,32 @@
 
 struct pw_thread_loop;
 struct pw_filter;
-/// В глобальном пространстве, а не внутри namespace sp: иначе компилятор
-/// заводит отдельный тип sp::spa_io_position, и обратный вызов PipeWire
-/// перестаёт подходить по сигнатуре.
+/// In the global namespace rather than inside namespace sp: otherwise the
+/// compiler makes up a separate type sp::spa_io_position, and the PipeWire
+/// callback stops matching by signature.
 struct spa_io_position;
 
 namespace sp {
 
-/// Смеситель эфира: узел, в который стекается звук выбранных приложений
-/// и уходит дальше в виртуальный микрофон.
+/// The broadcast mixer: the node the audio of the selected applications
+/// flows into, and out of which it goes on to the virtual microphone.
 ///
-/// Раньше на этом месте был системный приёмник, созданный через
-/// `pactl load-module module-null-sink`. Он работал, но был НАСТОЯЩИМ
-/// звуковым устройством — и потому лез в список наушников рядом с
-/// колонками и гарнитурой. Спрятать его нельзя: в PulseAudio, через
-/// который рабочий стол показывает устройства, понятия «скрытый
-/// приёмник» не существует, проверено на всех подходящих свойствах.
+/// This used to be a system sink created with `pactl load-module
+/// module-null-sink`. It worked, but it was a REAL audio device — and so
+/// it pushed its way into the list of headphones alongside the speakers
+/// and the headset. It cannot be hidden: PulseAudio, through which the
+/// desktop shows devices, has no notion of a "hidden sink" at all —
+/// verified against every property that looked promising.
 ///
-/// Здесь узел не устройство, а фильтр. У него есть входы и выходы, но
-/// нет `media.class = Audio/Sink`, поэтому в выборе наушников он не
-/// появляется вовсе. Приложение не должно оставлять следов в чужих
-/// списках.
+/// Here the node is not a device but a filter. It has inputs and outputs
+/// but no `media.class = Audio/Sink`, so it does not appear among the
+/// headphones at all. An application should leave no traces in other
+/// people's lists.
 ///
-/// Заодно исчезли: загрузка и выгрузка модуля через `pactl`, отдельный
-/// процесс `parec` для индикатора уровня и управление громкостью через
-/// внешнюю команду. Уровень теперь считается там же, где звук проходит.
+/// Gone along with it: loading and unloading a module through `pactl`, a
+/// separate `parec` process for the level meter, and volume control
+/// through an external command. The level is now computed in the same
+/// place the audio passes through.
 class BroadcastMixer {
 public:
     BroadcastMixer();
@@ -39,36 +40,36 @@ public:
     BroadcastMixer(const BroadcastMixer &) = delete;
     BroadcastMixer &operator=(const BroadcastMixer &) = delete;
 
-    /// Имя узла в графе. По нему BroadcastRouter находит его порты.
+    /// The node's name in the graph. BroadcastRouter finds its ports by it.
     static const char *nodeName();
 
     bool start(QString *error = nullptr);
     void stop();
     bool isRunning() const { return m_filter != nullptr; }
 
-    /// Уровень эфира, 0…150 %. Применяется к проходящему звуку.
+    /// The broadcast level, 0…150 %. Applied to the audio passing through.
     void setLevel(int percent);
 
-    /// Обратный вызов PipeWire. Публичный по необходимости: его адрес
-    /// берёт таблица событий, живущая вне класса.
+    /// A PipeWire callback. Public out of necessity: its address is taken
+    /// by the event table, which lives outside the class.
     static void onProcess(void *data, ::spa_io_position *position);
 
-    /// Пиковый уровень с прошлого запроса, 0…1. Читать из потока
-    /// интерфейса: значение публикуется атомарно и обнуляется при чтении,
-    /// чтобы показометр падал, когда звук кончился.
+    /// The peak level since the last request, 0…1. Read it from the
+    /// interface thread: the value is published atomically and reset on
+    /// read, so the meter falls back when the sound stops.
     float takePeak();
 
 private:
     pw_thread_loop *m_loop   = nullptr;
     pw_filter      *m_filter = nullptr;
 
-    /// Порты. Моно на канал — так устроены DSP-порты PipeWire.
+    /// The ports. Mono per channel — that is how PipeWire's DSP ports work.
     void *m_in[2]  = {nullptr, nullptr};
     void *m_out[2] = {nullptr, nullptr};
 
-    /// Читается в realtime-потоке на каждом кванте, поэтому атомик, а не
-    /// просто число: обычная запись из интерфейса могла бы попасть в
-    /// середину чтения.
+    /// Read in the realtime thread on every quantum, hence an atomic
+    /// rather than a plain number: an ordinary write from the interface
+    /// could land in the middle of a read.
     std::atomic<float> m_gain{1.0f};
     std::atomic<float> m_peak{0.0f};
 };

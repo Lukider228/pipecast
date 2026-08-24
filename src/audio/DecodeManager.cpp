@@ -13,9 +13,9 @@ DecodeManager::Stamp DecodeManager::stampOf(const std::string &path)
 {
     struct stat st {};
     if (::stat(path.c_str(), &st) != 0) {
-        // Файла нет. Отпечаток по умолчанию ни с чем не совпадёт, и кэш
-        // честно сходит на диск ещё раз — там уже выяснится, что читать
-        // нечего.
+        // There is no file. The default fingerprint will match nothing,
+        // so the cache honestly goes to disk once more — and that is where
+        // it turns out there is nothing to read.
         return {};
     }
     return {int64_t(st.st_size), int64_t(st.st_mtim.tv_sec), int64_t(st.st_mtim.tv_nsec)};
@@ -51,8 +51,8 @@ void DecodeManager::finish(Entry &e)
 
 AudioDataPtr DecodeManager::acquire(const std::string &path)
 {
-    // Записи, чьи потоки надо дождаться. Уничтожаются в конце функции,
-    // когда мьютекс уже отпущен.
+    // Entries whose threads have to be joined. They are destroyed at the
+    // end of the function, once the mutex has been released.
     std::vector<Entry> retired;
     AudioDataPtr result;
 
@@ -63,13 +63,14 @@ AudioDataPtr DecodeManager::acquire(const std::string &path)
 
     auto it = m_entries.find(path);
     if (it != m_entries.end()) {
-        // Неудачное декодирование не кэшируем: файл могли починить или
-        // дописать, и повторная попытка должна честно попробовать снова.
+        // A failed decode is not cached: the file may have been fixed or
+        // finished off, and a second attempt should honestly try again.
         //
-        // Разошедшийся отпечаток означает, что на этом месте лежит уже
-        // другой файл — звук удалили и положили новый под тем же именем.
-        // Без этой проверки кнопка играла бы прежнюю запись до перезапуска
-        // приложения.
+        // A fingerprint that no longer matches means a different file is
+        // sitting in that place — the sound was deleted and a new one put
+        // there under the same name. Without this check the button would
+        // play the previous recording until the application was
+        // restarted.
         if (it->second.data->isFailed() || !(it->second.stamp == stamp)) {
             retired.push_back(std::move(it->second));
             m_entries.erase(it);
@@ -101,8 +102,8 @@ AudioDataPtr DecodeManager::acquire(const std::string &path)
     auto [inserted, ok] = m_entries.emplace(path, std::move(entry));
     (void)ok;
 
-    // Место освобождаем уже после того, как новый звук взят в работу:
-    // выкинуть только что запрошенный файл было бы бессмысленно.
+    // Room is freed only after the new sound has been taken on: throwing
+    // out the file that was just asked for would make no sense.
     evictIfNeeded(retired);
 
     result = inserted->second.data;
@@ -182,7 +183,7 @@ void DecodeManager::evictIfNeeded(std::vector<Entry> &retired)
         return;
     }
 
-    // От самых давно не использованных к свежим.
+    // From the longest untouched to the freshest.
     std::vector<const std::string *> order;
     order.reserve(m_entries.size());
     for (const auto &[path, entry] : m_entries) {
@@ -199,13 +200,13 @@ void DecodeManager::evictIfNeeded(std::vector<Entry> &retired)
         }
         auto it = m_entries.find(*path);
         if (it == m_entries.end() || it->second.lastUse == newest) {
-            continue; // только что запрошенный не трогаем
+            continue; // leave the one just asked for alone
         }
 
         const size_t freed = it->second.data->memoryBytes();
-        // shared_ptr отпускается вместе с записью уже вне замка; если звук
-        // сейчас играет, движок держит свою копию, и данные доживут до
-        // конца воспроизведения.
+        // The shared_ptr is released along with the entry outside the
+        // lock; if the sound is playing right now, the engine holds a copy
+        // of its own, and the data lives until playback ends.
         retired.push_back(std::move(it->second));
         m_entries.erase(it);
         total -= freed;

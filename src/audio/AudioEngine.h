@@ -12,34 +12,37 @@
 
 namespace sp {
 
-/// Два независимых выхода: один уходит в виртуальный микрофон (его слышит
-/// собеседник), второй — в твои наушники. Громкости у них раздельные.
+/// Two independent outputs: one goes to the virtual microphone (which the
+/// person on the other end hears), the other to your headphones. Their
+/// volumes are separate.
 enum class Output {
-    Mic     = 0, ///< в pipecast_mic_sink → «Pipecast Microphone»
-    Monitor = 1, ///< в устройство вывода по умолчанию
+    Mic     = 0, ///< into pipecast_mic_sink → "Pipecast Microphone"
+    Monitor = 1, ///< into the default output device
 };
 inline constexpr int kOutputCount = 2;
 
-/// Максимум одновременно звучащих голосов на выход. Упереться в этот
-/// предел на саундпаде практически нельзя, а фиксированный размер массива
-/// избавляет realtime-поток от аллокаций.
+/// The maximum number of voices sounding at once per output. Hitting this
+/// limit on a soundboard is all but impossible, and a fixed-size array
+/// spares the realtime thread any allocations.
 inline constexpr int kMaxVoices = 32;
 
-/// Имя sink-а виртуального микрофона из config/99-pipecast.conf.
+/// The name of the virtual microphone's sink from config/99-pipecast.conf.
 inline constexpr const char *kMicSinkName = "pipecast_mic_sink";
 
-/// Движок воспроизведения поверх libpipewire.
+/// The playback engine on top of libpipewire.
 ///
-/// Устройство разговора между потоками:
+/// How the threads talk to each other:
 ///
-///   • поток интерфейса только кладёт команды в очередь и читает атомики;
-///   • realtime-поток PipeWire забирает команды, микширует и публикует
-///     позиции воспроизведения;
-///   • ничего не выделяется и не освобождается в realtime-потоке —
-///     отыгравшие голоса уезжают обратно в очередь на утилизацию.
+///   • the interface thread only puts commands into a queue and reads
+///     atomics;
+///   • the PipeWire realtime thread takes the commands, mixes, and
+///     publishes playback positions;
+///   • nothing is allocated or freed in the realtime thread — voices that
+///     have finished travel back through a queue to be disposed of.
 ///
-/// Оба выхода независимы: если монитор отвалился (переключил наушники),
-/// микрофонный поток продолжает играть как ни в чём не бывало, и наоборот.
+/// The two outputs are independent: if the monitor drops out (you switched
+/// headphones), the microphone stream carries on as if nothing happened,
+/// and the other way round.
 class AudioEngine {
 public:
     AudioEngine();
@@ -48,24 +51,26 @@ public:
     AudioEngine(const AudioEngine &) = delete;
     AudioEngine &operator=(const AudioEngine &) = delete;
 
-    /// Поднимает PipeWire и подключает потоки.
+    /// Brings PipeWire up and connects the streams.
     ///
-    /// `connectMic` должен быть false, если виртуального микрофона в системе
-    /// нет: иначе PipeWire подключит микрофонный поток к колонкам по
-    /// умолчанию, и каждый звук будет слышен в наушниках дважды.
+    /// `connectMic` must be false when there is no virtual microphone in
+    /// the system: otherwise PipeWire connects the microphone stream to
+    /// the default speakers, and every sound is heard twice in the
+    /// headphones.
     bool start(bool connectMic, std::string *error = nullptr);
     void stop();
 
-    /// Подключить или отключить выход в виртуальный микрофон на лету.
-    /// Вызывается, когда микрофон появился или пропал — приложение
-    /// перезапускать не нужно.
+    /// Connect or disconnect the virtual microphone output on the fly.
+    /// Called when the microphone appears or disappears — there is no need
+    /// to restart the application.
     void setMicOutputEnabled(bool enabled);
     bool micOutputEnabled() const { return m_micEnabled.load(std::memory_order_relaxed); }
 
-    /// Запускает звук с указанного кадра. Возвращает id голоса, по которому
-    /// потом можно остановить или перемотать. Ноль — если движок не запущен.
-    /// Куда отправлять звук. Прослушивание «только себе» нужно, чтобы
-    /// проверить звук, не отправляя его собеседнику.
+    /// Starts a sound from the given frame. Returns a voice id that can
+    /// later be used to stop it or seek. Zero if the engine is not
+    /// running.
+    /// Where to send the sound. "To me only" is there so you can check a
+    /// sound without sending it to the other end.
     enum Destination { ToBoth, ToMonitorOnly };
 
     uint64_t play(const AudioDataPtr &data, int64_t startFrame = 0, float gain = 1.0f,
@@ -74,32 +79,33 @@ public:
     void stopVoice(uint64_t id);
     void stopAll();
 
-    /// Меняет громкость голоса, который уже звучит. Нужно, чтобы ползунок
-    /// громкости звука работал прямо во время прослушивания, а не только
-    /// при следующем запуске.
+    /// Changes the volume of a voice that is already sounding. It is what
+    /// makes the sound's volume slider work during playback rather than
+    /// only at the next start.
     void setVoiceGain(uint64_t id, float gain);
 
     void setPaused(uint64_t id, bool paused);
     void setPausedAll(bool paused);
     void seek(uint64_t id, int64_t frame);
 
-    /// Громкости выходов, 0.0…2.0 (выше единицы — усиление тихих файлов).
+    /// Output volumes, 0.0…2.0 (above unity is a boost for quiet files).
     void setVolume(Output out, float volume);
     float volume(Output out) const;
 
-    /// Текущая позиция голоса в кадрах, или -1 если он уже отыграл.
+    /// The voice's current position in frames, or -1 if it has finished.
     int64_t position(uint64_t id) const;
 
-    /// Есть ли хоть что-то играющее прямо сейчас.
+    /// Whether anything at all is playing right now.
     bool isPlaying() const;
 
-    /// Подключён ли поток к своему приёмнику. Если микрофонный поток не
-    /// подключён — Pipecast играет «в никуда», интерфейс это показывает.
+    /// Whether the stream is connected to its sink. If the microphone
+    /// stream is not connected, Pipecast is playing into the void, and the
+    /// interface says so.
     bool micStreamConnected() const { return m_streams[0].connected.load(std::memory_order_relaxed); }
     bool monitorStreamConnected() const { return m_streams[1].connected.load(std::memory_order_relaxed); }
 
-    /// Освобождает память отыгравших голосов. Вызывать из потока интерфейса
-    /// по таймеру: free() не должен случаться в realtime-потоке.
+    /// Frees the memory of voices that have finished. Call it from the
+    /// interface thread: free() must not happen in the realtime thread.
     void collectGarbage();
 
 private:
@@ -128,21 +134,23 @@ private:
         uint64_t id     = 0;
         int64_t  pos    = 0;
         float    gain   = 1.0f;
-        /// Куда громкость едет. Отличается от `gain`, пока идёт переход:
-        /// мгновенный скачок множителя посреди волны слышен щелчком, поэтому
-        /// разницу разбираем по семплам внутри кванта.
+        /// Where the volume is heading. It differs from `gain` while a
+        /// transition is under way: an instant jump of the multiplier in
+        /// the middle of a wave is audible as a click, so the difference
+        /// is spread across the samples inside the quantum.
         float    gainTarget = 1.0f;
         bool     active = false;
         bool     paused = false;
-        /// Плавное затухание при остановке. Резкий обрыв даёт щелчок,
-        /// который в голосовом чате слышно отчётливее самого звука.
+        /// A smooth fade on stopping. An abrupt cut gives a click that
+        /// comes through a voice chat more clearly than the sound
+        /// itself.
         bool     fadingOut = false;
         float    fade      = 1.0f;
     };
 
-    /// Всё, что нужно одному выходу. У каждого выхода свои голоса и своя
-    /// очередь команд, поэтому потоки не делят между собой ничего, кроме
-    /// неизменяемых буферов со звуком.
+    /// Everything one output needs. Each output has its own voices and
+    /// its own command queue, so the threads share nothing but the
+    /// immutable buffers of audio.
     struct Stream {
         AudioEngine *engine = nullptr;
         Output       which  = Output::Mic;
@@ -157,15 +165,15 @@ private:
         std::atomic<bool>  connected{false};
         std::atomic<int>   activeVoices{0};
 
-        // Публикуемые наружу позиции: слот → (id, позиция в кадрах).
+        // Positions published outwards: slot → (id, position in frames).
         std::array<std::atomic<uint64_t>, kMaxVoices> pubId{};
         std::array<std::atomic<int64_t>,  kMaxVoices> pubPos{};
     };
 
-    /// Создаёт узел потока, но ещё не подключает его к графу.
+    /// Creates the stream node but does not connect it to the graph yet.
     bool createStream(Stream &s, const char *nodeName, const char *description,
                       const char *targetObject, std::string *error);
-    /// Подключает созданный поток. Вызывать с захваченным loop-ом.
+    /// Connects a created stream. Call it with the loop locked.
     bool connectStreamLocked(Stream &s, std::string *error);
 
     void processStream(Stream &s);

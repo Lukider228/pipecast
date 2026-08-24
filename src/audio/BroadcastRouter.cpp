@@ -28,22 +28,23 @@ BroadcastRouter::BroadcastRouter(Settings *settings, QObject *parent)
     const QStringList saved = m_settings->broadcastAllowed();
     m_allowed = QSet<QString>(saved.begin(), saved.end());
 
-    // Смеситель эфира. Это НЕ системное устройство: узел-фильтр без
-    // media.class в списке наушников не появляется, ради чего он и
-    // заведён вместо прежнего null-sink.
+    // The broadcast mixer. This is NOT a system device: a filter node
+    // with no media.class does not appear in the list of headphones, which
+    // is exactly why it was made to replace the old null-sink.
     m_mixer = new BroadcastMixer();
 
-    // Показометр. Единственный таймер здесь, и он заводится только на
-    // время эфира: уровень — величина непрерывная, подписаться на неё
-    // нельзя, вопрос лишь в частоте показа.
+    // The level meter. The only timer here, and it is started only for
+    // the duration of the broadcast: the level is a continuous quantity
+    // and cannot be subscribed to, the only question is how often to show
+    // it.
     m_meterTick = new QTimer(this);
     m_meterTick->setInterval(60);
     connect(m_meterTick, &QTimer::timeout, this, [this] {
         Q_EMIT levelChanged(m_mixer->takePeak());
     });
 
-    // Никаких таймеров. Граф сам сообщает, когда появилось или пропало
-    // приложение со звуком, и только тогда мы что-то делаем.
+    // No timers. The graph itself reports when an application with audio
+    // has appeared or gone, and only then do we do anything.
     m_graph = new PipeWireGraph(this);
     connect(m_graph, &PipeWireGraph::changed, this, &BroadcastRouter::rebuild);
     connect(m_graph, &PipeWireGraph::changed, this, &BroadcastRouter::graphChanged);
@@ -61,7 +62,7 @@ void BroadcastRouter::setWatching(bool on)
     }
     m_watching = on;
     if (on) {
-        // Список уже актуален — просто отдаём его странице.
+        // The list is already current — just hand it to the page.
         Q_EMIT appsChanged();
     }
 }
@@ -76,16 +77,17 @@ BroadcastRouter::~BroadcastRouter()
 
 bool BroadcastRouter::isOwnNode(const QString &nodeName, const QString &appName)
 {
-    // Наши собственные потоки в эфир пускать нельзя:
-    //  • pipecast-monitor  — звуки саундпада, они и так идут в микрофон,
-    //                        а через эфир пришли бы вторым экземпляром;
-    //  • pipecast_broadcast_out — сама шина, это была бы петля.
+    // Our own streams must not be let on the air:
+    //  • pipecast-monitor  — the soundboard's sounds; they already go to
+    //                        the microphone, and through the broadcast
+    //                        they would arrive as a second copy;
+    //  • pipecast_broadcast_out — the bus itself, which would be a loop.
     return nodeName.startsWith(QLatin1String("pipecast"))
         || appName.compare(QLatin1String("Pipecast"), Qt::CaseInsensitive) == 0;
 }
 
 // ---------------------------------------------------------------------------
-// Шина
+// The bus
 // ---------------------------------------------------------------------------
 
 void BroadcastRouter::setEnabled(bool on)
@@ -101,16 +103,17 @@ void BroadcastRouter::setEnabled(bool on)
             return;
         }
         m_enabled = true;
-        // Уровень ставим безусловно: он мог не меняться с прошлого раза,
-        // и проверка «изменилось ли» пропустила бы его.
+        // The level is set unconditionally: it may not have changed since
+        // last time, and a "has it changed" check would skip it.
         m_mixer->setLevel(m_settings->broadcastLevel());
         m_meterTick->start();
         rebuild();
     } else {
         m_enabled = false;
         m_meterTick->stop();
-        // Связи рвём сами: узел исчезнет следом, но порядок важен —
-        // сперва отпускаем чужие приложения, потом убираем себя.
+        // We break the links ourselves: the node disappears right after,
+        // but the order matters — first let other people's applications
+        // go, then take ourselves away.
         m_graph->unlinkAll();
         m_mixer->stop();
         Q_EMIT levelChanged(0.0f);
@@ -121,7 +124,7 @@ void BroadcastRouter::setEnabled(bool on)
 }
 
 // ---------------------------------------------------------------------------
-// Громкость
+// Volume
 // ---------------------------------------------------------------------------
 
 int BroadcastRouter::level() const
@@ -138,7 +141,7 @@ void BroadcastRouter::setLevel(int percent)
 }
 
 // ---------------------------------------------------------------------------
-// Пересборка связей
+// Rebuilding the links
 // ---------------------------------------------------------------------------
 
 void BroadcastRouter::rebuild()
@@ -152,7 +155,7 @@ void BroadcastRouter::rebuild()
 
     const QList<quint32> busIn = busNode ? m_graph->inputPorts(busNode) : QList<quint32>();
 
-    // Выход шины в микрофон — такая же связь, как и все остальные.
+    // The bus output into the microphone is a link like any other.
     if (m_enabled && busNode && micNode) {
         const QList<quint32> busOut = m_graph->outputPorts(busNode);
         const QList<quint32> micIn  = m_graph->inputPorts(micNode);
@@ -165,7 +168,7 @@ void BroadcastRouter::rebuild()
 
     const bool routing = m_enabled && busIn.size() >= 2;
 
-    // --- решаем, кого пускать в эфир ---------------------------------------
+    // --- decide who is allowed on the air ----------------------------------
     const QHash<quint32, PipeWireGraph::Node> nodes = m_graph->nodes();
 
     QHash<QString, AudioApp> seen;
@@ -187,7 +190,7 @@ void BroadcastRouter::rebuild()
         entry.streams += 1;
 
         if (!routing) {
-            continue; // вне эфира только показываем список
+            continue; // off the air we only show the list
         }
 
         const QList<quint32> ports = m_graph->outputPorts(it.key());
@@ -208,10 +211,10 @@ void BroadcastRouter::rebuild()
         }
     }
 
-    // Сигнал шлём только когда что-то действительно изменилось.
-    // Сравнение QHash::keys() ненадёжно — порядок произвольный, и список
-    // «менялся» на каждом событии, из-за чего интерфейс пересобирался под
-    // курсором и клики уходили не туда.
+    // The signal is sent only when something has actually changed.
+    // Comparing QHash::keys() is unreliable — the order is arbitrary, and
+    // the list "changed" on every event, which rebuilt the interface under
+    // the cursor and sent clicks to the wrong place.
     bool changed = seen.size() != m_apps.size();
     if (!changed) {
         for (auto it = seen.begin(); it != seen.end() && !changed; ++it) {
@@ -255,9 +258,9 @@ void BroadcastRouter::setAllowed(const QString &key, bool allowed)
 
     m_settings->setBroadcastAllowed(QStringList(m_allowed.begin(), m_allowed.end()));
 
-    // Состояние меняем немедленно, чтобы переключатель отзывался сразу,
-    // а пересборку связей отпускаем в следующий оборот цикла событий —
-    // иначе окно замирало прямо в момент нажатия.
+    // The state is changed immediately so the switch answers at once,
+    // while rebuilding the links is left to the next turn of the event
+    // loop — otherwise the window froze at the very moment of the press.
     if (auto it = m_apps.find(key); it != m_apps.end()) {
         it->allowed = allowed;
         if (!allowed) {
@@ -267,8 +270,9 @@ void BroadcastRouter::setAllowed(const QString &key, bool allowed)
     Q_EMIT appsChanged();
 
     if (m_enabled) {
-        // Пересборку отпускаем в следующий оборот цикла событий: иначе
-        // окно замирало прямо в момент нажатия переключателя.
+        // Rebuilding is left to the next turn of the event loop:
+        // otherwise the window froze at the very moment the switch was
+        // pressed.
         QTimer::singleShot(0, this, &BroadcastRouter::rebuild);
     }
 }

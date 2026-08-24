@@ -13,8 +13,9 @@ namespace {
 
 constexpr const char *kNodeName = "pipecast_broadcast";
 
-/// Имена портов видны в патчбеях вроде qpwgraph и Helvum. Пусть человек,
-/// открывший их, понимает, что где, без гадания.
+/// The port names are visible in patchbays such as qpwgraph and Helvum.
+/// Whoever opens one should be able to tell what is what without
+/// guessing.
 constexpr const char *kInNames[2]  = {"broadcast_in_FL",  "broadcast_in_FR"};
 constexpr const char *kOutNames[2] = {"broadcast_out_FL", "broadcast_out_FR"};
 
@@ -49,14 +50,14 @@ bool BroadcastMixer::start(QString *error)
     if (!m_loop) {
         if (error) {
             *error = QCoreApplication::translate("BroadcastMixer",
-                        "Не удалось создать поток смесителя.");
+                        "Could not create the mixer stream.");
         }
         return false;
     }
 
-    // media.class намеренно НЕ задаём. Стоит написать сюда Audio/Sink —
-    // и узел снова станет устройством, вылезающим в выборе наушников,
-    // ради ухода от которого всё и затевалось.
+    // media.class is deliberately NOT set. Write Audio/Sink here and the
+    // node turns back into a device that pushes into the headphone
+    // chooser — the very thing this was all started to get away from.
     m_filter = pw_filter_new_simple(
         pw_thread_loop_get_loop(m_loop), kNodeName,
         pw_properties_new(
@@ -65,8 +66,9 @@ bool BroadcastMixer::start(QString *error)
             PW_KEY_MEDIA_ROLE,     "DSP",
             PW_KEY_NODE_NAME,      kNodeName,
             PW_KEY_NODE_DESCRIPTION, "Pipecast Broadcast",
-            // Узел живёт ровно столько, сколько наше подключение: если
-            // Pipecast упадёт, эфир не останется висеть сам по себе.
+            // The node lives exactly as long as our connection: if
+            // Pipecast crashes, the broadcast will not be left hanging
+            // about on its own.
             PW_KEY_OBJECT_LINGER,  "false",
             nullptr),
         &kFilterEvents, this);
@@ -75,7 +77,7 @@ bool BroadcastMixer::start(QString *error)
         stop();
         if (error) {
             *error = QCoreApplication::translate("BroadcastMixer",
-                        "Не удалось создать узел эфира.");
+                        "Could not create the broadcast node.");
         }
         return false;
     }
@@ -100,7 +102,7 @@ bool BroadcastMixer::start(QString *error)
         stop();
         if (error) {
             *error = QCoreApplication::translate("BroadcastMixer",
-                        "Не удалось подключить узел эфира к PipeWire.");
+                        "Could not connect the broadcast node to PipeWire.");
         }
         return false;
     }
@@ -109,7 +111,7 @@ bool BroadcastMixer::start(QString *error)
         stop();
         if (error) {
             *error = QCoreApplication::translate("BroadcastMixer",
-                        "Не удалось запустить поток смесителя.");
+                        "Could not start the mixer stream.");
         }
         return false;
     }
@@ -143,8 +145,8 @@ void BroadcastMixer::setLevel(int percent)
 
 float BroadcastMixer::takePeak()
 {
-    // Забираем и обнуляем: иначе показометр застывал бы на последнем
-    // всплеске и никогда не опускался.
+    // Take it and clear it: otherwise the meter would freeze at the last
+    // spike and never come down.
     return m_peak.exchange(0.0f, std::memory_order_relaxed);
 }
 
@@ -166,8 +168,9 @@ void BroadcastMixer::onProcess(void *data, ::spa_io_position *position)
             continue;
         }
 
-        // Ко входу может быть никто не подключён — тогда буфера нет, и
-        // выход надо честно занулить, а не оставить в нём прошлый звук.
+        // There may be nothing connected to the input — then there is no
+        // buffer, and the output has to be honestly zeroed rather than
+        // left holding the previous audio.
         if (!in) {
             std::fill_n(out, frames, 0.0f);
             continue;
@@ -180,8 +183,9 @@ void BroadcastMixer::onProcess(void *data, ::spa_io_position *position)
         }
     }
 
-    // Публикуем максимум, а не последнее значение: между двумя взглядами
-    // интерфейса проходят десятки квантов, и всплеск не должен потеряться.
+    // We publish the maximum rather than the last value: dozens of quanta
+    // pass between two glances from the interface, and a spike must not be
+    // lost.
     float previous = self->m_peak.load(std::memory_order_relaxed);
     while (peak > previous
            && !self->m_peak.compare_exchange_weak(previous, peak,

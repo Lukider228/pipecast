@@ -11,7 +11,7 @@
 namespace sp {
 namespace {
 
-/// Достать строку из свойств глобального объекта.
+/// Pull a string out of a global object's properties.
 QString prop(const ::spa_dict *props, const char *key)
 {
     if (!props) {
@@ -62,13 +62,13 @@ bool PipeWireGraph::start(QString *error)
         return true;
     }
 
-    // pw_init можно звать не один раз: библиотека считает вызовы, а
-    // движок воспроизведения инициализирует её независимо от нас.
+    // pw_init may be called more than once: the library counts the calls,
+    // and the playback engine initialises it independently of us.
     pw_init(nullptr, nullptr);
 
     m_loop = pw_thread_loop_new("pipecast-graph", nullptr);
     if (!m_loop) {
-        if (error) *error = tr("Не удалось создать поток PipeWire.");
+        if (error) *error = tr("Could not create the PipeWire thread.");
         return false;
     }
 
@@ -85,7 +85,7 @@ bool PipeWireGraph::start(QString *error)
     if (!m_registry) {
         pw_thread_loop_unlock(m_loop);
         stop();
-        if (error) *error = tr("Не удалось подключиться к PipeWire.");
+        if (error) *error = tr("Could not connect to PipeWire.");
         return false;
     }
 
@@ -95,15 +95,16 @@ bool PipeWireGraph::start(QString *error)
     pw_core_add_listener(m_core, static_cast<spa_hook *>(m_coreHook),
                          &kCoreEvents, this);
 
-    // Запрос синхронизации: ответ на него придёт после того, как реестр
-    // перечислит всё, что уже есть. До этого молчим.
+    // A sync request: the answer to it arrives after the registry has
+    // enumerated everything that already exists. Until then we keep
+    // quiet.
     m_initialSeq = pw_core_sync(m_core, PW_ID_CORE, 0);
 
     pw_thread_loop_unlock(m_loop);
 
     if (pw_thread_loop_start(m_loop) < 0) {
         stop();
-        if (error) *error = tr("Не удалось запустить поток PipeWire.");
+        if (error) *error = tr("Could not start the PipeWire thread.");
         return false;
     }
 
@@ -145,7 +146,7 @@ void PipeWireGraph::stop()
 }
 
 // ---------------------------------------------------------------------------
-// События реестра. Приходят в потоке PipeWire.
+// Registry events. They arrive on the PipeWire thread.
 // ---------------------------------------------------------------------------
 
 void PipeWireGraph::onGlobal(void *data, uint32_t id, uint32_t /*permissions*/,
@@ -184,7 +185,7 @@ void PipeWireGraph::onGlobal(void *data, uint32_t id, uint32_t /*permissions*/,
         self->m_linkSet.insert(pair);
 
     } else {
-        return; // остальное нас не касается — и не будит
+        return; // the rest is none of our business — and does not wake us
     }
 
     self->scheduleChanged();
@@ -230,11 +231,12 @@ void PipeWireGraph::onCoreDone(void *data, uint32_t id, int seq)
 void PipeWireGraph::scheduleChanged()
 {
     if (!m_ready) {
-        return; // первичное перечисление ещё идёт
+        return; // the initial enumeration is still under way
     }
 
-    // Схлопываем пачки. При подключении реестр вываливает сотни объектов
-    // подряд, и без этого интерфейс пересобирался бы сотню раз за миг.
+    // Collapse the bursts. On connection the registry dumps hundreds of
+    // objects in a row, and without this the interface would be rebuilt a
+    // hundred times in an instant.
     {
         const std::lock_guard lock(m_mutex);
         if (m_notifyPending) {
@@ -253,7 +255,7 @@ void PipeWireGraph::scheduleChanged()
 }
 
 // ---------------------------------------------------------------------------
-// Снимки
+// Snapshots
 // ---------------------------------------------------------------------------
 
 QHash<quint32, PipeWireGraph::Node> PipeWireGraph::nodes() const
@@ -273,9 +275,10 @@ QList<quint32> PipeWireGraph::portsOf(quint32 nodeId, bool output) const
         }
     }
 
-    // По номеру порта внутри узла, а не по глобальному идентификатору:
-    // левый канал должен попасть в левый, а глобальные номера PipeWire
-    // выдаёт в порядке создания, который с каналами не связан.
+    // By the port's number within the node rather than by the global id:
+    // the left channel has to end up in the left one, and PipeWire hands
+    // out global numbers in creation order, which has nothing to do with
+    // channels.
     std::sort(found.begin(), found.end());
 
     QList<quint32> result;
@@ -314,7 +317,7 @@ bool PipeWireGraph::isLinked(quint32 outputPort, quint32 inputPort) const
 }
 
 // ---------------------------------------------------------------------------
-// Связи
+// Links
 // ---------------------------------------------------------------------------
 
 void PipeWireGraph::link(quint32 outputPort, quint32 inputPort)
@@ -333,8 +336,9 @@ void PipeWireGraph::link(quint32 outputPort, quint32 inputPort)
 
     pw_thread_loop_lock(m_loop);
 
-    // object.linger=false: если Pipecast упадёт, связи умрут вместе с ним
-    // и не оставят приложения вещающими в микрофон без ведома хозяина.
+    // object.linger=false: if Pipecast crashes, the links die with it and
+    // do not leave applications broadcasting into the microphone without
+    // their owner's knowledge.
     pw_properties *props = pw_properties_new(
         PW_KEY_LINK_OUTPUT_PORT, qPrintable(QString::number(outputPort)),
         PW_KEY_LINK_INPUT_PORT,  qPrintable(QString::number(inputPort)),
@@ -365,7 +369,7 @@ void PipeWireGraph::unlink(quint32 outputPort, quint32 inputPort)
     }
 
     if (!proxy) {
-        return; // чужие связи не наше дело
+        return; // other people's links are not our business
     }
 
     pw_thread_loop_lock(m_loop);
