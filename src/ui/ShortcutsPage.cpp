@@ -30,28 +30,29 @@ struct Gesture {
     const char *what;
 };
 
-/// То, что работает внутри окна и никаких настроек не требует.
-/// Список руками, а не собранный из QShortcut: половина строк — про мышь,
-/// и их всё равно неоткуда взять автоматически.
+/// What works inside the window and needs no setting up. The list is
+/// written by hand rather than gathered from QShortcut: half the rows are
+/// about the mouse, and there is nowhere to get those automatically
+/// anyway.
 const Gesture kCheatSheet[] = {
-    {QT_TRANSLATE_NOOP("ShortcutsPage", "Пробел"),
-     QT_TRANSLATE_NOOP("ShortcutsPage", "Играть выбранный звук, а если он уже играет — пауза")},
+    {QT_TRANSLATE_NOOP("ShortcutsPage", "Space"),
+     QT_TRANSLATE_NOOP("ShortcutsPage", "Play the selected sound, or pause it if it is already playing")},
     {QT_TRANSLATE_NOOP("ShortcutsPage", "Esc"),
-     QT_TRANSLATE_NOOP("ShortcutsPage", "Остановить всё")},
+     QT_TRANSLATE_NOOP("ShortcutsPage", "Stop everything")},
     {QT_TRANSLATE_NOOP("ShortcutsPage", "F2"),
-     QT_TRANSLATE_NOOP("ShortcutsPage", "Переименовать выбранный звук")},
+     QT_TRANSLATE_NOOP("ShortcutsPage", "Rename the selected sound")},
     {QT_TRANSLATE_NOOP("ShortcutsPage", "Ctrl + F"),
-     QT_TRANSLATE_NOOP("ShortcutsPage", "Перейти в поиск")},
-    {QT_TRANSLATE_NOOP("ShortcutsPage", "Двойной щелчок"),
-     QT_TRANSLATE_NOOP("ShortcutsPage", "Играть звук")},
-    {QT_TRANSLATE_NOOP("ShortcutsPage", "Правая кнопка"),
-     QT_TRANSLATE_NOOP("ShortcutsPage", "Прослушать себе в наушники, не отправляя собеседнику")},
-    {QT_TRANSLATE_NOOP("ShortcutsPage", "Ctrl + колесо"),
-     QT_TRANSLATE_NOOP("ShortcutsPage", "Громкость звука под курсором, шагами по 5 %")},
-    {QT_TRANSLATE_NOOP("ShortcutsPage", "↑ в строке синтеза"),
-     QT_TRANSLATE_NOOP("ShortcutsPage", "Вернуть последнюю произнесённую фразу")},
-    {QT_TRANSLATE_NOOP("ShortcutsPage", "Перетаскивание"),
-     QT_TRANSLATE_NOOP("ShortcutsPage", "Переставить плитку — в режиме правки")},
+     QT_TRANSLATE_NOOP("ShortcutsPage", "Jump to the search box")},
+    {QT_TRANSLATE_NOOP("ShortcutsPage", "Double click"),
+     QT_TRANSLATE_NOOP("ShortcutsPage", "Play the sound")},
+    {QT_TRANSLATE_NOOP("ShortcutsPage", "Right button"),
+     QT_TRANSLATE_NOOP("ShortcutsPage", "Listen in your own headphones without sending it to the other end")},
+    {QT_TRANSLATE_NOOP("ShortcutsPage", "Ctrl + wheel"),
+     QT_TRANSLATE_NOOP("ShortcutsPage", "The volume of the sound under the cursor, in steps of 5 %")},
+    {QT_TRANSLATE_NOOP("ShortcutsPage", "↑ in the speech bar"),
+     QT_TRANSLATE_NOOP("ShortcutsPage", "Bring back the phrase spoken last")},
+    {QT_TRANSLATE_NOOP("ShortcutsPage", "Dragging"),
+     QT_TRANSLATE_NOOP("ShortcutsPage", "Rearrange a tile — in editing mode")},
 };
 
 struct Action {
@@ -60,17 +61,18 @@ struct Action {
     const char *hint;
 };
 
-/// Действия, которые можно повесить на глобальную клавишу.
-/// Идентификаторы совпадают с теми, что разбирает MainWindow.
+/// The actions that can be bound to a global key.
+/// The ids match the ones MainWindow parses.
 const Action kActions[] = {
-    {"stop-all", QT_TRANSLATE_NOOP("ShortcutsPage", "Остановить все звуки"),
+    {"stop-all", QT_TRANSLATE_NOOP("ShortcutsPage", "Stop all sounds"),
      QT_TRANSLATE_NOOP("ShortcutsPage",
-        "Единственное действие, которое не жалко повесить на голую клавишу: "
-        "если оно сработает посреди набора текста, ничего страшного не случится.")},
-    // «Играть выбранный звук» отсюда убрано намеренно: глобальная клавиша
-    // нужна, когда окна Pipecast не видно, а тогда не видно и того, что
-    // в нём выбрано. Для этого есть клавиши на конкретные звуки.
-    {"pause-resume", QT_TRANSLATE_NOOP("ShortcutsPage", "Пауза и продолжение"), ""},
+        "The one action worth binding to a bare key: if it fires in the middle "
+        "of typing, nothing terrible happens.")},
+    // "Play the selected sound" was deliberately taken out of here: a
+    // global key is wanted when the Pipecast window is out of sight, and
+    // then so is whatever is selected in it. Keys bound to particular
+    // sounds are there for that.
+    {"pause-resume", QT_TRANSLATE_NOOP("ShortcutsPage", "Pause and resume"), ""},
 };
 
 } // namespace
@@ -106,7 +108,7 @@ ShortcutsPage::ShortcutsPage(Settings *settings, HotkeyClient *hotkeys, QWidget 
 
 QWidget *ShortcutsPage::buildCheatSheet()
 {
-    auto *group  = new QGroupBox(tr("Управление"), this);
+    auto *group  = new QGroupBox(tr("Controls"), this);
     auto *layout = new QGridLayout(group);
     layout->setColumnStretch(1, 1);
     layout->setHorizontalSpacing(16);
@@ -132,18 +134,19 @@ QWidget *ShortcutsPage::buildCheatSheet()
 
 QWidget *ShortcutsPage::buildBindings()
 {
-    auto *group  = new QGroupBox(tr("Глобальные клавиши"), this);
+    auto *group  = new QGroupBox(tr("Global keys"), this);
     auto *layout = new QVBoxLayout(group);
 
-    // Num Lock. На уровне /dev/input его состояние на код клавиши не
-    // влияет — «0 или Insert» решает раскладка слоем выше. Поэтому без
-    // этой галочки нампад стрелял бы звуками и в играх, где им управляют
-    // с выключенным Num Lock.
-    m_numLockBox = new QCheckBox(tr("Цифровой блок — только при включённом Num Lock"), group);
+    // Num Lock. At the /dev/input level its state does not affect the key
+    // code — "0 or Insert" is decided by a layer above. So without this
+    // check box the numpad would fire sounds in games too, where it is
+    // used for steering with Num Lock off.
+    m_numLockBox = new QCheckBox(tr("Numeric keypad — only with Num Lock on"), group);
     m_numLockBox->setChecked(m_settings->numpadNeedsNumLock());
     m_numLockBox->setToolTip(
-        tr("В играх нампадом управляют — вертолётом, например, — и Num Lock там выключен.\n"
-           "С этой галочкой звуки в такой момент не срабатывают."));
+        tr("People steer with the numpad in games — a helicopter, for instance — and "
+           "Num Lock is off there.\n"
+           "With this ticked, sounds do not fire at such moments."));
     connect(m_numLockBox, &QCheckBox::toggled, this, [this](bool on) {
         m_settings->setNumpadNeedsNumLock(on);
         if (m_hotkeys) {
@@ -156,11 +159,11 @@ QWidget *ShortcutsPage::buildBindings()
     numLockLayout->setSpacing(6);
     numLockLayout->addWidget(m_numLockBox);
     numLockLayout->addWidget(helpButton(
-        tr("Полезно, если играешь с нампада: в играх им управляют, и Num Lock "
-           "там выключен — без этой галочки каждое движение стреляло бы звуком.\n\n"
-           "Состояние берётся с лампочки на клавиатуре. Она изредка расходится "
-           "с системой, и тогда клавиши молчат без видимой причины. Лечится "
-           "двойным нажатием Num Lock."), group));
+        tr("Useful if you play using the numpad: games steer with it, and Num Lock "
+           "is off there — without this, every movement would fire a sound.\n\n"
+           "The state is read from the light on the keyboard. Now and then it "
+           "disagrees with the system, and the keys then stay silent for no visible "
+           "reason. Pressing Num Lock twice cures it."), group));
     numLockLayout->addStretch(1);
     layout->addWidget(numLockRow);
 
@@ -172,10 +175,10 @@ QWidget *ShortcutsPage::buildBindings()
     m_installHint->setWordWrap(true);
     m_installHint->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_installHint->setText(
-        tr("Служба не установлена. Поставить её можно так:\n"
+        tr("The service is not installed. It can be installed like this:\n"
            "    sudo ./scripts/install-hotkeyd.sh\n\n"
-           "Она читает клавиатуру, поэтому работает от root — но наружу "
-           "отдаёт только те клавиши, которые ты назначишь здесь."));
+           "It reads the keyboard, so it runs as root — but the only keys it gives "
+           "out are the ones you assign here."));
     layout->addWidget(m_installHint);
 
     auto *line = new QFrame(group);
@@ -183,8 +186,9 @@ QWidget *ShortcutsPage::buildBindings()
     line->setFrameShadow(QFrame::Sunken);
     layout->addWidget(line);
 
-    // Список назначений в своём контейнере: он целиком гаснет, когда
-    // служба не отвечает — назначать в этот момент нечего.
+    // The list of assignments has a container of its own: the whole thing
+    // goes dim when the service does not answer — there is nothing to
+    // assign at that point.
     m_bindingArea = new QWidget(group);
     auto *grid = new QGridLayout(m_bindingArea);
     grid->setContentsMargins(0, 0, 0, 0);
@@ -207,7 +211,7 @@ QWidget *ShortcutsPage::buildBindings()
         });
 
         auto *clear = new QPushButton(QStringLiteral("✕"), m_bindingArea);
-        clear->setToolTip(tr("Убрать клавишу"));
+        clear->setToolTip(tr("Remove the key"));
         clear->setFixedWidth(32);
         connect(clear, &QPushButton::clicked, this, [this, index] {
             applyBinding(index, QString());
@@ -240,28 +244,28 @@ QWidget *ShortcutsPage::buildBindings()
 
 QWidget *ShortcutsPage::buildSoundBindings()
 {
-    auto *group = new HelpGroupBox(tr("Клавиши на звуки"),
-        tr("Вешаются в режиме правки: правой кнопкой по плитке → "
-           "«Горячая клавиша…».\n\n"
-           "Клавиша срабатывает в любом окне и при этом продолжает "
-           "печататься — это две стороны одного и того же. Поэтому бери "
-           "цифровой блок или сочетание с Ctrl: повесив звук на голую "
-           "букву, ты будешь запускать его каждый раз, когда её набираешь."),
+    auto *group = new HelpGroupBox(tr("Keys bound to sounds"),
+        tr("They are bound in editing mode: right-click a tile → "
+           "\"Hotkey…\".\n\n"
+           "A key fires in any window and carries on typing at the same time — "
+           "those are two sides of one thing. So take the numeric keypad or a "
+           "combination with Ctrl: bind a sound to a bare letter and you will "
+           "fire it every time you type that letter."),
         this);
     m_soundGroup = group;
     auto *layout = new QVBoxLayout(group);
 
-    m_soundEmpty = new QLabel(tr("Пока ни одной."), group);
+    m_soundEmpty = new QLabel(tr("None yet."), group);
     layout->addWidget(m_soundEmpty);
 
     m_soundList = new QWidget(group);
     new QVBoxLayout(m_soundList);
     m_soundList->layout()->setContentsMargins(0, 0, 0, 0);
 
-    // Своей прокрутки у списка нет намеренно. Она была, с потолком в 180
-    // пикселей, и в неё влезало два бинда: дальше приходилось листать
-    // крошечное окошко внутри окна. Прокручивается страница целиком —
-    // одна полоса вместо двух вложенных.
+    // The list deliberately has no scrolling of its own. It did have,
+    // with a ceiling of 180 pixels, and two bindings fitted into it: past
+    // that you had to scroll a tiny window inside the window. The page
+    // scrolls as a whole — one bar instead of two nested ones.
     layout->addWidget(m_soundList);
 
     refreshSoundList();
@@ -300,7 +304,8 @@ void ShortcutsPage::refreshSoundList()
         auto *layout = new QHBoxLayout(row);
         layout->setContentsMargins(0, 0, 0, 0);
 
-        // Показываем имя файла, а не весь путь: он длинный и в окно не лезет.
+        // We show the file name rather than the whole path: it is long
+        // and does not fit in the window.
         auto *title = new QLabel(QFileInfo(path).completeBaseName(), row);
         title->setToolTip(path);
 
@@ -311,7 +316,7 @@ void ShortcutsPage::refreshSoundList()
 
         auto *drop = new QPushButton(QStringLiteral("✕"), row);
         drop->setFixedWidth(32);
-        drop->setToolTip(tr("Убрать клавишу"));
+        drop->setToolTip(tr("Remove the key"));
         connect(drop, &QPushButton::clicked, this, [this, actionId] {
             m_bindings.remove(actionId);
             m_settings->setHotkeyBindings(m_bindings);
@@ -329,18 +334,18 @@ void ShortcutsPage::refreshSoundList()
 QString ShortcutsPage::captureKey(HotkeyClient *hotkeys, QWidget *parent)
 {
     if (!hotkeys || !hotkeys->isConnected()) {
-        QMessageBox::information(parent, tr("Служба не отвечает"),
-            tr("Сквозные клавиши требуют pipecast-hotkeyd.\n"
-               "Включить и проверить: Настройки → Клавиши."));
+        QMessageBox::information(parent, tr("The service is not answering"),
+            tr("Pass-through keys require pipecast-hotkeyd.\n"
+               "Switch it on and check it under Settings → Keys."));
         return {};
     }
 
     QDialog dialog(parent);
-    dialog.setWindowTitle(tr("Нажми клавишу"));
+    dialog.setWindowTitle(tr("Press a key"));
 
     auto *layout = new QVBoxLayout(&dialog);
-    auto *label  = new QLabel(tr("Нажми клавишу, которую хочешь назначить.\n"
-                                 "Десять секунд, потом окно закроется само."), &dialog);
+    auto *label  = new QLabel(tr("Press the key you want to assign.\n"
+                                 "Ten seconds, then the window closes by itself."), &dialog);
     label->setWordWrap(true);
     layout->addWidget(label);
 
@@ -376,7 +381,8 @@ bool ShortcutsPage::assignToSound(Settings *settings, HotkeyClient *hotkeys,
 
     QHash<QString, QString> bindings = settings->hotkeyBindings();
 
-    // Одна клавиша — одно действие, иначе нажатие делало бы два дела разом.
+    // One key, one action — otherwise a press would do two things at
+    // once.
     for (auto it = bindings.begin(); it != bindings.end();) {
         it = (it.value() == combo && it.key() != actionId) ? bindings.erase(it) : ++it;
     }
@@ -386,8 +392,8 @@ bool ShortcutsPage::assignToSound(Settings *settings, HotkeyClient *hotkeys,
     int code = 0;
     int mods = 0;
     parseCombo(combo, &code, &mods);
-    QMessageBox::information(parent, tr("Назначено"),
-        tr("«%1» теперь играет по %2.").arg(title, comboName(code, mods)));
+    QMessageBox::information(parent, tr("Assigned"),
+        tr("\"%1\" now plays on %2.").arg(title, comboName(code, mods)));
 
     return true;
 }
@@ -400,7 +406,7 @@ void ShortcutsPage::startLearning(int rowIndex)
 
     stopLearning();
     m_learningRow = rowIndex;
-    m_rows[rowIndex].button->setText(tr("Нажми клавишу…"));
+    m_rows[rowIndex].button->setText(tr("Press a key…"));
     m_hotkeys->learnKey();
 }
 
@@ -425,8 +431,8 @@ void ShortcutsPage::applyBinding(int rowIndex, const QString &combo)
     if (combo.isEmpty()) {
         m_bindings.remove(actionId);
     } else {
-        // Одна клавиша — одно действие. Иначе нажатие делало бы два дела
-        // сразу, и разобраться, почему, было бы нечем.
+        // One key, one action. Otherwise a press would do two things at
+        // once, with nothing to work out why with.
         for (auto it = m_bindings.begin(); it != m_bindings.end();) {
             it = (it.value() == combo && it.key() != actionId) ? m_bindings.erase(it) : ++it;
         }
@@ -439,7 +445,8 @@ void ShortcutsPage::applyBinding(int rowIndex, const QString &combo)
     for (int i = 0; i < m_rows.size(); ++i) {
         refreshRow(i);
     }
-    // Клавишу могли отобрать у звука — список внизу об этом ещё не знает.
+    // A key may have been taken away from a sound — the list below does
+    // not know about it yet.
     refreshSoundList();
 }
 
@@ -453,7 +460,7 @@ void ShortcutsPage::refreshRow(int rowIndex)
     if (!combo.isEmpty() && parseCombo(combo, &code, &mods)) {
         row.button->setText(comboName(code, mods));
     } else {
-        row.button->setText(tr("не назначена"));
+        row.button->setText(tr("not assigned"));
     }
     row.clear->setEnabled(!combo.isEmpty());
 }
@@ -469,14 +476,14 @@ void ShortcutsPage::refreshStatus()
     m_soundGroup->setEnabled(live);
 
     if (live) {
-        m_status->setText(tr("Служба работает. Клавиши срабатывают и при этом "
-                             "продолжают печататься."));
+        m_status->setText(tr("The service is running. The keys fire and carry on "
+                             "typing at the same time."));
     } else if (installed) {
-        m_status->setText(tr("Служба установлена, но не отвечает. Проверь: "
+        m_status->setText(tr("The service is installed but is not answering. Check: "
                              "systemctl status pipecast-hotkeyd"));
     } else {
-        m_status->setText(tr("Без службы глобальные клавиши не работают — "
-                             "внутри окна остаётся всё, что перечислено выше."));
+        m_status->setText(tr("Without the service the global keys do not work — "
+                             "everything listed above still works inside the window."));
     }
 
     setControlsEnabled(live);

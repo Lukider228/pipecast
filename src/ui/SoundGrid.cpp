@@ -15,8 +15,8 @@
 namespace sp {
 namespace {
 
-/// Длительность переезда плитки на новое место. Достаточно, чтобы глаз
-/// проследил движение, и достаточно мало, чтобы не ждать.
+/// How long a tile takes to travel to a new place. Long enough for the
+/// eye to follow the movement, and short enough not to be a wait.
 constexpr int kMoveDurationMs = 180;
 
 } // namespace
@@ -51,7 +51,7 @@ SoundGrid::SoundGrid(QWidget *parent)
 }
 
 // ---------------------------------------------------------------------------
-// Геометрия
+// Geometry
 // ---------------------------------------------------------------------------
 
 int SoundGrid::columnCount() const
@@ -63,8 +63,9 @@ int SoundGrid::columnCount() const
 int SoundGrid::tileWidth() const
 {
     const int columns = columnCount();
-    // Остаток от деления раздаётся колонкам, поэтому сетка занимает всю
-    // ширину без пустой полосы у правого края.
+    // The remainder of the division is shared out among the columns, so
+    // the grid takes the full width with no empty strip at the right
+    // edge.
     return (viewport()->width() - kGap * (columns + 1)) / columns;
 }
 
@@ -103,7 +104,7 @@ void SoundGrid::relayout(bool animated)
     for (int i = 0; i < m_tiles.size(); ++i) {
         SoundTile *tile = m_tiles.at(i);
         if (tile == m_dragTile) {
-            continue; // эта едет за курсором
+            continue; // this one travels with the cursor
         }
 
         const QPoint target = slotPosition(i);
@@ -117,8 +118,8 @@ void SoundGrid::relayout(bool animated)
             continue;
         }
 
-        // Соседи расступаются плавно — именно это и делает перестановку
-        // понятной: видно, кто куда поехал.
+        // The neighbours part smoothly — that is exactly what makes the
+        // rearrangement legible: you can see who went where.
         QPropertyAnimation *&animation = m_animations[tile];
         if (!animation) {
             animation = new QPropertyAnimation(tile, "pos", this);
@@ -139,13 +140,13 @@ void SoundGrid::resizeEvent(QResizeEvent *event)
 }
 
 // ---------------------------------------------------------------------------
-// Содержимое
+// Contents
 // ---------------------------------------------------------------------------
 
 void SoundGrid::setItems(const QList<GridItem> &items)
 {
-    // Плитки переиспользуем: пересоздание на каждый чих сбрасывало бы
-    // наведение и мешало анимациям.
+    // The tiles are reused: recreating them at every little thing would
+    // reset the hover state and get in the way of the animations.
     while (m_tiles.size() > items.size()) {
         SoundTile *tile = m_tiles.takeLast();
         if (QPropertyAnimation *animation = m_animations.take(tile)) {
@@ -174,8 +175,8 @@ void SoundGrid::setItems(const QList<GridItem> &items)
         tile->setPlaying(item.path == m_playing);
     }
 
-    // Пока кнопка мыши зажата, ничего не двигаем: плитка уедет
-    // из-под курсора, и щелчок не засчитается.
+    // While a mouse button is held down, nothing is moved: the tile would
+    // travel out from under the cursor and the click would not count.
     relayout(false);
 }
 
@@ -257,7 +258,7 @@ void SoundGrid::setEditMode(bool on)
 }
 
 // ---------------------------------------------------------------------------
-// Перетаскивание
+// Dragging
 // ---------------------------------------------------------------------------
 
 void SoundGrid::beginDrag(SoundTile *tile, const QPoint &grabOffset)
@@ -272,7 +273,7 @@ void SoundGrid::beginDrag(SoundTile *tile, const QPoint &grabOffset)
     }
 
     tile->setDragging(true);
-    tile->raise(); // над остальными, иначе она уезжает под соседей
+    tile->raise(); // above the rest, or it slides under its neighbours
 }
 
 void SoundGrid::updateDrag(const QPoint &canvasPos)
@@ -283,8 +284,9 @@ void SoundGrid::updateDrag(const QPoint &canvasPos)
 
     m_dragTile->move(canvasPos - m_grabOffset);
 
-    // Целевую ячейку определяем по центру плитки, а не по курсору:
-    // так перестановка происходит там, где плитка визуально стоит.
+    // The target cell is worked out from the tile's centre rather than
+    // the cursor: that way the rearrangement happens where the tile
+    // visually is.
     const QPoint center = m_dragTile->pos() + QPoint(m_dragTile->width() / 2,
                                                      m_dragTile->height() / 2);
     const int target = slotAt(center);
@@ -293,10 +295,10 @@ void SoundGrid::updateDrag(const QPoint &canvasPos)
         m_tiles.move(m_dragIndex, target);
         m_dragIndex = target;
         m_orderDirty = true;
-        relayout(true); // соседи расступаются
+        relayout(true); // the neighbours part
     }
 
-    // Автопрокрутка, когда тащат к краю.
+    // Auto-scrolling when the drag reaches an edge.
     const int viewY = canvasPos.y() - verticalScrollBar()->value();
     if (viewY < 40) {
         verticalScrollBar()->setValue(verticalScrollBar()->value() - 8);
@@ -315,7 +317,7 @@ void SoundGrid::endDrag()
     m_dragTile = nullptr;
     tile->setDragging(false);
 
-    // Плитка доезжает до своей ячейки, а не телепортируется.
+    // The tile travels to its cell rather than teleporting.
     const QPoint target = slotPosition(m_dragIndex);
     QPropertyAnimation *&animation = m_animations[tile];
     if (!animation) {
@@ -335,7 +337,7 @@ void SoundGrid::endDrag()
 }
 
 // ---------------------------------------------------------------------------
-// События
+// Events
 // ---------------------------------------------------------------------------
 
 bool SoundGrid::eventFilter(QObject *watched, QEvent *event)
@@ -349,24 +351,25 @@ bool SoundGrid::eventFilter(QObject *watched, QEvent *event)
             break;
         }
         if (mouse->button() == Qt::RightButton) {
-            // Вне режима правки ПКМ прослушивает звук себе в наушники —
-            // проверить, тот ли это звук, не отправляя его собеседнику.
-            // Меню переименования и переноса живёт в режиме правки, где
-            // ему и место.
+            // Outside editing mode a right click previews the sound in
+            // your own headphones — to check it is the right one without
+            // sending it to the other end. The rename and move menu lives
+            // in editing mode, where it belongs.
             if (!m_editMode) {
                 Q_EMIT previewRequested(tile->path());
                 return true;
             }
 
-            // Клавиша первым пунктом: назначают их пачками, подряд по
-            // многим звукам, и каждый раз целиться в низ меню — мучение.
-            // Переименование и перенос делают поштучно и редко.
+            // The key comes first: people assign them in batches, over
+            // many sounds in a row, and aiming for the bottom of the menu
+            // every time is torture. Renaming and moving are done one at a
+            // time and rarely.
             QMenu menu;
-            QAction *key    = menu.addAction(tr("Горячая клавиша…"));
-            QAction *image  = menu.addAction(tr("Картинка…"));
+            QAction *key    = menu.addAction(tr("Hotkey…"));
+            QAction *image  = menu.addAction(tr("Picture…"));
             menu.addSeparator();
-            QAction *rename = menu.addAction(tr("Переименовать…"));
-            QAction *move   = menu.addAction(tr("Переместить в категорию…"));
+            QAction *rename = menu.addAction(tr("Rename…"));
+            QAction *move   = menu.addAction(tr("Move to category…"));
             QAction *chosen = menu.exec(mouse->globalPosition().toPoint());
             if (chosen == rename) {
                 Q_EMIT renameRequested(tile->path());
@@ -383,8 +386,8 @@ bool SoundGrid::eventFilter(QObject *watched, QEvent *event)
             break;
         }
 
-        // Нижняя строка квадратной плитки — приглашение назначить
-        // клавишу. Ведёт себя как кнопка и не запускает звук.
+        // The bottom line of a square tile is an invitation to assign a
+        // key. It behaves as a button and does not start the sound.
         if (tile->isShortcutArea(mouse->position().toPoint())) {
             Q_EMIT shortcutRequested(tile->path());
             return true;
@@ -409,8 +412,8 @@ bool SoundGrid::eventFilter(QObject *watched, QEvent *event)
             return true;
         }
 
-        // Тащить можно только в режиме редактирования — в обычной работе
-        // промах мимо клика не должен переставлять звук.
+        // Dragging is only possible in editing mode — in ordinary use a
+        // click that slips must not rearrange a sound.
         if (m_editMode && m_pressTile
             && (mouse->buttons() & Qt::LeftButton)
             && (canvasPos - m_pressPoint).manhattanLength()
@@ -434,12 +437,12 @@ bool SoundGrid::eventFilter(QObject *watched, QEvent *event)
     }
 
     case QEvent::Wheel: {
-        // Колесо само по себе прокручивает список — это его основная
-        // работа, и отбирать её нельзя: на полусотне звуков каждая
-        // прокрутка случайно крутила бы громкость.
+        // The wheel on its own scrolls the list — that is its main job,
+        // and it must not be taken away: with fifty sounds every scroll
+        // would accidentally turn the volume.
         //
-        // Громкость — только с Ctrl, как ускоритель к ползунку в панели
-        // выбранного звука.
+        // The volume goes on Ctrl only, as a shortcut to the slider in the
+        // selected sound's panel.
         auto *wheel = static_cast<QWheelEvent *>(event);
         if (tile && (wheel->modifiers() & Qt::ControlModifier)) {
             Q_EMIT gainStepRequested(tile->path(), wheel->angleDelta().y() > 0 ? 5 : -5);
@@ -451,7 +454,7 @@ bool SoundGrid::eventFilter(QObject *watched, QEvent *event)
     case QEvent::MouseButtonDblClick: {
         auto *mouse = static_cast<QMouseEvent *>(event);
         if (tile && mouse->button() == Qt::LeftButton) {
-            // В режиме правки двойной щелчок переименовывает, иначе играет.
+            // In editing mode a double click renames; otherwise it plays.
             if (m_editMode) {
                 Q_EMIT renameRequested(tile->path());
             } else {

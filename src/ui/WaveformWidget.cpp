@@ -14,10 +14,10 @@
 namespace sp {
 namespace {
 
-/// Высота полоски с флажками точек старта под волной.
+/// The height of the strip holding the cue point flags under the wave.
 constexpr int kRulerHeight = 14;
 
-/// Половина ширины кликабельной зоны флажка.
+/// Half the width of a flag's clickable area.
 constexpr int kCueGrab = 7;
 
 } // namespace
@@ -99,8 +99,8 @@ int WaveformWidget::cueAtPosition(const QPoint &point) const
     if (!m_sound) {
         return -1;
     }
-    // Флажки живут в своей полоске, чтобы не перехватывать клики,
-    // которыми пользователь просто мотает трек.
+    // The flags live in a strip of their own so as not to intercept the
+    // clicks with which the user is merely scrubbing the track.
     if (!rulerRect().contains(point)) {
         return -1;
     }
@@ -127,20 +127,22 @@ void WaveformWidget::paintEvent(QPaintEvent *)
     if (!m_data || m_data->peakCount() == 0) {
         painter.setPen(pal.color(QPalette::Disabled, QPalette::Text));
         painter.drawText(rect(), Qt::AlignCenter,
-                         m_sound ? tr("Загружаю…") : tr("Выбери звук"));
+                         m_sound ? tr("Loading…") : tr("Choose a sound"));
         return;
     }
 
-    // Читаем счётчик один раз: декодер может дописывать пики прямо сейчас,
-    // и брать его дважды означало бы рисовать по разной длине.
+    // The counter is read once: the decoder may be appending peaks right
+    // now, and taking it twice would mean drawing to two different
+    // lengths.
     const size_t peakCount = m_data->peakCount();
     const Peak *peaks = m_data->peaks();
 
     const int centerY = wave.center().y();
     const int halfH   = wave.height() / 2 - 2;
 
-    // Сколько пиков приходится на всю длину трека, а не на уже
-    // декодированную часть: иначе волна «дышала» бы, пока файл читается.
+    // How many peaks fall across the whole length of the track rather
+    // than across the part already decoded: otherwise the wave would
+    // "breathe" while the file was being read.
     const qint64 total = totalMs();
     const size_t expectedPeaks = total > 0
         ? size_t(double(total) / 1000.0 * kSampleRate / kPeakBlock)
@@ -150,9 +152,9 @@ void WaveformWidget::paintEvent(QPaintEvent *)
     const QColor waveColor   = pal.color(QPalette::Highlight);
     const QColor playedColor = waveColor.lighter(140);
 
-    // Пока тащат, курсор стоит там, куда ведут: показывать реальную
-    // позицию движка значило бы дёргать его между «куда веду» и «куда
-    // успел перемотаться».
+    // While a drag is under way the cursor stands where it is being led:
+    // showing the engine's real position would jerk it between "where I am
+    // going" and "where it has managed to seek to".
     const int playX = m_scrubbing
         ? xForMs(m_scrubMs)
         : (m_playFrames >= 0 ? xForMs(m_playFrames * 1000 / kSampleRate) : -1);
@@ -162,7 +164,7 @@ void WaveformWidget::paintEvent(QPaintEvent *)
         const size_t to   = size_t(double(x + 1) / wave.width() * peaksForWidth);
 
         if (from >= peakCount) {
-            break; // дальше ещё не декодировано
+            break; // past this point nothing is decoded yet
         }
 
         int16_t lo = 0;
@@ -179,11 +181,11 @@ void WaveformWidget::paintEvent(QPaintEvent *)
         painter.drawLine(x, top, x, std::max(bottom, top + 1));
     }
 
-    // Средняя линия — по ней видно тишину.
+    // The centre line — silence is visible against it.
     painter.setPen(QPen(pal.color(QPalette::Mid), 1));
     painter.drawLine(0, centerY, width(), centerY);
 
-    // --- полоска точек старта ---------------------------------------------
+    // --- the cue point strip -----------------------------------------------
     const QRect ruler = rulerRect();
     painter.fillRect(ruler, pal.color(QPalette::AlternateBase));
 
@@ -203,7 +205,8 @@ void WaveformWidget::paintEvent(QPaintEvent *)
             painter.setPen(QPen(color, isDefault ? 2 : 1, Qt::DashLine));
             painter.drawLine(x, 0, x, ruler.top());
 
-            // Флажок: у стартовой по умолчанию он залит, у остальных — контур.
+            // The flag: filled for the default start, an outline for the
+            // rest.
             QPainterPath flag;
             flag.moveTo(x, ruler.top() + 2);
             flag.lineTo(x + 9, ruler.top() + 6);
@@ -219,19 +222,19 @@ void WaveformWidget::paintEvent(QPaintEvent *)
         }
     }
 
-    // --- курсор воспроизведения -------------------------------------------
+    // --- the playback cursor -----------------------------------------------
     if (playX >= 0) {
         painter.setPen(QPen(pal.color(QPalette::BrightText), 2));
         painter.drawLine(playX, 0, playX, wave.bottom());
     }
 
-    // --- подсказка под курсором мыши --------------------------------------
+    // --- the hint under the mouse cursor -----------------------------------
     if (m_hoverX >= 0 && m_hoverCue < 0) {
         painter.setPen(QPen(pal.color(QPalette::Mid), 1, Qt::DotLine));
         painter.drawLine(m_hoverX, 0, m_hoverX, wave.bottom());
     }
 
-    // --- время -------------------------------------------------------------
+    // --- the time ----------------------------------------------------------
     if (total > 0) {
         painter.setPen(pal.color(QPalette::Disabled, QPalette::Text));
         const QString elapsed = (m_playFrames >= 0)
@@ -274,8 +277,8 @@ void WaveformWidget::mouseReleaseEvent(QMouseEvent *event)
     setCursor(Qt::PointingHandCursor);
     update();
 
-    // Остановленный звук запускается именно здесь — один раз, а не на
-    // каждом движении мыши.
+    // A stopped sound is started right here — once, rather than on every
+    // movement of the mouse.
     Q_EMIT scrubbed(m_scrubMs, true);
 }
 
@@ -330,36 +333,37 @@ void WaveformWidget::contextMenuEvent(QContextMenuEvent *event)
     if (cue >= 0) {
         const CuePoint &point = m_sound->cuePoints().at(cue);
 
-        menu.addSection(tr("Точка «%1»").arg(point.name));
+        menu.addSection(tr("Point \"%1\"").arg(point.name));
 
-        QAction *playHere = menu.addAction(tr("Играть отсюда"));
+        QAction *playHere = menu.addAction(tr("Play from here"));
         connect(playHere, &QAction::triggered, this, [this, cue] { Q_EMIT cueActivated(cue); });
 
-        QAction *makeDefault = menu.addAction(tr("Запускать с неё по умолчанию"));
+        QAction *makeDefault = menu.addAction(tr("Start from it by default"));
         makeDefault->setCheckable(true);
         makeDefault->setChecked(cue == m_sound->defaultCue());
         connect(makeDefault, &QAction::triggered, this, [this, cue] {
-            // Повторный выбор той же точки снимает её — так можно вернуть
-            // запуск с начала, не удаляя саму метку.
+            // Choosing the same point again clears it — that is how you
+            // get back to starting from the beginning without deleting the
+            // marker itself.
             Q_EMIT cueSetDefaultRequested(cue == m_sound->defaultCue() ? -1 : cue);
         });
 
         menu.addSeparator();
 
-        QAction *rename = menu.addAction(tr("Переименовать…"));
+        QAction *rename = menu.addAction(tr("Rename…"));
         connect(rename, &QAction::triggered, this, [this, cue] { Q_EMIT cueRenameRequested(cue); });
 
-        QAction *remove = menu.addAction(tr("Удалить точку"));
+        QAction *remove = menu.addAction(tr("Delete point"));
         connect(remove, &QAction::triggered, this, [this, cue] { Q_EMIT cueRemoveRequested(cue); });
     } else {
         const qint64 ms = msAtX(event->pos().x());
 
-        QAction *add = menu.addAction(tr("Поставить точку старта здесь (%1)").arg(formatPosition(ms)));
+        QAction *add = menu.addAction(tr("Put a cue point here (%1)").arg(formatPosition(ms)));
         connect(add, &QAction::triggered, this, [this, ms] { Q_EMIT cueAddRequested(ms); });
 
         if (m_sound->defaultCue() >= 0) {
             menu.addSeparator();
-            QAction *reset = menu.addAction(tr("Запускать с начала"));
+            QAction *reset = menu.addAction(tr("Start from the beginning"));
             connect(reset, &QAction::triggered, this, [this] { Q_EMIT cueSetDefaultRequested(-1); });
         }
     }

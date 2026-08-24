@@ -19,9 +19,10 @@
 namespace sp {
 namespace {
 
-/// Индикатор «в эфире»: пульсирующая точка. Зелёная, а не красная:
-/// красный в интерфейсе уже занят под опасное (красная кнопка, перегруз
-/// на индикаторе), и работающая трансляция не должна выглядеть тревогой.
+/// The "on air" indicator: a pulsing dot. Green rather than red: red is
+/// already taken in this interface for what is dangerous (the red button,
+/// overload on the meter), and a working broadcast should not look like an
+/// alarm.
 class OnAirLamp : public QWidget {
 public:
     explicit OnAirLamp(QWidget *parent = nullptr) : QWidget(parent)
@@ -69,8 +70,8 @@ private:
     double  m_phase = 0.0;
 };
 
-/// Полоска громкости — не ползунок, а показометр: громкость задаётся
-/// системой, здесь её только видно.
+/// The volume strip is a meter rather than a slider: the volume is set by
+/// the system, and here it is only visible.
 class VolumeBar : public QWidget {
 public:
     explicit VolumeBar(QWidget *parent = nullptr) : QWidget(parent)
@@ -108,11 +109,12 @@ private:
     int m_percent = 0;
 };
 
-/// Индикатор уровня эфира: бегущая история пиков.
+/// The broadcast level meter: a running history of peaks.
 ///
-/// Показывает не спектр, а амплитуду во времени — честно и ровно то,
-/// что нужно: видно, идёт ли вообще сигнал и не упирается ли он в
-/// потолок. Правый край — сейчас, дальше влево — прошлые доли секунды.
+/// It shows amplitude over time rather than a spectrum — honestly, and
+/// exactly what is wanted: you can see whether there is any signal at all
+/// and whether it is hitting the ceiling. The right edge is now, and
+/// further left are the past fractions of a second.
 class LevelMeter : public QWidget {
 public:
     explicit LevelMeter(QWidget *parent = nullptr) : QWidget(parent)
@@ -144,7 +146,7 @@ protected:
             const QRectF bar(i * (barWidth + gap), height() - barHeight,
                              barWidth, barHeight);
 
-            // Ближе к потолку — теплее: перегруз должен бросаться в глаза.
+            // Warmer nearer the ceiling: overload has to catch the eye.
             QColor color = kAccentColor();
             if (value > 0.9f) {
                 color = QColor(0xE7, 0x4C, 0x3C);
@@ -174,7 +176,7 @@ BroadcastPage::BroadcastPage(BroadcastRouter *router, QWidget *parent)
     layout->setContentsMargins(16, 14, 16, 14);
     layout->setSpacing(14);
 
-    // --- пульт эфира -------------------------------------------------------
+    // --- the broadcast console ---------------------------------------------
     auto *console = new QFrame(this);
     console->setObjectName(QStringLiteral("broadcastConsole"));
     console->setStyleSheet(QStringLiteral(R"(
@@ -221,8 +223,9 @@ BroadcastPage::BroadcastPage(BroadcastRouter *router, QWidget *parent)
         m_router->setEnabled(on);
     });
 
-    // Значение отдельной надписью, а не внутри поясняющего текста:
-    // цифру ищут глазами, и она не должна тонуть в предложении.
+    // The value gets a label of its own rather than sitting inside the
+    // explanatory text: the eye goes looking for the number, and it must
+    // not drown in a sentence.
     m_volumeLabel = new QLabel(console);
     m_volumeLabel->setEnabled(false);
 
@@ -233,13 +236,15 @@ BroadcastPage::BroadcastPage(BroadcastRouter *router, QWidget *parent)
     m_volumeValue->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
 
     auto *volumeHelp = helpButton(
-        tr("Это отдельный регулятор, а не показометр системной громкости.\n\n"
-           "Сигнал берётся с выхода приложения — то есть до того, как к нему "
-           "применяется громкость в микшере. Поэтому громкость приложения и "
-           "колонок на эфир не влияют, и уровень задаётся здесь."), console);
+        tr("This is a control of its own, not a meter of the system volume.\n\n"
+           "The signal is taken from the application's output — that is, before "
+           "the mixer's volume is applied to it. So neither the application's "
+           "volume nor the speakers' affects the broadcast, and the level is set "
+           "here."), console);
 
-    // Регулятор эфира, а не показометр системной громкости: повторить
-    // громкость колонок нельзя — сигнал берётся до регулятора приложения.
+    // A broadcast control rather than a meter of the system volume: the
+    // speakers' volume cannot be reproduced — the signal is taken before
+    // the application's control.
     auto *level = new ClickableSlider(Qt::Horizontal, console);
     level->setRange(0, 150);
     level->setValue(m_router->level());
@@ -253,7 +258,7 @@ BroadcastPage::BroadcastPage(BroadcastRouter *router, QWidget *parent)
     auto *reset = new QToolButton(console);
     reset->setText(QStringLiteral("⟲"));
     reset->setCursor(Qt::PointingHandCursor);
-    reset->setToolTip(tr("Вернуть громкость эфира к %1 %")
+    reset->setToolTip(tr("Return the broadcast volume to %1 %")
                           .arg(BroadcastRouter::kDefaultLevel));
     connect(reset, &QToolButton::clicked, this, [this] {
         m_levelSlider->setValue(BroadcastRouter::kDefaultLevel);
@@ -282,27 +287,28 @@ BroadcastPage::BroadcastPage(BroadcastRouter *router, QWidget *parent)
 
     layout->addWidget(console);
 
-    // --- источники ---------------------------------------------------------
-    auto *caption = new QLabel(tr("Источники"), this);
+    // --- the sources -------------------------------------------------------
+    auto *caption = new QLabel(tr("Sources"), this);
     QFont captionFont = caption->font();
     captionFont.setBold(true);
     caption->setFont(captionFont);
 
-    // Заголовок и знак вопроса в одной строке: объяснение нужно один раз,
-    // а место в списке занимало бы всегда.
+    // The heading and the question mark on one line: the explanation is
+    // needed once, but it would take up room in the list for ever.
     auto *captionRow = new QWidget(this);
     auto *captionLayout = new QHBoxLayout(captionRow);
     captionLayout->setContentsMargins(0, 0, 0, 0);
     captionLayout->setSpacing(6);
     captionLayout->addWidget(caption);
     captionLayout->addWidget(helpButton(
-        tr("Переключатель справа решает, уходит ли приложение в эфир. "
-           "Нажимается вся строка, не только сам переключатель.\n\n"
-           "Новые программы появляются здесь выключенными и молчат, пока "
-           "ты их не включишь. Так ничего не уходит собеседникам без "
-           "твоего ведома. Выбор запоминается.\n\n"
-           "Discord включать не нужно: его собеседники услышат как "
-           "собственное эхо — их голос вернётся им же через твой микрофон."), this));
+        tr("The switch on the right decides whether an application goes on the "
+           "air. The whole row is clickable, not just the switch itself.\n\n"
+           "New programs appear here switched off and stay quiet until you switch "
+           "them on. That way nothing reaches the people you are talking to "
+           "without your knowledge. The choice is remembered.\n\n"
+           "Discord does not need switching on: the people on it would hear it as "
+           "their own echo — their voice would come back to them through your "
+           "microphone."), this));
     captionLayout->addStretch(1);
     layout->addWidget(captionRow);
 
@@ -318,7 +324,7 @@ BroadcastPage::BroadcastPage(BroadcastRouter *router, QWidget *parent)
     scroll->setWidget(container);
     layout->addWidget(scroll, 1);
 
-    m_empty = new QLabel(tr("Пока ничего не звучит — запусти видео или музыку."), this);
+    m_empty = new QLabel(tr("Nothing is sounding yet — start a video or some music."), this);
     m_empty->setEnabled(false);
     m_empty->setAlignment(Qt::AlignCenter);
     layout->addWidget(m_empty);
@@ -341,11 +347,11 @@ void BroadcastPage::refreshState()
 
     QSignalBlocker blocker(m_toggle);
     m_toggle->setChecked(on);
-    m_toggle->setText(on ? tr("Прекратить") : tr("Выйти в эфир"));
+    m_toggle->setText(on ? tr("Stop") : tr("Go on air"));
 
-    m_state->setText(on ? tr("В эфире") : tr("Не транслируется"));
+    m_state->setText(on ? tr("On air") : tr("Not broadcasting"));
 
-    m_volumeLabel->setText(tr("Громкость эфира"));
+    m_volumeLabel->setText(tr("Broadcast volume"));
     m_volumeValue->setText(QStringLiteral("%1 %").arg(m_router->level()));
 }
 
@@ -361,9 +367,10 @@ void BroadcastPage::refreshApps()
 
         SourceCard *card = m_cards.value(app.key);
         if (!card) {
-            // Карточка создаётся один раз и живёт, пока приложение звучит.
-            // Пересоздание списка на каждом опросе меняло виджеты прямо
-            // под курсором — клики попадали не туда или пропадали.
+            // A card is created once and lives for as long as the
+            // application is sounding. Rebuilding the list on every poll
+            // changed the widgets right under the cursor — clicks landed
+            // in the wrong place or vanished.
             card = new SourceCard(app.key);
             connect(card, &SourceCard::toggled, this,
                     [this](const QString &key, bool onAir) {
@@ -379,7 +386,7 @@ void BroadcastPage::refreshApps()
         card->setLive(app.live);
     }
 
-    // Убираем то, что перестало звучать.
+    // Remove whatever has stopped sounding.
     for (auto it = m_cards.begin(); it != m_cards.end();) {
         if (present.contains(it.key())) {
             ++it;

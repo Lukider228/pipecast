@@ -46,17 +46,18 @@ SettingsDialog::SettingsDialog(Settings *settings, VirtualMic *virtualMic,
     , m_virtualMic(virtualMic)
     , m_decoder(decoder)
 {
-    setWindowTitle(tr("Настройки"));
-    // Список слева, а не вкладки сверху: разделов уже четыре, а заголовки
-    // вкладок на такой ширине начинают тесниться и обрезаться.
+    setWindowTitle(tr("Settings"));
+    // A list on the left rather than tabs along the top: there are four
+    // sections already, and at this width tab captions start crowding each
+    // other and getting cut off.
     setFaceType(KPageDialog::List);
     setStandardButtons(QDialogButtonBox::Close);
     connect(button(QDialogButtonBox::Close), &QPushButton::clicked,
             this, &QDialog::accept);
 
-    // Каждый раздел — в прокрутке. Окно остаётся одного размера, сколько
-    // бы в разделе ни было содержимого: раньше оно росло вслед за числом
-    // назначенных звуков и переставало помещаться на экран.
+    // Every section sits in a scroll area. The window stays one size no
+    // matter how much a section holds: it used to grow along with the
+    // number of assigned sounds and stopped fitting on the screen.
     auto page = [this](QWidget *widget, const QString &title, const QString &icon) {
         auto *scroll = new QScrollArea(this);
         scroll->setWidgetResizable(true);
@@ -69,26 +70,26 @@ SettingsDialog::SettingsDialog(Settings *settings, VirtualMic *virtualMic,
         return item;
     };
 
-    page(buildSoundsPage(),     tr("Звуки"),      QStringLiteral("folder-music"));
+    page(buildSoundsPage(),     tr("Sounds"),     QStringLiteral("folder-music"));
 
-    // Клавиши — такая же страница, как остальные. Отдельным окном они
-    // были ровно до тех пор, пока кто-то не попробовал поменять одну
-    // клавишу и не закрыл после этого два окна подряд.
+    // The keys are a page like any other. They were a separate window
+    // right up until someone tried to change a single key and had to close
+    // two windows in a row afterwards.
     auto *keys = new ShortcutsPage(m_settings, m_hotkeys, this);
     connect(keys, &ShortcutsPage::bindingsChanged,
             this, &SettingsDialog::hotkeyBindingsChanged);
-    page(keys,                  tr("Клавиши"),    QStringLiteral("input-keyboard"));
+    page(keys,                  tr("Keys"),       QStringLiteral("input-keyboard"));
 
-    page(buildAppearancePage(), tr("Оформление"), QStringLiteral("preferences-desktop-theme"));
-    page(buildMicrophonePage(), tr("Микрофон"),   QStringLiteral("audio-input-microphone"));
+    page(buildAppearancePage(), tr("Appearance"), QStringLiteral("preferences-desktop-theme"));
+    page(buildMicrophonePage(), tr("Microphone"), QStringLiteral("audio-input-microphone"));
 
     refreshSourceList();
     refreshMicStatus();
 
-    // Таймера здесь нет намеренно. Состояние микрофона меняется только
-    // вместе со звуковым графом, а за ним следит PipeWireGraph и сообщает
-    // об изменениях сам. Опрос каждые две секунды стоил 33 мс на запуск
-    // двух процессов и не узнавал ничего нового.
+    // There is deliberately no timer here. The microphone's state only
+    // changes along with the audio graph, and PipeWireGraph watches that
+    // and reports changes itself. Polling every two seconds cost 33 ms of
+    // starting two processes and learned nothing new.
     connect(m_virtualMic, &VirtualMic::statusChanged,
             this, &SettingsDialog::refreshMicStatus);
 
@@ -102,44 +103,44 @@ QWidget *SettingsDialog::buildSoundsPage()
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(12);
 
-    // --- папка -------------------------------------------------------------
-    auto *folderGroup = new QGroupBox(tr("Папка со звуками"), page);
+    // --- the folder --------------------------------------------------------
+    auto *folderGroup = new QGroupBox(tr("Sounds folder"), page);
     auto *folderLayout = new QVBoxLayout(folderGroup);
 
     auto *row = new QHBoxLayout;
     m_folderEdit = new QLineEdit(m_settings->soundFolder(), folderGroup);
     m_folderEdit->setReadOnly(true);
 
-    auto *browse = new QPushButton(tr("Выбрать…"), folderGroup);
+    auto *browse = new QPushButton(tr("Choose…"), folderGroup);
     connect(browse, &QPushButton::clicked, this, &SettingsDialog::chooseFolder);
 
     row->addWidget(m_folderEdit, 1);
     row->addWidget(browse);
     row->addWidget(helpButton(
-        tr("Подпапки становятся вкладками.\n\n"
-           "Файлы можно просто копировать в эту папку — они появятся сами, "
-           "перетаскивать в окно не обязательно."), folderGroup));
+        tr("Subfolders become tabs.\n\n"
+           "Files can simply be copied into this folder — they appear by "
+           "themselves, there is no need to drag them into the window."), folderGroup));
     folderLayout->addLayout(row);
 
     layout->addWidget(folderGroup);
 
-    // --- воспроизведение ---------------------------------------------------
-    auto *playGroup = new QGroupBox(tr("Воспроизведение"), page);
+    // --- playback ----------------------------------------------------------
+    auto *playGroup = new QGroupBox(tr("Playback"), page);
     auto *playLayout = new QVBoxLayout(playGroup);
 
-    m_singleBox = new QCheckBox(tr("Один звук за раз"), playGroup);
+    m_singleBox = new QCheckBox(tr("One sound at a time"), playGroup);
     m_singleBox->setChecked(m_settings->singleSoundMode());
-    m_singleBox->setToolTip(tr("Новый звук останавливает предыдущий. "
-                               "Без этого звуки накладываются друг на друга."));
+    m_singleBox->setToolTip(tr("A new sound stops the previous one. "
+                               "Without this, sounds pile up on top of each other."));
     connect(m_singleBox, &QCheckBox::toggled, this, [this](bool on) {
         m_settings->setSingleSoundMode(on);
     });
     playLayout->addWidget(m_singleBox);
 
-    m_monitorBox = new QCheckBox(tr("Слышать звуки самому"), playGroup);
+    m_monitorBox = new QCheckBox(tr("Hear the sounds yourself"), playGroup);
     m_monitorBox->setChecked(m_settings->monitorEnabled());
-    m_monitorBox->setToolTip(tr("Проигрывать звук себе в наушники параллельно "
-                                "с отправкой собеседнику."));
+    m_monitorBox->setToolTip(tr("Play the sound into your own headphones alongside "
+                                "sending it to the other end."));
     connect(m_monitorBox, &QCheckBox::toggled, this, [this](bool on) {
         m_settings->setMonitorEnabled(on);
     });
@@ -158,15 +159,15 @@ QWidget *SettingsDialog::buildAppearancePage()
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(12);
 
-    // --- вид ---------------------------------------------------------------
-    auto *lookGroup = new QGroupBox(tr("Оформление"), page);
+    // --- the look ----------------------------------------------------------
+    auto *lookGroup = new QGroupBox(tr("Appearance"), page);
     auto *lookLayout = new QVBoxLayout(lookGroup);
 
     auto *schemeRow = new QHBoxLayout;
     schemeRow->setSpacing(8);
-    schemeRow->addWidget(new QLabel(tr("Цвет"), lookGroup));
+    schemeRow->addWidget(new QLabel(tr("Colour"), lookGroup));
 
-    // Образцы, а не список названий: цвет выбирают глазами.
+    // Swatches rather than a list of names: colour is chosen by eye.
     auto *schemeGroup = new QButtonGroup(this);
     schemeGroup->setExclusive(true);
 
@@ -180,8 +181,9 @@ QWidget *SettingsDialog::buildAppearancePage()
         swatch->setCursor(Qt::PointingHandCursor);
         swatch->setFixedSize(28, 28);
         swatch->setToolTip(QCoreApplication::translate("Theme", scheme.name));
-        // Свой фон задаём прямо цветом схемы: это и есть образец.
-        // Рамка выделяет выбранный — без неё непонятно, что нажато.
+        // The background is set to the scheme's colour directly: that is
+        // the swatch. A border marks the chosen one — without it there is
+        // no telling what is pressed.
         swatch->setStyleSheet(QStringLiteral(
             "QToolButton { border: 2px solid transparent; border-radius: 14px;"
             " background: %1; }"
@@ -204,20 +206,21 @@ QWidget *SettingsDialog::buildAppearancePage()
 
     schemeRow->addStretch(1);
     schemeRow->addWidget(helpButton(
-        tr("Цвет участвует в наведении, нажатии, выделении и подсветке "
-           "играющей плитки — все оттенки выводятся из основного.\n\n"
-           "Фон и текст берутся из темы рабочего стола и схемой не "
-           "меняются: приложение должно оставаться к месту и в тёмном, "
-           "и в светлом окружении."), lookGroup));
+        tr("The colour takes part in hovering, pressing, selection and the glow "
+           "of the tile that is playing — every shade is derived from the main "
+           "one.\n\n"
+           "The background and the text come from the desktop theme and are not "
+           "changed by the scheme: the application should stay in keeping with "
+           "both dark and light surroundings."), lookGroup));
     lookLayout->addLayout(schemeRow);
 
-    // --- вид плиток ---
+    // --- the tile style ---
     auto *styleRow = new QHBoxLayout;
-    styleRow->addWidget(new QLabel(tr("Плитки"), lookGroup));
+    styleRow->addWidget(new QLabel(tr("Tiles"), lookGroup));
 
     auto *styleBox = new QComboBox(lookGroup);
-    styleBox->addItem(tr("Строками"), QStringLiteral("rows"));
-    styleBox->addItem(tr("Квадратами с картинками"), QStringLiteral("squares"));
+    styleBox->addItem(tr("As rows"), QStringLiteral("rows"));
+    styleBox->addItem(tr("As squares with pictures"), QStringLiteral("squares"));
     styleBox->setCurrentIndex(std::max(0, styleBox->findData(m_settings->tileStyle())));
 
     connect(styleBox, &QComboBox::currentIndexChanged, this, [this, styleBox](int index) {
@@ -228,14 +231,15 @@ QWidget *SettingsDialog::buildAppearancePage()
 
     styleRow->addWidget(styleBox, 1);
     styleRow->addWidget(helpButton(
-        tr("Строками — имя во всю ширину, пометки справа. Так удобнее, "
-           "когда звуков много и различаешь их по названию.\n\n"
-           "Квадратами — крупные кнопки с картинками, как на пультах вроде "
-           "Voicemod. Так удобнее, когда звуков десятка два и узнаёшь их "
-           "в лицо.\n\n"
-           "Картинка ставится на каждый звук отдельно: режим правки, "
-           "правой кнопкой по плитке → «Картинка…». Где картинки нет, "
-           "рисуется первая буква названия."), lookGroup));
+        tr("As rows — the name across the full width, markers on the right. "
+           "Better when there are many sounds and you tell them apart by "
+           "name.\n\n"
+           "As squares — large buttons with pictures, like the pads on things "
+           "such as Voicemod. Better when there are a couple of dozen sounds and "
+           "you recognise them by sight.\n\n"
+           "A picture is set on each sound separately: editing mode, right-click "
+           "a tile → \"Picture…\". Where there is no picture, the first letter of "
+           "the name is drawn."), lookGroup));
     lookLayout->addLayout(styleRow);
 
     layout->addWidget(lookGroup);
@@ -251,30 +255,31 @@ QWidget *SettingsDialog::buildMicrophonePage()
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(12);
 
-    // Состояние микрофона и починка. Раньше это лежало в разделе
-    // «Дополнительно» вместе со всем подряд — теперь у него своя страница,
-    // потому что смотрят сюда ровно тогда, когда что-то не так.
-    auto *advancedGroup = new QGroupBox(tr("Виртуальный микрофон"), page);
+    // The microphone's state and its repair. This used to sit under
+    // "Advanced" along with everything else — now it has a page of its
+    // own, because people look here exactly when something is wrong.
+    auto *advancedGroup = new QGroupBox(tr("Virtual microphone"), page);
     auto *advancedLayout = new QVBoxLayout(advancedGroup);
 
     m_micStatus = new QLabel(advancedGroup);
     m_micStatus->setWordWrap(true);
     advancedLayout->addWidget(m_micStatus);
 
-    // --- какой микрофон уходит в эфир --------------------------------------
+    // --- which microphone goes on the air ----------------------------------
     //
-    // Этот выбор существует потому, что однажды он оказался неверным и об
-    // этом никто не знал. В эфир полгода шёл сырой звук с железки, без
-    // шумодава: человек слушал себя через обработку и был уверен, что
-    // собеседники слышат то же самое. Услышали они стук клавиатуры.
+    // This choice exists because one day it turned out to be wrong and
+    // nobody knew. For six months raw audio from the hardware went on the
+    // air with no noise suppression: the user listened to themselves
+    // through the processing and was sure the other end heard the same
+    // thing. What they heard was the clatter of a keyboard.
     //
-    // Поэтому здесь не просто список, а видно, что идёт в эфир прямо
-    // сейчас — молчаливая подмена больше не должна быть возможной.
-    auto *sourceCaption = new QLabel(tr("В эфир идёт голос отсюда:"), advancedGroup);
+    // So this is not just a list: what is going on the air right now is
+    // visible — a silent substitution must never be possible again.
+    auto *sourceCaption = new QLabel(tr("The voice on the air comes from here:"), advancedGroup);
     advancedLayout->addWidget(sourceCaption);
 
     m_micSource = new QComboBox(advancedGroup);
-    m_micSource->setToolTip(tr("Обработанные источники показаны первыми."));
+    m_micSource->setToolTip(tr("Processed sources are shown first."));
     advancedLayout->addWidget(m_micSource);
 
     m_micLive = new QLabel(advancedGroup);
@@ -283,23 +288,23 @@ QWidget *SettingsDialog::buildMicrophonePage()
     advancedLayout->addWidget(m_micLive);
 
     auto *sourceRow = new QHBoxLayout;
-    m_micApply = new QPushButton(tr("Применить и перезапустить мост"), advancedGroup);
+    m_micApply = new QPushButton(tr("Apply and restart the bridge"), advancedGroup);
     connect(m_micApply, &QPushButton::clicked, this, &SettingsDialog::applyMicSource);
 
-    auto *rescan = new QPushButton(tr("Обновить список"), advancedGroup);
+    auto *rescan = new QPushButton(tr("Refresh the list"), advancedGroup);
     connect(rescan, &QPushButton::clicked, this, &SettingsDialog::refreshSourceList);
 
     sourceRow->addWidget(m_micApply, 1);
     sourceRow->addWidget(rescan);
     sourceRow->addWidget(helpButton(
-        tr("Pipecast берёт звук отсюда и отдаёт его в свой виртуальный "
-           "микрофон, который ты выбираешь в Discord или в игре.\n\n"
-           "Если у тебя настроен шумодав или другая обработка — выбирать "
-           "надо ЕЁ выход, а не саму железку. Иначе ты будешь слышать себя "
-           "обработанным, а собеседники — сырым, вместе со всем, что "
-           "обработка убирает.\n\n"
-           "Смена источника перезапускает мост: микрофон на секунду "
-           "пропадает, поэтому не делай этого посреди разговора."), advancedGroup));
+        tr("Pipecast takes audio from here and hands it to its own virtual "
+           "microphone, the one you choose in Discord or in a game.\n\n"
+           "If you have noise suppression or other processing set up, what you "
+           "should choose is ITS output rather than the hardware itself. "
+           "Otherwise you will hear yourself processed while the other end hears "
+           "you raw, along with everything the processing takes out.\n\n"
+           "Changing the source restarts the bridge: the microphone disappears "
+           "for a second, so do not do it in the middle of a conversation."), advancedGroup));
     advancedLayout->addLayout(sourceRow);
 
     auto *line = new QFrame(advancedGroup);
@@ -307,7 +312,7 @@ QWidget *SettingsDialog::buildMicrophonePage()
     line->setFrameShadow(QFrame::Sunken);
     advancedLayout->addWidget(line);
 
-    m_repairButton = new QPushButton(tr("Починить виртуальный микрофон"), advancedGroup);
+    m_repairButton = new QPushButton(tr("Repair the virtual microphone"), advancedGroup);
     connect(m_repairButton, &QPushButton::clicked, this, &SettingsDialog::repairVirtualMic);
     advancedLayout->addWidget(m_repairButton);
 
@@ -319,7 +324,7 @@ QWidget *SettingsDialog::buildMicrophonePage()
 void SettingsDialog::chooseFolder()
 {
     const QString dir = QFileDialog::getExistingDirectory(
-        this, tr("Папка со звуками"), m_settings->soundFolder());
+        this, tr("Sounds folder"), m_settings->soundFolder());
 
     if (dir.isEmpty() || dir == m_settings->soundFolder()) {
         return;
@@ -339,7 +344,7 @@ void SettingsDialog::refreshSourceList()
 
     for (const VirtualMic::SourceInfo &source : VirtualMic::inputSources()) {
         const QString label = source.processed
-            ? tr("%1  ·  с обработкой").arg(source.description)
+            ? tr("%1  ·  processed").arg(source.description)
             : source.description;
         m_micSource->addItem(label, source.name);
         m_micSource->setItemData(m_micSource->count() - 1, source.name, Qt::ToolTipRole);
@@ -348,16 +353,17 @@ void SettingsDialog::refreshSourceList()
     const int index = m_micSource->findData(configured);
     if (index >= 0) {
         m_micSource->setCurrentIndex(index);
-        m_micLive->setText(tr("Сейчас в эфир идёт: %1").arg(m_micSource->itemText(index)));
+        m_micLive->setText(tr("On the air right now: %1").arg(m_micSource->itemText(index)));
     } else if (configured.isEmpty()) {
-        m_micLive->setText(tr("Источник не задан — берётся системный по умолчанию."));
+        m_micLive->setText(tr("No source is set — the system default is used."));
     } else {
-        // Записанного источника в системе нет: устройство отключили или
-        // переименовали. Голос при этом не идёт никуда, и знать об этом
-        // надо сразу, а не со слов собеседника.
-        m_micSource->addItem(tr("%1  ·  не найден").arg(configured), configured);
+        // The recorded source is not in the system: the device was
+        // unplugged or renamed. The voice then goes nowhere, and that has
+        // to be known at once rather than from the other end telling
+        // you.
+        m_micSource->addItem(tr("%1  ·  not found").arg(configured), configured);
         m_micSource->setCurrentIndex(m_micSource->count() - 1);
-        m_micLive->setText(tr("Записан «%1», но в системе его сейчас нет.")
+        m_micLive->setText(tr("\"%1\" is recorded, but it is not in the system right now.")
                                .arg(configured));
     }
 }
@@ -370,10 +376,10 @@ void SettingsDialog::applyMicSource()
     }
 
     const auto answer = QMessageBox::question(
-        this, tr("Сменить микрофон"),
-        tr("В эфир пойдёт «%1».\n\n"
-           "Мост перезапустится, и микрофон на секунду пропадёт. "
-           "Если ты сейчас в разговоре — лучше подожди.")
+        this, tr("Change the microphone"),
+        tr("\"%1\" will go on the air.\n\n"
+           "The bridge will restart, and the microphone will disappear for a "
+           "second. If you are in a conversation right now, better wait.")
             .arg(m_micSource->currentText()),
         QMessageBox::Yes | QMessageBox::No);
 
@@ -383,11 +389,11 @@ void SettingsDialog::applyMicSource()
 
     QString error;
     if (!VirtualMic::setConfiguredSource(name, &error)) {
-        QMessageBox::warning(this, tr("Не получилось"), error);
+        QMessageBox::warning(this, tr("It did not work"), error);
         return;
     }
     if (!VirtualMic::restartBridge(&error)) {
-        QMessageBox::warning(this, tr("Мост не перезапустился"), error);
+        QMessageBox::warning(this, tr("The bridge did not restart"), error);
         return;
     }
 
@@ -409,8 +415,8 @@ void SettingsDialog::refreshMicStatus()
 
     m_micStatus->setText(QStringLiteral("%1 %2").arg(icon, VirtualMic::describe(status)));
 
-    // Кнопка нужна ровно тогда, когда что-то сломано. Когда всё работает,
-    // она только провоцирует нажать и сломать.
+    // The button is wanted exactly when something is broken. When
+    // everything works, it only tempts you to press it and break it.
     m_repairButton->setEnabled(status != VirtualMic::Status::Ready);
 }
 
@@ -419,9 +425,9 @@ void SettingsDialog::repairVirtualMic()
     const QString source = VirtualMic::defaultSource();
 
     const auto answer = QMessageBox::question(
-        this, tr("Починить микрофон"),
-        tr("Переустановить сервисы виртуального микрофона?\n\n"
-           "Звук при этом не прервётся — PipeWire не перезапускается."),
+        this, tr("Repair the microphone"),
+        tr("Reinstall the virtual microphone's services?\n\n"
+           "The audio will not be interrupted — PipeWire is not restarted."),
         QMessageBox::Yes | QMessageBox::No);
 
     if (answer != QMessageBox::Yes) {
@@ -437,11 +443,11 @@ void SettingsDialog::repairVirtualMic()
 
     if (ok) {
         Q_EMIT virtualMicChanged();
-        QMessageBox::information(this, tr("Готово"),
-            tr("Виртуальный микрофон переустановлен.\n\n"
-               "Выбери «Pipecast Microphone» в Discord или в игре."));
+        QMessageBox::information(this, tr("Done"),
+            tr("The virtual microphone has been reinstalled.\n\n"
+               "Choose \"Pipecast Microphone\" in Discord or in a game."));
     } else {
-        QMessageBox::warning(this, tr("Не получилось"), error);
+        QMessageBox::warning(this, tr("It did not work"), error);
     }
 }
 

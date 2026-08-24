@@ -20,8 +20,8 @@
 namespace sp {
 namespace {
 
-/// Вкладка категории. Отдельный класс нужен только ради приёма
-/// перетаскиваемых звуков — во всём остальном это обычная кнопка.
+/// A category tab. A class of its own is needed solely to accept dragged
+/// sounds — in every other respect it is an ordinary button.
 class CategoryTab : public QToolButton {
 public:
     CategoryTab(const QString &category, bool acceptsDrops, QWidget *parent)
@@ -83,8 +83,9 @@ protected:
     {
         QToolButton::paintEvent(event);
         if (m_hovered) {
-            // Подсветка цели перетаскивания: без неё непонятно, куда
-            // именно упадёт звук, когда вкладок много.
+            // Highlighting the drop target: without it there is no
+            // telling exactly where the sound will land when there are
+            // many tabs.
             QPainter painter(this);
             painter.setPen(QPen(palette().color(QPalette::Highlight), 2));
             painter.drawRoundedRect(rect().adjusted(1, 1, -1, -1), 8, 8);
@@ -127,11 +128,12 @@ QSize CategoryBar::sizeHint() const
 
 void CategoryBar::applyStyle()
 {
-    // Таблетки вместо стандартных кнопок.
+    // Pills instead of standard buttons.
     //
-    // Выбранная вкладка красится нашим фиолетовым, а не palette(highlight):
-    // системный синий рядом с фиолетовыми ползунками выглядел как чужая
-    // деталь и сбивал ощущение, что акцент в приложении один.
+    // The selected tab is painted in our violet rather than
+    // palette(highlight): the system blue next to violet sliders looked
+    // like a part from somewhere else and broke the sense that the
+    // application has one accent.
     setStyleSheet(QStringLiteral(R"(
         QToolButton {
             border: none;
@@ -167,22 +169,22 @@ QToolButton *CategoryBar::addTab(const QString &label, const QString &category, 
         Q_EMIT soundsDropped(category, paths);
     };
 
-    // Меню только у настоящих подпапок: «Все» — не папка, а корневую
-    // переименовать или подвинуть нельзя, она всегда первая.
+    // Only real subfolders get a menu: "All" is not a folder, and the
+    // root one cannot be renamed or moved, as it is always first.
     const bool isRealFolder = !category.isNull() && category != m_rootLabel;
     tab->onContextMenu = [this, category, isRealFolder](const QPoint &where) {
         QMenu menu;
 
         if (isRealFolder) {
-            QAction *rename = menu.addAction(tr("Переименовать папку…"));
+            QAction *rename = menu.addAction(tr("Rename folder…"));
             connect(rename, &QAction::triggered, this,
                     [this, category] { Q_EMIT renameRequested(category); });
 
-            QAction *left = menu.addAction(tr("Сдвинуть влево"));
+            QAction *left = menu.addAction(tr("Move left"));
             connect(left, &QAction::triggered, this,
                     [this, category] { Q_EMIT moveRequested(category, -1); });
 
-            QAction *right = menu.addAction(tr("Сдвинуть вправо"));
+            QAction *right = menu.addAction(tr("Move right"));
             connect(right, &QAction::triggered, this,
                     [this, category] { Q_EMIT moveRequested(category, 1); });
 
@@ -190,7 +192,7 @@ QToolButton *CategoryBar::addTab(const QString &label, const QString &category, 
         }
 
         if (!category.isNull()) {
-            QAction *open = menu.addAction(tr("Открыть папку"));
+            QAction *open = menu.addAction(tr("Open folder"));
             connect(open, &QAction::triggered, this,
                     [this, category] { Q_EMIT openFolderRequested(category); });
         }
@@ -218,7 +220,7 @@ void CategoryBar::setCategories(const QString &root, const QStringList &categori
     m_allLabel = all;
     m_rootLabel = root;
 
-    // Сносим старые вкладки.
+    // Tear the old tabs down.
     while (m_layout->count() > 1) {
         QLayoutItem *item = m_layout->takeAt(0);
         if (QWidget *w = item->widget()) {
@@ -228,8 +230,9 @@ void CategoryBar::setCategories(const QString &root, const QStringList &categori
         delete item;
     }
 
-    // При самом первом заполнении выбираем корневую папку, а не «Все»:
-    // основной список — именно она, а «Все» нужна изредка и по желанию.
+    // On the very first fill we select the root folder rather than "All":
+    // that is the main list, while "All" is wanted occasionally and by
+    // choice.
     if (!m_hasCurrent) {
         m_current = root;
         m_hasCurrent = true;
@@ -237,7 +240,7 @@ void CategoryBar::setCategories(const QString &root, const QStringList &categori
 
     QToolButton *toCheck = nullptr;
 
-    // Корневая папка первой — это основной рабочий список.
+    // The root folder comes first — it is the main working list.
     QToolButton *rootTab = addTab(root, root, counts.value(root));
     if (m_current == root) {
         toCheck = rootTab;
@@ -253,22 +256,23 @@ void CategoryBar::setCategories(const QString &root, const QStringList &categori
         }
     }
 
-    // «Все» последней и без приёма перетаскивания: «бросить во все»
-    // не значит ничего.
+    // "All" goes last and accepts no drops: "drop into all" means
+    // nothing.
     int total = 0;
     for (auto it = counts.begin(); it != counts.end(); ++it) {
         total += it.value();
     }
     QToolButton *allTab = addTab(all, QString(), total);
 
-    // «+» в конце полосы: создать новую категорию там же, где их видно,
-    // а не в отдельном меню настроек.
+    // "+" at the end of the bar: create a new category in the same place
+    // where the categories are visible, rather than in a separate settings
+    // menu.
     auto *addTabButton = new QToolButton(m_content);
     addTabButton->setText(QStringLiteral("+"));
     addTabButton->setCursor(Qt::PointingHandCursor);
     addTabButton->setFocusPolicy(Qt::NoFocus);
-    addTabButton->setToolTip(tr("Создать категорию — появится подпапка "
-                                "в папке со звуками"));
+    addTabButton->setToolTip(tr("Create a category — a subfolder will appear "
+                                "in the sounds folder"));
     connect(addTabButton, &QToolButton::clicked, this,
             [this] { Q_EMIT addCategoryRequested(); });
     m_layout->insertWidget(m_layout->count() - 1, addTabButton);
@@ -281,8 +285,8 @@ void CategoryBar::setCategories(const QString &root, const QStringList &categori
     }
     toCheck->setChecked(true);
 
-    // Категория могла исчезнуть вместе с последним звуком в ней —
-    // тогда выбранной становится та, что подсветилась.
+    // The category may have disappeared along with the last sound in it —
+    // then whichever became highlighted is the selected one.
     const QString restored = static_cast<CategoryTab *>(toCheck)->category();
     if (restored != m_current) {
         m_current = restored;
@@ -308,8 +312,9 @@ void CategoryBar::setCurrentCategory(const QString &category)
 
 void CategoryBar::wheelEvent(QWheelEvent *event)
 {
-    // Колесо прокручивает полосу вбок: вертикально ей ехать некуда,
-    // а тянуться к полосе прокрутки ради двух вкладок неудобно.
+    // The wheel scrolls the bar sideways: it has nowhere to go
+    // vertically, and reaching for a scrollbar for the sake of two tabs is
+    // awkward.
     QScrollBar *bar = horizontalScrollBar();
     const int delta = event->angleDelta().y() != 0 ? event->angleDelta().y()
                                                    : event->angleDelta().x();
