@@ -68,6 +68,10 @@ constexpr int         kLearnTimeoutSec = 10;
 /// in or pulled out; polling is more reliable than notifications in that
 /// it cannot miss any.
 constexpr int         kRescanMs = 2000;
+/// How many fruitless turns in a row count as a busy loop. A burst of a
+/// few is normal — a device woken and read by someone else, a client that
+/// closed between poll() and read().
+constexpr int         kIdleSpinLimit = 200;
 
 volatile sig_atomic_t g_stop = 0;
 
@@ -399,6 +403,9 @@ int main(int argc, char **argv)
     std::set<std::string> broken;
     rescanDevices(devices, broken);
 
+    /// Fruitless turns in a row, see the guard at the end of the loop.
+    int idleSpins = 0;
+
     if (devices.empty()) {
         std::fprintf(stderr, "pipecast-hotkeyd: no keyboards found, waiting for one\n");
     }
@@ -432,8 +439,14 @@ int main(int argc, char **argv)
             break;
         }
 
+        // Did this turn do anything at all? A turn on which poll() reported
+        // readiness and nothing came of it is the signature of a busy
+        // loop — see the guard at the end of the loop.
+        bool progress = (ready == 0);
+
         // --- new connections -----------------------------------------------
         if (fds[0].revents & POLLIN) {
+            progress = true;
             while (true) {
                 const int fd = accept4(listenFd, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
                 if (fd < 0) {
@@ -501,9 +514,19 @@ int main(int argc, char **argv)
                 }
                 continue;
             }
+            if (got == 0) {
+                // End of file on an input device means it has been
+                // detached. The descriptor stays readable for ever after
+                // that, so skipping the turn here would spin the loop just
+                // as an ignored POLLERR does.
+                deadDevices.push_back(i);
+                continue;
+            }
             if (got < ssize_t(sizeof(input_event))) {
                 continue;
             }
+
+            progress = true;
 
             const size_t count = size_t(got) / sizeof(input_event);
             for (size_t e = 0; e < count; ++e) {
@@ -558,6 +581,7 @@ int main(int argc, char **argv)
         // goes on the broken list: rescanDevices() would otherwise open it
         // again two seconds later and we would be back here.
         for (auto it = deadDevices.rbegin(); it != deadDevices.rend(); ++it) {
+            progress = true;
             Device &d = devices[*it];
             std::fprintf(stderr, "pipecast-hotkeyd: %s stopped working, dropping it\n",
                          d.node.c_str());
@@ -580,9 +604,11 @@ int main(int argc, char **argv)
             const ssize_t got = read(clients[i].fd, buf, sizeof(buf));
             if (got <= 0) {
                 dead.push_back(i);
+                progress = true;   // the client left — the state changed
                 continue;
             }
 
+            progress = true;
             clients[i].inbox.append(buf, size_t(got));
             size_t nl;
             while ((nl = clients[i].inbox.find('\n')) != std::string::npos) {
@@ -618,6 +644,26 @@ int main(int argc, char **argv)
         if (now - lastRescan >= kRescanMs / 1000) {
             lastRescan = now;
             rescanDevices(devices, broken);
+        }
+
+        // Last line of defence against a busy loop.
+        //
+        // Above, every way a descriptor is known to go bad is handled. This
+        // is for the one nobody has thought of yet: a service running as
+        // root must not be able to burn a core, whatever it runs into. If
+        // poll() keeps reporting readiness and nothing ever comes of it, we
+        // say so once and start sleeping — the loop stays alive and
+        // responsive, but takes a few per cent of a core instead of all of
+        // it.
+        if (progress) {
+            idleSpins = 0;
+        } else if (++idleSpins > kIdleSpinLimit) {
+            if (idleSpins == kIdleSpinLimit + 1) {
+                std::fprintf(stderr,
+                             "pipecast-hotkeyd: poll() keeps waking with nothing to do, "
+                             "throttling; something is wrong with an input device\n");
+            }
+            usleep(20 * 1000);
         }
     }
 
