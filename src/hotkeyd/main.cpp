@@ -118,7 +118,13 @@ bool looksLikeKeyboard(int fd)
     return hasBit(keybits, KEY_A) && hasBit(keybits, KEY_Z) && hasBit(keybits, KEY_SPACE);
 }
 
-void rescanDevices(std::vector<Device> &devices)
+/// Rescan /dev/input, opening what is new and dropping what is gone.
+///
+/// `broken` holds the nodes that already turned out to be dead: they are
+/// not opened again until they disappear from /dev/input. Without that
+/// list a node stuck in an error state would be reopened every two
+/// seconds, only to be closed again on the next pass.
+void rescanDevices(std::vector<Device> &devices, std::set<std::string> &broken)
 {
     std::set<std::string> known;
     for (const Device &d : devices) {
@@ -138,7 +144,7 @@ void rescanDevices(std::vector<Device> &devices)
         const std::string node = std::string("/dev/input/") + entry->d_name;
         present.insert(node);
 
-        if (known.count(node)) {
+        if (known.count(node) || broken.count(node)) {
             continue;
         }
 
@@ -168,6 +174,12 @@ void rescanDevices(std::vector<Device> &devices)
             close(it->fd);
             it = devices.erase(it);
         }
+    }
+
+    // A node that has gone gets a second chance: it may come back healthy
+    // when the device is plugged in again.
+    for (auto it = broken.begin(); it != broken.end();) {
+        it = present.count(*it) ? std::next(it) : broken.erase(it);
     }
 }
 
@@ -382,7 +394,10 @@ int main(int argc, char **argv)
 
     std::vector<Device> devices;
     std::vector<Client> clients;
-    rescanDevices(devices);
+    // Nodes that are in /dev/input but do not work. Kept out of the
+    // rescan so a dead node is not reopened every two seconds.
+    std::set<std::string> broken;
+    rescanDevices(devices, broken);
 
     if (devices.empty()) {
         std::fprintf(stderr, "pipecast-hotkeyd: no keyboards found, waiting for one\n");
@@ -445,13 +460,47 @@ int main(int argc, char **argv)
         // The indices are counted from polledDevices/polledClients rather
         // than from the current sizes: clients may have grown during this
         // pass.
+        // Devices that turned out to be dead during this pass. They are
+        // removed after the loop, from the end, so the indices of the rest
+        // do not shift under us.
+        std::vector<size_t> deadDevices;
+
         for (size_t i = 0; i < polledDevices; ++i) {
-            if (!(fds[1 + i].revents & POLLIN)) {
+            const short revents = fds[1 + i].revents;
+            if (revents == 0) {
+                continue;
+            }
+
+            // A node that is still in /dev/input but no longer works.
+            //
+            // This is what burned a whole core for two hours: poll()
+            // reports the error immediately, every time, and the branch
+            // below used to skip it and go round again — a hundred
+            // thousand system calls a second, with a game stuttering next
+            // to it. Removing the node from /dev/input is not enough as a
+            // cure: the file stays in place while the device behind it is
+            // gone. That happens routinely with the virtual keyboards that
+            // screen recorders and key remappers create through uinput.
+            if (revents & (POLLERR | POLLHUP | POLLNVAL)) {
+                deadDevices.push_back(i);
+                continue;
+            }
+
+            if (!(revents & POLLIN)) {
                 continue;
             }
 
             input_event events[64];
             const ssize_t got = read(devices[i].fd, events, sizeof(events));
+            if (got < 0) {
+                // EAGAIN is normal: poll said there was data, another read
+                // took it. Anything else means the device is gone — ENODEV
+                // after an unplug, for instance.
+                if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+                    deadDevices.push_back(i);
+                }
+                continue;
+            }
             if (got < ssize_t(sizeof(input_event))) {
                 continue;
             }
@@ -505,6 +554,18 @@ int main(int argc, char **argv)
             }
         }
 
+        // From the end, so the indices of the rest stay valid. The node
+        // goes on the broken list: rescanDevices() would otherwise open it
+        // again two seconds later and we would be back here.
+        for (auto it = deadDevices.rbegin(); it != deadDevices.rend(); ++it) {
+            Device &d = devices[*it];
+            std::fprintf(stderr, "pipecast-hotkeyd: %s stopped working, dropping it\n",
+                         d.node.c_str());
+            broken.insert(d.node);
+            close(d.fd);
+            devices.erase(devices.begin() + long(*it));
+        }
+
         // --- client commands -----------------------------------------------
         // We only handle those who were in fds at the time of poll().
         // Those just accepted will wait for the next round: they have no
@@ -556,7 +617,7 @@ int main(int argc, char **argv)
 
         if (now - lastRescan >= kRescanMs / 1000) {
             lastRescan = now;
-            rescanDevices(devices);
+            rescanDevices(devices, broken);
         }
     }
 
