@@ -25,8 +25,11 @@ public:
     explicit Speech(QObject *parent = nullptr);
     ~Speech() override;
 
-    /// Whether there is any engine at all in the system.
-    bool isAvailable() const { return !m_engine.isEmpty(); }
+    /// Whether there is anything to speak with. By the list of voices
+    /// rather than by one global engine: SAM lives in ~/.local/bin and is
+    /// an engine of its own, and a global check declared the whole feature
+    /// missing whenever espeak was not installed.
+    bool isAvailable() const { return !m_voices.isEmpty(); }
 
     /// The name of the engine that was found — shown in the interface so
     /// it is clear whose voice is speaking and what could be improved.

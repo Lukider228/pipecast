@@ -422,7 +422,7 @@ Discord включать не нужно: его собеседники услы
 <context>
     <name>sp::CatalogWindow</name>
     <message>
-        <location filename="../src/ui/CatalogWindow.cpp" line="+301"/>
+        <location filename="../src/ui/CatalogWindow.cpp" line="+317"/>
         <source>Sound catalog — Pipecast</source>
         <translation>Каталог звуков — Pipecast</translation>
     </message>
@@ -459,7 +459,7 @@ The catalog hands back no more than 1800 entries at a time and does not say how 
         <translation>Громкость прослушивания</translation>
     </message>
     <message>
-        <location line="+55"/>
+        <location line="+60"/>
         <source>The catalog did not answer: %1</source>
         <translation>Каталог не ответил: %1</translation>
     </message>
@@ -480,7 +480,7 @@ The catalog hands back no more than 1800 entries at a time and does not say how 
         <translation>Ищу…</translation>
     </message>
     <message>
-        <location line="+44"/>
+        <location line="+47"/>
         <source>Nothing found — try another word</source>
         <translation>Ничего не нашлось — попробуй другое слово</translation>
     </message>
@@ -1484,7 +1484,7 @@ Ten seconds, then the window closes by itself.</source>
         <translation>%1 (живой голос)</translation>
     </message>
     <message>
-        <location line="+84"/>
+        <location line="+111"/>
         <source>RHVoice is installed but has no voices — the language package does not contain any. Install one:
 sudo pacman -S rhvoice-voice-elena
 (there are also anna, irina, aleksandr, pavel, artemiy, marianna)</source>
@@ -1502,7 +1502,18 @@ sudo pacman -S espeak-ng   — простой, звучит роботом
 sudo pacman -S rhvoice rhvoice-language-russian   — голос получше</translation>
     </message>
     <message>
-        <location line="+5"/>
+        <location line="+8"/>
+        <source>Only SAM is installed, and it speaks English alone.
+For Russian and for the other voices install an engine:
+sudo pacman -S espeak-ng   — simple, sounds like a robot
+sudo pacman -S rhvoice rhvoice-language-russian   — a better voice</source>
+        <translation>Установлен только SAM, а он говорит лишь по-английски.
+Для русского и для остальных голосов поставь движок:
+sudo pacman -S espeak-ng   — простой, звучит роботом
+sudo pacman -S rhvoice rhvoice-language-russian   — голос получше</translation>
+    </message>
+    <message>
+        <location line="+6"/>
         <source>%1 is speaking right now, and it sounds like a robot. A better voice:
 sudo pacman -S rhvoice rhvoice-language-russian</source>
         <translation>Сейчас говорит %1 — он звучит роботом. Голос получше:

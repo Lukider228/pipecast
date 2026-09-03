@@ -133,6 +133,29 @@ QList<Speech::Voice> Speech::voices() const
     return m_voices;
 }
 
+/// The executable a particular voice needs, or an empty string if the
+/// engine behind it is not installed.
+///
+/// The engine is asked per voice rather than globally. A global check was
+/// what silenced SAM: it lives in ~/.local/bin and was not among the
+/// candidates below, so with espeak removed the program decided nothing
+/// was installed at all — while SAM sat in the list, could be chosen, and
+/// said nothing when pressed.
+static QString binaryForVoice(const Speech::Voice &voice)
+{
+    if (voice.engine == QLatin1String("rhvoice")) {
+        return QStandardPaths::findExecutable(QStringLiteral("RHVoice-test"));
+    }
+    if (voice.engine == QLatin1String("sam")) {
+        return QStandardPaths::findExecutable(QStringLiteral("sam"));
+    }
+    if (voice.engine == QLatin1String("espeak")) {
+        const QString ng = QStandardPaths::findExecutable(QStringLiteral("espeak-ng"));
+        return ng.isEmpty() ? QStandardPaths::findExecutable(QStringLiteral("espeak")) : ng;
+    }
+    return {};
+}
+
 void Speech::detectEngine()
 {
     // From best to worst. RHVoice and piper sound human; espeak-ng is a
@@ -146,6 +169,10 @@ void Speech::detectEngine()
         {"RHVoice-test", "RHVoice"},
         {"espeak-ng",    "eSpeak NG"},
         {"espeak",       "eSpeak"},
+        // Last: SAM speaks English alone, so it is a fallback rather than
+        // a choice. But it is a real engine, and with it installed the
+        // program can speak — which is better than refusing to.
+        {"sam",          "SAM"},
     };
 
     for (const auto &candidate : candidates) {
@@ -197,6 +224,15 @@ QString Speech::upgradeHint() const
                   "sudo pacman -S espeak-ng   — simple, sounds like a robot\n"
                   "sudo pacman -S rhvoice rhvoice-language-russian   — a better voice");
     }
+    // SAM knows no Russian at all, and that is not a fault to be fixed but
+    // what it is. If it is the only thing installed, say so plainly rather
+    // than let someone type Russian into it and hear silence.
+    if (m_engineName == QLatin1String("SAM")) {
+        return tr("Only SAM is installed, and it speaks English alone.\n"
+                  "For Russian and for the other voices install an engine:\n"
+                  "sudo pacman -S espeak-ng   — simple, sounds like a robot\n"
+                  "sudo pacman -S rhvoice rhvoice-language-russian   — a better voice");
+    }
     if (m_engineName.startsWith(QLatin1String("eSpeak"))) {
         return tr("%1 is speaking right now, and it sounds like a robot. A better voice:\n"
                   "sudo pacman -S rhvoice rhvoice-language-russian").arg(m_engineName);
@@ -218,10 +254,21 @@ void Speech::say(const QString &text)
     if (trimmed.isEmpty()) {
         return;
     }
-    if (m_engine.isEmpty()) {
+    // The chosen voice and the engine it needs.
+    Voice voice;
+    for (const Voice &candidate : m_voices) {
+        if (candidate.id == m_voiceId) {
+            voice = candidate;
+            break;
+        }
+    }
+
+    const QString binary = binaryForVoice(voice);
+    if (binary.isEmpty()) {
         Q_EMIT failed(upgradeHint());
         return;
     }
+
     if (m_process->state() != QProcess::NotRunning) {
         // The previous phrase is still being synthesised. Cut it off: the
         // person has changed their mind and written something new.
@@ -231,19 +278,9 @@ void Speech::say(const QString &text)
 
     QFile::remove(m_outputPath);
 
-    // Find the chosen voice.
-    Voice voice;
-    for (const Voice &candidate : m_voices) {
-        if (candidate.id == m_voiceId) {
-            voice = candidate;
-            break;
-        }
-    }
-
     QStringList args;
 
     if (voice.engine == QLatin1String("rhvoice")) {
-        const QString binary = QStandardPaths::findExecutable(QStringLiteral("RHVoice-test"));
         args << QStringLiteral("-p") << voice.variant
              << QStringLiteral("-r") << QString::number(m_rate * 100 / 175)
              << QStringLiteral("-o") << m_outputPath;
@@ -275,7 +312,7 @@ void Speech::say(const QString &text)
              << QStringLiteral("-speed") << QString::number(samSpeed)
              << QStringLiteral("-pitch") << QString::number(voice.pitch)
              << trimmed;
-        m_process->start(QStandardPaths::findExecutable(QStringLiteral("sam")), args);
+        m_process->start(binary, args);
         return;
     }
 
@@ -304,7 +341,7 @@ void Speech::say(const QString &text)
         // as a percentage of normal rather than in words per minute.
         args << QStringLiteral("-r") << QString::number(m_rate * 100 / 175)
              << QStringLiteral("-o") << m_outputPath;
-        m_process->start(m_engine, args);
+        m_process->start(binary, args);
         m_process->write(trimmed.toUtf8());
         m_process->closeWriteChannel();
         return;
@@ -312,7 +349,7 @@ void Speech::say(const QString &text)
 
     if (m_engineName == QLatin1String("Piper")) {
         args << QStringLiteral("--output_file") << m_outputPath;
-        m_process->start(m_engine, args);
+        m_process->start(binary, args);
         m_process->write(trimmed.toUtf8());
         m_process->closeWriteChannel();
         return;
@@ -334,7 +371,7 @@ void Speech::say(const QString &text)
          << QStringLiteral("-g") << QStringLiteral("3")
          << QStringLiteral("-w") << m_outputPath
          << trimmed;
-    m_process->start(m_engine, args);
+    m_process->start(binary, args);
 }
 
 } // namespace sp
