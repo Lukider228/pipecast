@@ -1,6 +1,6 @@
 # Maintainer: Lukider <https://github.com/Lukider228>
 pkgname=pipecast-git
-pkgver=0.1.0.r1.g0000000
+pkgver=0.1.0.r23.g44a2cd5
 pkgrel=1
 pkgdesc='Soundboard and system audio relay for PipeWire (development version)'
 arch=('x86_64' 'aarch64')

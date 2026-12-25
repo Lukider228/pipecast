@@ -1,6 +1,6 @@
 pkgbase = pipecast-git
 	pkgdesc = Soundboard and system audio relay for PipeWire (development version)
-	pkgver = 0.1.0.r1.g0000000
+	pkgver = 0.1.0.r23.g44a2cd5
 	pkgrel = 1
 	url = https://github.com/Lukider228/pipecast
 	install = pipecast.install

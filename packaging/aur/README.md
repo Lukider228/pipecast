@@ -13,8 +13,12 @@ then once per package:
 ```bash
 git clone ssh://aur@aur.archlinux.org/pipecast-git.git
 cp packaging/aur/pipecast-git/{PKGBUILD,.SRCINFO,pipecast.install} pipecast-git/
-cd pipecast-git && git add -A && git commit -m "Pipecast in the AUR" && git push
+cd pipecast-git
+git config user.email "169144888+Lukider228@users.noreply.github.com"
+git add -A && git commit -m "Pipecast in the AUR" && git push
 ```
+
+The address in a commit is there for everybody to see, hence the third line.
 
 ## A new release
 
