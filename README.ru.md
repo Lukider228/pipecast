@@ -62,6 +62,24 @@ cd pipecast/packaging/aur/pipecast-git
 makepkg -si
 ```
 
+Или через `paru`: он берёт рецепты из любого репозитория. Это в конец
+`/etc/paru.conf`:
+
+```ini
+[pipecast]
+Url = https://github.com/Lukider228/pipecast
+Path = packaging/aur/pipecast-git
+SkipReview
+```
+
+```bash
+paru -Sy --pkgbuilds && paru -S --pkgbuilds pipecast-git
+```
+
+Та же команда потом и обновит. `SkipReview` нужен потому, что иначе `paru`
+предложит просмотреть весь исходный код; сам рецепт
+[короткий](packaging/aur/pipecast-git/PKGBUILD). В AUR пакета пока нет.
+
 Запусти Pipecast из меню: он скажет, что виртуального микрофона ещё нет, и
 предложит его поставить. Root для этого не нужен, PipeWire не
 перезапускается. [Глобальные клавиши](#горячие-клавиши) включаются отдельно.

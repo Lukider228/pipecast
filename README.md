@@ -62,6 +62,24 @@ cd pipecast/packaging/aur/pipecast-git
 makepkg -si
 ```
 
+Or with `paru`, which takes recipes from any repository. This goes at the end of
+`/etc/paru.conf`:
+
+```ini
+[pipecast]
+Url = https://github.com/Lukider228/pipecast
+Path = packaging/aur/pipecast-git
+SkipReview
+```
+
+```bash
+paru -Sy --pkgbuilds && paru -S --pkgbuilds pipecast-git
+```
+
+The same command brings it up to date later. `SkipReview` is there because `paru`
+would otherwise show the whole source for review; the recipe itself is
+[short](packaging/aur/pipecast-git/PKGBUILD). There is no package in the AUR yet.
+
 Start Pipecast from the menu: it says that there is no virtual microphone yet
 and offers to set it up. No root is needed for that, and PipeWire is not
 restarted. The [global keys](#hotkeys) are switched on apart.

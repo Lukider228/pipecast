@@ -8,7 +8,8 @@ url='https://github.com/Lukider228/pipecast'
 license=('GPL-3.0-or-later')
 depends=(
   'ffmpeg'
-  'gcc-libs'
+  'libgcc'
+  'libstdc++'
   'glibc'
   'hicolor-icon-theme'
   'kconfig'

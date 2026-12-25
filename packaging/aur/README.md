@@ -7,8 +7,11 @@
 
 ## Publishing to the AUR
 
-An account on <https://aur.archlinux.org> with an SSH key in its profile, and
-then once per package:
+An account on <https://aur.archlinux.org> with an SSH key in its profile. On
+2026-12-26 registration was closed to everybody, with no date for its return; until
+then the README tells how to install straight from here.
+
+Then once per package:
 
 ```bash
 git clone ssh://aur@aur.archlinux.org/pipecast-git.git
