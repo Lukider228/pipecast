@@ -5,6 +5,7 @@
 #include "core/Settings.h"
 #include "core/SingleInstance.h"
 #include "core/SoundLibrary.h"
+#include "ui/Icons.h"
 #include "ui/MainWindow.h"
 #include "ui/Theme.h"
 
@@ -20,6 +21,7 @@
 #include <QLockFile>
 #include <QMessageBox>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QTranslator>
 
 namespace {
@@ -129,14 +131,18 @@ int main(int argc, char **argv)
                      KAboutLicense::GPL_V3);
     KAboutData::setApplicationData(about);
 
-    QApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("pipecast")));
+    // Before the first window: a window shown in one look and repainted in
+    // another is a flash in the face at every start.
+    sp::Theme::set(settings.theme());
+    sp::Theme::setAccent(QColor::fromString(settings.accent()));
+    sp::Theme::setIconColour(QColor::fromString(settings.iconColour()));
+    sp::Theme::apply(app);
 
-    // The scheme is picked before the styles: the sheet is built around
-    // its colour.
-    sp::Theme::setScheme(settings.colorScheme());
-    app.setStyleSheet(sp::Theme::applicationStyleSheet());
-    app.setPalette(sp::Theme::tunedPalette(app.palette()));
-
+    // Made here rather than complained about: the first thing a new user sees
+    // must not be "the folder is not there" about a folder nobody has chosen.
+    if (!settings.hasSoundFolder()) {
+        QDir().mkpath(settings.soundFolder());
+    }
     sp::SoundLibrary library;
     library.setRootPath(settings.soundFolder());
 
@@ -158,6 +164,8 @@ int main(int argc, char **argv)
 
     sp::MainWindow window(&settings, &library, &engine, &decoder, &virtualMic, &graph);
     window.show();
+    // An update has put the shipped icon back over the chosen one.
+    QTimer::singleShot(0, &window, [] { sp::Icons::publish(); });
 
     sp::SingleInstance instance;
     QObject::connect(&instance, &sp::SingleInstance::showRequested,

@@ -5,6 +5,7 @@
 #include <QHash>
 #include <QObject>
 #include <QString>
+#include <QTimer>
 
 namespace sp {
 
@@ -16,8 +17,11 @@ class Settings : public QObject {
 
 public:
     explicit Settings(QObject *parent = nullptr);
+    ~Settings() override;
 
     QString soundFolder() const;
+    /// Whether somebody has chosen it, as opposed to it being the usual one.
+    bool    hasSoundFolder() const;
     void setSoundFolder(const QString &path);
 
     /// The volume of what the person on the other end hears (0.0…2.0).
@@ -76,11 +80,6 @@ public:
     int speechRate() const;
     void setSpeechRate(int wordsPerMinute);
 
-    /// Whether the speech bar was open. Opening it again at every start
-    /// is an extra move for someone who uses it all the time.
-    bool speechBarOpen() const;
-    void setSpeechBarOpen(bool open);
-
     /// The chosen synthesis voice.
     QString speechVoice() const;
     void setSpeechVoice(const QString &id);
@@ -125,15 +124,34 @@ public:
     int catalogVolume() const;
     void setCatalogVolume(int percent);
 
-    /// The tile style: "rows" is full-width rows, "squares" is squares
-    /// with pictures. An unknown value falls back to rows.
-    QString tileStyle() const;
-    void setTileStyle(const QString &style);
+    /// How the sounds are shown: "tiles", or "rows" across the whole width.
+    /// An unknown value means tiles.
+    QString soundView() const;
+    void setSoundView(const QString &view);
 
-    /// The colour scheme, an id from Theme::schemes(). An unknown value
-    /// silently returns to the default.
-    QString colorScheme() const;
-    void setColorScheme(const QString &id);
+    /// The theme, an id from Theme::looks(). An unknown value silently means
+    /// the first one.
+    QString theme() const;
+    void setTheme(const QString &id);
+    /// An accent of one's own, "#rrggbb"; empty means the theme's.
+    QString accent() const;
+    void setAccent(const QString &color);
+    /// The colour of the program's icon; empty means like the accent.
+    QString iconColour() const;
+    void setIconColour(const QString &color);
+
+    /// Whether a sound that has just arrived is brought to the loudness of its
+    /// neighbours. Recordings from the net differ by 20 dB and more, and
+    /// turning each one down by hand was what adding a sound mostly consisted
+    /// of.
+    bool levelNewSounds() const;
+    void setLevelNewSounds(bool on);
+
+    /// The colour of every category, as a number of a hue. Remembered: a
+    /// category is recognised by it, and a colour worked out from its place in
+    /// the list would jump at every rearrangement.
+    QHash<QString, int> categoryHues() const;
+    void setCategoryHues(const QHash<QString, int> &hues);
 
     /// Whether closing the window leaves the program in the tray, with the
     /// keys and the relay working.
@@ -157,12 +175,29 @@ public:
     QHash<QString, QString> hotkeyBindings() const;
     void setHotkeyBindings(const QHash<QString, QString> &bindings);
 
+    /// Give a key to an action; an empty combination takes the key away.
+    /// Returns the action that had this key before, if any: one key does one
+    /// thing, otherwise a press would do two at once with nothing to tell why.
+    QString bindKey(const QString &actionId, const QString &combo);
+
 Q_SIGNALS:
+    void hotkeysChanged();
     void volumesChanged();
     void soundFolderChanged();
 
 private:
+    /// Have the changes written to the disk, once, a moment after the last of
+    /// them.
+    ///
+    /// A write waits for the disk: 44 ms in the middle, 122 at worst, measured,
+    /// and the whole interface waits with it. A volume slider used to make a
+    /// hundred of them on its way across, and opening a category stumbled over
+    /// one just as its tiles began to move.
+    void store();
+    void storeNow();
+
     KSharedConfig::Ptr m_config;
+    QTimer             m_storeTimer;
     bool               m_nuclear = false;
 };
 

@@ -19,8 +19,13 @@ inline constexpr int kChannels   = 2;
 inline constexpr int kPeakBlock = 512;
 
 struct Peak {
-    int16_t min;
-    int16_t max;
+    int16_t  min;
+    int16_t  max;
+    /// The effective level of the block. The extremes say how far the wave
+    /// reaches; this says how loud it is to the ear. A recording mastered to
+    /// the limit touches the ceiling all the way through, and by its extremes
+    /// alone it would be a solid bar.
+    uint16_t rms;
 };
 
 /// A decoded sound held in memory.

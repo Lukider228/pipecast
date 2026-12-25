@@ -36,8 +36,8 @@ struct AudioApp {
 ///              └→ pipecast_broadcast → pipecast_mic_sink → microphone
 ///     Discord ─X  (excluded — speakers only)
 ///
-/// The bus volume follows the system one, so the other end hears exactly
-/// what you hear: turn it down to 40 % and they get 40 %.
+/// Nothing is on the air when the program starts, whatever was there before.
+/// What was is remembered only to be brought back in one go, from the tray.
 class BroadcastRouter : public QObject {
     Q_OBJECT
 
@@ -70,6 +70,19 @@ public:
 
     void setAllowed(const QString &key, bool allowed);
     bool isAllowed(const QString &key) const;
+
+    /// Let the others hear this program, or stop it. That is the whole of it:
+    /// the first program switches the relay on, the last one switches it off.
+    ///
+    /// There used to be two steps, choosing the programs and going on the air,
+    /// and a program could be switched on and unheard at the same time. Nobody
+    /// could tell from the page which of the two it was.
+    void setOnAir(const QString &key, bool on);
+    bool isOnAir(const QString &key) const { return m_enabled && m_allowed.contains(key); }
+    /// The programs that are being heard, or would be if they made a sound.
+    QStringList onAir() const;
+    /// Whether there is anything to bring back by setEnabled(true).
+    bool hasLast() const { return !m_allowed.isEmpty(); }
 
 Q_SIGNALS:
     void appsChanged();

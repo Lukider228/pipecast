@@ -32,9 +32,12 @@ inline QString formatClock(qint64 ms)
 /// The length of a recording. Empty while it is still unknown: showing
 /// "0:00" where the length simply has not been read yet is lying with a
 /// number.
+///
+/// Never "0:00" either: half of the memes are shorter than a second, and that
+/// says there is nothing there.
 inline QString formatDuration(qint64 ms)
 {
-    return ms > 0 ? formatClock(ms) : QString();
+    return ms > 0 ? formatClock(ms < 500 ? 500 : ms) : QString();
 }
 
 /// The position inside a recording. Here zero is a legitimate value: the

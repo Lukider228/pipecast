@@ -78,13 +78,34 @@ public:
     /// The root one cannot be renamed.
     bool renameCategory(const QString &oldName, const QString &newName, QString *error = nullptr);
 
-    /// The tab order set by the user. Categories not listed here come
-    /// after the listed ones, in alphabetical order.
+    /// How the root folder is written in a saved order. Its name on the screen
+    /// is translated, and an order must survive a change of language.
+    static QString rootToken() { return QStringLiteral("."); }
+
+    /// The order set by the user, the root folder among the rest as
+    /// rootToken(). Categories not listed here come after the listed ones, in
+    /// alphabetical order; a root that is not listed comes first.
     void setCategoryOrder(const QStringList &order);
     QStringList categoryOrder() const { return m_categoryOrder; }
 
+    /// Create an empty category, that is, a subfolder.
+    bool createCategory(const QString &name, QString *error = nullptr);
+
+    /// Move a sound's file to the trash. Returns where it went, or nothing if
+    /// it did not work. The settings are kept: putBack() returns the sound
+    /// exactly as it was.
+    QString moveToTrash(int soundIndex);
+    bool putBack(const QString &trashed, const QString &path);
+
+    /// The sounds nothing was known about until now, since the last time this
+    /// was asked.
+    QStringList takeNewcomers();
+
     /// Save the user's settings to disk.
     void save() const;
+    /// The same, once the hand has let go: a slider changes its value a hundred
+    /// times on its way, and every write waits for the disk.
+    void saveSoon() { m_saveTimer.start(); }
 
 Q_SIGNALS:
     /// Files have been moved by us: old path → new path. Arrives before
@@ -123,9 +144,11 @@ private:
     /// manager would not appear until something was put into it.
     QStringList m_folders;
     QStringList m_categoryOrder;
+    QStringList m_newcomers;
 
     QFileSystemWatcher m_watcher;
     QTimer             m_rescanTimer;
+    QTimer             m_saveTimer;
 };
 
 } // namespace sp

@@ -2,9 +2,11 @@
 
 #include <KConfigGroup>
 
+#include <QFileInfo>
 #include <QDir>
 #include <QFile>
 #include <QStandardPaths>
+#include <kconfig_version.h>
 
 #include <algorithm>
 
@@ -13,8 +15,19 @@ namespace {
 
 constexpr const char *kGroup = "General";
 
-/// The default sounds folder.
-const QString kDefaultFolder = QStringLiteral("/data/soundpad");
+/// Where the sounds are until somebody has said where.
+QString defaultFolder()
+{
+    // The folder this program was written around. Whoever has it has never been
+    // asked about it, and must not find an empty window after an update;
+    // everybody else gets a folder of their own among their music.
+    const QString first = QStringLiteral("/data/soundpad");
+    if (QFileInfo(first).isDir()) {
+        return first;
+    }
+    const QString music = QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
+    return (music.isEmpty() ? QDir::homePath() : music) + QStringLiteral("/Pipecast");
+}
 
 float clampVolume(float v)
 {
@@ -44,11 +57,38 @@ Settings::Settings(QObject *parent)
     }
 
     m_config = KSharedConfig::openConfig(QStringLiteral("pipecastrc"));
+
+    m_storeTimer.setSingleShot(true);
+    m_storeTimer.setInterval(300);
+    connect(&m_storeTimer, &QTimer::timeout, this, &Settings::storeNow);
+}
+
+Settings::~Settings()
+{
+    if (m_storeTimer.isActive()) {
+        storeNow();
+    }
+}
+
+void Settings::store() { m_storeTimer.start(); }
+
+void Settings::storeNow()
+{
+#if KCONFIG_VERSION >= QT_VERSION_CHECK(6, 33, 0)
+    m_config->syncNow();
+#else
+    m_config->sync();
+#endif
 }
 
 QString Settings::soundFolder() const
 {
-    return KConfigGroup(m_config, kGroup).readEntry("SoundFolder", kDefaultFolder);
+    return KConfigGroup(m_config, kGroup).readEntry("SoundFolder", defaultFolder());
+}
+
+bool Settings::hasSoundFolder() const
+{
+    return KConfigGroup(m_config, kGroup).hasKey("SoundFolder");
 }
 
 void Settings::setSoundFolder(const QString &path)
@@ -58,7 +98,7 @@ void Settings::setSoundFolder(const QString &path)
     }
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("SoundFolder", path);
-    m_config->sync();
+    store();
     Q_EMIT soundFolderChanged();
 }
 
@@ -71,7 +111,7 @@ void Settings::setMicVolume(float value)
 {
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("MicVolume", static_cast<double>(clampVolume(value)));
-    m_config->sync();
+    store();
     Q_EMIT volumesChanged();
 }
 
@@ -84,7 +124,7 @@ void Settings::setMonitorVolume(float value)
 {
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("MonitorVolume", static_cast<double>(clampVolume(value)));
-    m_config->sync();
+    store();
     Q_EMIT volumesChanged();
 }
 
@@ -97,7 +137,7 @@ void Settings::setVolumesLinked(bool linked)
 {
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("VolumesLinked", linked);
-    m_config->sync();
+    store();
 }
 
 int Settings::memoryBudgetMb() const
@@ -109,7 +149,7 @@ void Settings::setMemoryBudgetMb(int mb)
 {
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("MemoryBudgetMb", std::max(64, mb));
-    m_config->sync();
+    store();
 }
 
 bool Settings::monitorEnabled() const
@@ -121,7 +161,7 @@ void Settings::setMonitorEnabled(bool enabled)
 {
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("MonitorEnabled", enabled);
-    m_config->sync();
+    store();
     Q_EMIT volumesChanged();
 }
 
@@ -134,7 +174,7 @@ void Settings::setSingleSoundMode(bool enabled)
 {
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("SingleSoundMode", enabled);
-    m_config->sync();
+    store();
 }
 
 QString Settings::lastCategory() const
@@ -153,7 +193,7 @@ void Settings::setLastCategory(const QString &category)
 {
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("LastCategory", category);
-    m_config->sync();
+    store();
 }
 
 QStringList Settings::categoryOrder() const
@@ -165,7 +205,7 @@ void Settings::setCategoryOrder(const QStringList &order)
 {
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("CategoryOrder", order);
-    m_config->sync();
+    store();
 }
 
 QByteArray Settings::windowGeometry() const
@@ -177,7 +217,7 @@ void Settings::setWindowGeometry(const QByteArray &geometry)
 {
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("WindowGeometry", geometry);
-    m_config->sync();
+    store();
 }
 
 int Settings::broadcastLevel() const
@@ -193,7 +233,7 @@ void Settings::setBroadcastLevel(int percent)
 {
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("BroadcastLevel", std::clamp(percent, 0, 150));
-    m_config->sync();
+    store();
 }
 
 int Settings::speechRate() const
@@ -207,19 +247,7 @@ void Settings::setSpeechRate(int wordsPerMinute)
 {
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("SpeechRate", std::clamp(wordsPerMinute, 80, 260));
-    m_config->sync();
-}
-
-bool Settings::speechBarOpen() const
-{
-    return KConfigGroup(m_config, kGroup).readEntry("SpeechBarOpen", false);
-}
-
-void Settings::setSpeechBarOpen(bool open)
-{
-    KConfigGroup group(m_config, kGroup);
-    group.writeEntry("SpeechBarOpen", open);
-    m_config->sync();
+    store();
 }
 
 QString Settings::speechVoice() const
@@ -231,7 +259,7 @@ void Settings::setSpeechVoice(const QString &id)
 {
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("SpeechVoice", id);
-    m_config->sync();
+    store();
 }
 
 QStringList Settings::speechHistory() const
@@ -243,7 +271,7 @@ void Settings::setSpeechHistory(const QStringList &phrases)
 {
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("SpeechHistory", phrases);
-    m_config->sync();
+    store();
 }
 
 QStringList Settings::broadcastAllowed() const
@@ -257,7 +285,7 @@ void Settings::setBroadcastAllowed(const QStringList &apps)
 {
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("BroadcastAllowed", apps);
-    m_config->sync();
+    store();
 }
 
 int Settings::catalogVolume() const
@@ -269,33 +297,89 @@ void Settings::setCatalogVolume(int percent)
 {
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("CatalogVolume", std::clamp(percent, 0, 150));
-    m_config->sync();
+    store();
 }
 
-QString Settings::tileStyle() const
+QString Settings::soundView() const
 {
     const QString value = KConfigGroup(m_config, kGroup)
-                              .readEntry("TileStyle", QStringLiteral("rows"));
-    return value == QLatin1String("squares") ? value : QStringLiteral("rows");
+                              .readEntry("SoundView", QStringLiteral("tiles"));
+    return value == QLatin1String("rows") ? value : QStringLiteral("tiles");
 }
 
-void Settings::setTileStyle(const QString &style)
+void Settings::setSoundView(const QString &view)
 {
     KConfigGroup group(m_config, kGroup);
-    group.writeEntry("TileStyle", style);
-    m_config->sync();
+    group.writeEntry("SoundView", view);
+    store();
 }
 
-QString Settings::colorScheme() const
+QString Settings::theme() const
 {
-    return KConfigGroup(m_config, kGroup).readEntry("ColorScheme", QStringLiteral("violet"));
+    return KConfigGroup(m_config, kGroup).readEntry("Theme", QString());
 }
 
-void Settings::setColorScheme(const QString &id)
+QString Settings::accent() const
+{
+    return KConfigGroup(m_config, kGroup).readEntry("Accent", QString());
+}
+
+void Settings::setAccent(const QString &color)
 {
     KConfigGroup group(m_config, kGroup);
-    group.writeEntry("ColorScheme", id);
-    m_config->sync();
+    group.writeEntry("Accent", color);
+    store();
+}
+
+QString Settings::iconColour() const
+{
+    return KConfigGroup(m_config, kGroup).readEntry("IconColour", QString());
+}
+
+void Settings::setIconColour(const QString &color)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("IconColour", color);
+    store();
+}
+
+void Settings::setTheme(const QString &id)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("Theme", id);
+    store();
+}
+
+bool Settings::levelNewSounds() const
+{
+    return KConfigGroup(m_config, kGroup).readEntry("LevelNewSounds", true);
+}
+
+void Settings::setLevelNewSounds(bool on)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("LevelNewSounds", on);
+    store();
+}
+
+QHash<QString, int> Settings::categoryHues() const
+{
+    const KConfigGroup group(m_config, "CategoryHues");
+    QHash<QString, int> result;
+    for (const QString &category : group.keyList()) {
+        result.insert(category, group.readEntry(category, 0));
+    }
+    return result;
+}
+
+void Settings::setCategoryHues(const QHash<QString, int> &hues)
+{
+    m_config->deleteGroup("CategoryHues");
+    KConfigGroup group(m_config, "CategoryHues");
+    for (auto it = hues.constBegin(); it != hues.constEnd(); ++it) {
+        group.writeEntry(it.key(), it.value());
+    }
+    store();
 }
 
 bool Settings::keepInTray() const
@@ -307,7 +391,7 @@ void Settings::setKeepInTray(bool keep)
 {
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("KeepInTray", keep);
-    m_config->sync();
+    store();
 }
 
 bool Settings::trayNoticeShown() const
@@ -319,7 +403,7 @@ void Settings::setTrayNoticeShown(bool shown)
 {
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("TrayNoticeShown", shown);
-    m_config->sync();
+    store();
 }
 
 QString Settings::language() const
@@ -331,7 +415,7 @@ void Settings::setLanguage(const QString &code)
 {
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("Language", code);
-    m_config->sync();
+    store();
 }
 
 bool Settings::numpadNeedsNumLock() const
@@ -343,7 +427,7 @@ void Settings::setNumpadNeedsNumLock(bool required)
 {
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("NumpadNeedsNumLock", required);
-    m_config->sync();
+    store();
 }
 
 QHash<QString, QString> Settings::hotkeyBindings() const
@@ -373,7 +457,29 @@ void Settings::setHotkeyBindings(const QHash<QString, QString> &bindings)
             group.writeEntry(it.key(), it.value());
         }
     }
-    m_config->sync();
+    store();
+    Q_EMIT hotkeysChanged();
+}
+
+QString Settings::bindKey(const QString &actionId, const QString &combo)
+{
+    QHash<QString, QString> bindings = hotkeyBindings();
+    QString before;
+    if (combo.isEmpty()) {
+        bindings.remove(actionId);
+    } else {
+        for (auto it = bindings.begin(); it != bindings.end();) {
+            if (it.value() == combo && it.key() != actionId) {
+                before = it.key();
+                it = bindings.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        bindings.insert(actionId, combo);
+    }
+    setHotkeyBindings(bindings);
+    return before;
 }
 
 } // namespace sp

@@ -1,41 +1,54 @@
 #pragma once
 
-#include "audio/AudioData.h"
+#include "playback/Player.h"
+#include "ui/PlayerBar.h"
+#include "ui/Sidebar.h"
 
+#include <QElapsedTimer>
 #include <QHash>
-#include <QList>
 #include <QMainWindow>
 #include <QStringList>
 
+#include <functional>
+
 class QLabel;
-class QLineEdit;
-class QTimer;
-class QToolButton;
-class QSlider;
-class QStackedWidget;
+class QVBoxLayout;
 
 namespace sp {
 
+class AirPage;
 class AudioEngine;
-class BroadcastPage;
 class BroadcastRouter;
-class CatalogWindow;
-class CategoryBar;
+class CatalogPage;
+class Choice;
 class DecodeManager;
+class Glow;
+class HazardTape;
 class HotkeyClient;
+class MasterVolume;
+class PageStack;
 class PipeWireGraph;
+class SearchField;
 class Settings;
+class SettingsPage;
 class Sound;
-class Speech;
-class TrayIcon;
-class UpdateChecker;
 class SoundGrid;
 class SoundLibrary;
+class SoundPanel;
+class Speech;
+class SpeechPage;
+class Timeline;
+class Toast;
+class TrayIcon;
+class UpdateChecker;
 class VirtualMic;
-class VolumePanel;
-class WaveformWidget;
+class WaveCache;
 
-/// The main window.
+/// The main window: the places on the left, the open one beside them, and
+/// under both the timeline with what is playing.
+///
+/// It introduces the parts to one another and holds no sound of its own: what
+/// plays is the Player's business, what there is to play the SoundLibrary's.
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
@@ -51,199 +64,163 @@ public:
     /// End the program, as opposed to closing the window.
     void quit();
 
+    void openPlace(Place place);
+    Player *player() const { return m_player; }
+
 protected:
-    /// Catches the arrows in the speech bar: QLineEdit itself knows
-    /// nothing about the history.
-    bool eventFilter(QObject *watched, QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
     void showEvent(QShowEvent *event) override;
     void hideEvent(QHideEvent *event) override;
+    void changeEvent(QEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dropEvent(QDropEvent *event) override;
 
 private Q_SLOTS:
-    void playSelected();
-    void stopAll();
-    void togglePause();
-
-    void onTick();
     void onShortcutActivated(const QString &id);
     void onVirtualMicStatusChanged();
-
-    void setEditMode(bool on);
-    void renameSound(const QString &path);
-    void speakTyped();
-    void moveSoundToCategory(const QString &path);
-    void onPathsMoved(const QHash<QString, QString> &moved);
     void onLibraryChanged();
-
-    void createCategory();
-    void onCategoryRenameRequested(const QString &category);
-    void onCategoryMoveRequested(const QString &category, int delta);
-
-    void onScrubbed(qint64 positionMs, bool finished);
-    void onCueActivated(int cueIndex);
-    void onCueAddRequested(qint64 positionMs);
-    void onCueRemoveRequested(int cueIndex);
-    void onCueRenameRequested(int cueIndex);
-    void onCueSetDefaultRequested(int cueIndex);
+    void onPathsMoved(const QHash<QString, QString> &moved);
 
 private:
+    // --- putting it together ---
     void buildUi();
-    void connectSignals();
+    void connectParts();
+    void connectPanel();
+    void connectTimeline();
+    void connectCatalog();
     void restoreState();
     void registerShortcuts();
     void buildTray();
+    void arrange();
+    void placeVolume();
+
+    // --- the library ---
+    void refreshCategories();
+    void refreshGrid(bool fresh = false);
+    QString folderOf(const QString &category) const;
+    int  hueOf(const QString &category) const;
+    void assignHues();
+    void importFiles(const QStringList &files, const QString &category);
+    // By value, all of them: they are called with m_selected, and that is
+    // cleared or changed before they are done. "Undo" after the Delete key did
+    // not know any more what to put back.
+    bool moveSoundTo(QString path, const QString &category);
+    void renameSound(QString path, const QString &name);
+    void removeSound(QString path);
+    void changeSound(QString path, const std::function<void(Sound &)> &change);
+    void setGain(QString path, int percent);
+    void setPicture(QString path, const QString &file);
+    void choosePicture(QString path);
+    void showFile(QString path);
+    void listenAlone(QString path);
+    /// Wherever the name of the selected sound can be written over.
+    void renameHere();
+    void welcomeNewcomers();
+    void levelNewcomers();
+
+    // --- what is in the timeline ---
+    /// Select a sound: it goes into the timeline, and nothing is heard.
+    void select(QString path);
+    /// Decide what the timeline shows: a phrase or a preview while there is
+    /// one, otherwise the selected sound.
+    void refreshShown();
+    void refreshBar();
+    void refreshPanel();
+    void playShown();
+    void followPlayer();
+
+    // --- menus, keys, messages ---
+    /// At this point, or, for the button in the bar, ending at it.
+    void openSoundMenu(QString path, const QPoint &globalPos, bool above = false);
+    void openMarkMenu(int index, const QPoint &globalPos);
+    void askForKey(QString path);
+    void stopAskingForKey();
+    QString keyOf(const QString &path) const;
+    void applyKeys();
+    /// `finished`: false while a colour is still being dragged about.
+    void changeLook(const std::function<void()> &change, bool finished);
+    void setOverdrive(bool on);
+    /// How loud it is just now, for what the window does under the overdrive.
+    void burn(qreal level);
+    void stopBurning();
     void checkForUpdates();
-    /// Whether anyone can see the relay page right now.
     void updateWatching();
-    /// Reread the pass-through key bindings and hand them to the service.
-    void applyHotkeyBindings();
-    /// Start the main tick if it is stopped. The tick is only needed
-    /// while something is sounding or the waveform is still being drawn.
-    void ensureTicking();
-    /// The readable name of this sound's key, for the caption on the tile.
-    QString shortcutLabelFor(const QString &soundPath) const;
-    /// Rebuild the grid's contents from the current category and search.
-    void refreshGrid();
-    void updateCategoryBar();
 
-    /// Show the sound selected in the grid in the waveform. An empty path
-    /// puts the waveform away.
-    void showSound(const QString &path);
+    Settings      *m_settings   = nullptr;
+    SoundLibrary  *m_library    = nullptr;
+    AudioEngine   *m_engine     = nullptr;
+    DecodeManager *m_decoder    = nullptr;
+    VirtualMic    *m_virtualMic = nullptr;
+    PipeWireGraph *m_graph      = nullptr;
 
-    /// Start a sound from the given position. −1 means from its own cue
-    /// point.
-    void playSound(const QString &path, qint64 positionMs = -1);
+    Player          *m_player  = nullptr;
+    WaveCache       *m_waves   = nullptr;
+    Speech          *m_speech  = nullptr;
+    BroadcastRouter *m_router  = nullptr;
+    /// Global keys. There is one mechanism: our own pipecast-hotkeyd service.
+    /// The xdg portal takes the key for itself, which makes typing with it
+    /// impossible, and individual sounds cannot be bound through it.
+    HotkeyClient    *m_hotkeys = nullptr;
+    TrayIcon        *m_tray    = nullptr;
+    UpdateChecker   *m_updates = nullptr;
 
-    /// Put a sound's file into another category. Says why if it cannot.
-    bool moveSoundTo(const QString &path, const QString &target);
+    QWidget      *m_trouble = nullptr;
+    QLabel       *m_troubleText = nullptr;
+    Sidebar      *m_sidebar = nullptr;
+    MasterVolume *m_volume = nullptr;
+    /// Stands in for the sidebar when the window is too narrow for both.
+    QWidget      *m_placesRow = nullptr;
+    QVBoxLayout  *m_placesLayout = nullptr;
+    Choice       *m_places = nullptr;
+    PageStack    *m_screens = nullptr;
+    QWidget      *m_main = nullptr;
+    HazardTape   *m_tape = nullptr;
+    Glow         *m_glow[2] = {};
+    PageStack    *m_pages = nullptr;
+    QWidget      *m_soundsPage = nullptr;
+    SearchField  *m_search = nullptr;
+    Button       *m_add = nullptr;
+    SoundGrid    *m_grid = nullptr;
+    SoundPanel   *m_panel = nullptr;
+    CatalogPage  *m_catalog = nullptr;
+    SpeechPage   *m_speechPage = nullptr;
+    AirPage      *m_airPage = nullptr;
+    SettingsPage *m_settingsPage = nullptr;
+    Timeline     *m_timeline = nullptr;
+    PlayerBar    *m_bar = nullptr;
+    Toast        *m_toast = nullptr;
 
-    /// Whether the relay is open rather than the soundboard.
-    bool relayOpen() const;
-
-    void applyVolumes();
-    void openSettings();
-    void openCatalog();
-    void refreshCurrentSound();
-
-    Settings        *m_settings   = nullptr;
-    SoundLibrary    *m_library    = nullptr;
-    AudioEngine     *m_engine     = nullptr;
-    DecodeManager   *m_decoder    = nullptr;
-    VirtualMic      *m_virtualMic = nullptr;
-    PipeWireGraph   *m_graph      = nullptr;
-    /// Global keys. There is one mechanism: our own pipecast-hotkeyd
-    /// service. The xdg portal was deliberately removed from here — it
-    /// takes the key for itself, which makes typing with it impossible,
-    /// and individual sounds cannot be bound through it.
-    HotkeyClient    *m_hotkeys    = nullptr;
-    TrayIcon        *m_tray       = nullptr;
-    UpdateChecker   *m_updates    = nullptr;
-    /// The window is closing for good rather than into the tray.
-    bool             m_quitting   = false;
-
-    QStackedWidget *m_pages        = nullptr;
-    BroadcastPage  *m_broadcast    = nullptr;
-    BroadcastRouter *m_router      = nullptr;
-    QToolButton    *m_modeButton   = nullptr;
-    QToolButton    *m_addButton    = nullptr;
-    QToolButton    *m_folderButton = nullptr;
-    QToolButton    *m_catalogButton = nullptr;
-    CatalogWindow  *m_catalog      = nullptr;
-    QWidget        *m_bottomBar    = nullptr;
-    QWidget        *m_topSpacer    = nullptr;
-    SoundGrid      *m_grid         = nullptr;
-    QLineEdit      *m_search       = nullptr;
-    CategoryBar    *m_category     = nullptr;
-    WaveformWidget *m_waveform     = nullptr;
-    QSlider        *m_soundGain    = nullptr;
-    QLabel         *m_soundGainLabel = nullptr;
-    QWidget        *m_waveformArea = nullptr;
-    VolumePanel    *m_volumes      = nullptr;
-    QLabel         *m_micStatus    = nullptr;
-    QLabel         *m_nowPlaying   = nullptr;
-    QToolButton    *m_playPause    = nullptr;
-    QToolButton    *m_editButton   = nullptr;
-    QToolButton    *m_loopButton   = nullptr;
-    QToolButton    *m_speechButton = nullptr;
-    QWidget        *m_speechBar    = nullptr;
-    QLineEdit      *m_speechInput  = nullptr;
-    Speech         *m_speech       = nullptr;
-
-    /// The recent phrases and the position while stepping through them
-    /// with the arrows. −1 means the field currently holds new text rather
-    /// than something out of the history.
-    QStringList m_speechHistory;
-    int         m_speechHistoryPos = -1;
-    /// What had been typed before the history was reached for. It comes
-    /// back with the down arrow: otherwise a phrase typed but not yet
-    /// spoken would vanish at one accidental press.
-    QString     m_speechDraft;
-    QTimer         *m_tick         = nullptr;
-
-    /// In editing mode tiles are dragged and renamed rather than
-    /// played.
-    bool m_editMode = false;
-
-    /// What is currently shown in the waveform.
-    ///
     /// By path, here and below. An index means a different sound after every
     /// rescan, and a rescan happens whenever anything changes in the folder.
-    QString      m_shownPath;
-    AudioDataPtr m_shownData;
+    QString m_selected;
 
-    /// Something we started and have to notice the end of: the engine has no
-    /// way of reporting it.
-    struct Voice {
-        quint64      id = 0;
-        QString      path;
+    /// Something in the timeline that is not from the library.
+    struct Guest {
+        PlayerBar::Source source = PlayerBar::Source::Nothing;
+        QString      file;
+        QString      title;
         AudioDataPtr data;
-        bool         paused = false;
-
-        /// Whether the realtime thread has picked the voice up yet.
-        ///
-        /// Between play() and the engine's first quantum there is no
-        /// position yet, and the interface's timer took that for "the sound
-        /// has finished" — silencing it right after it started. That is
-        /// where "pressed it and there is no sound" on roughly every sixth
-        /// press came from.
-        bool         started = false;
-        /// When it was started — it is how we decide that it never started
-        /// at all.
-        qint64       startedAt = 0;
     };
+    Guest   m_guest;
+    /// What the timeline was last told to show, so that it is not told again.
+    QString m_inTimeline;
+    quint64 m_seenTurn = 0;
+    /// Where to go back to from the settings.
+    Place m_cameFrom = Place::Sounds;
+    /// The arrows have been used since the last letter of the search.
+    bool m_stepped = false;
 
-    /// Start a voice and set the tick going, so that its end is noticed.
-    Voice startVoice(const QString &path, const AudioDataPtr &data, qint64 startFrame,
-                     float gain, bool toMeOnly = false);
-    bool  hasEnded(Voice &voice) const;
-
-    /// The sounds started from the tiles and by keys, in order of starting.
-    /// With "One sound at a time" off there may be several. The last one is
-    /// what the transport shows and controls; when it ends, the transport
-    /// goes back to the one before.
-    QList<Voice> m_playing;
-
-    /// What is currently being previewed "to me only", and the synthesised
-    /// phrase. Kept apart from m_playing: neither occupies the transport.
-    Voice m_previewVoice;
-    Voice m_speechVoice;
-
-    /// Bring the play button, the tiles and the status bar in line with
-    /// m_playing.
-    void updateTransport();
-
-    /// Pick a sound's new volume up in whatever is already sounding.
-    void applyLiveGain(const QString &path, float gain);
-
-    /// Whether the waveform has already been drawn in its finished form.
-    ///
-    /// Repainting ran while the sound was being decoded and stopped at
-    /// exactly the moment the last peaks were written — that is, the final
-    /// picture never reached the screen. The wave looked cut off until you
-    /// moved the cursor over it.
-    bool    m_waveformFinal = false;
+    /// The sound that is waiting for a key to be pressed.
+    QString m_wantsKey;
+    /// When a key was last given to something, see keyPressEvent().
+    QElapsedTimer m_keyGiven;
+    /// Sounds that have just arrived and are to be levelled once measured.
+    QStringList m_toLevel;
+    QHash<QString, int> m_hues;
+    /// The window is closing for good rather than into the tray.
+    bool m_quitting = false;
 };
 
 } // namespace sp

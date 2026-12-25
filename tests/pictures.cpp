@@ -1,0 +1,512 @@
+// Not a test but a camera: photographs the program over sounds made up here.
+//
+//   PIPECAST_PICTURES=<folder> tests/with-private-pipewire.sh build/test-pictures
+//
+// PIPECAST_TRANSLATION=<file.qm> takes them in another language. The rows can
+// be run side by side: "test-pictures take:looks".
+
+#include "support.h"
+
+#include "audio/WaveCache.h"
+#include "input/KeyNames.h"
+#include "ui/CatalogPage.h"
+#include "ui/ColourPicker.h"
+#include "ui/Controls.h"
+#include "ui/MasterVolume.h"
+#include "ui/SearchField.h"
+#include "ui/SettingsPage.h"
+#include "ui/Sidebar.h"
+#include "ui/SpeechPage.h"
+
+#include <QAbstractItemView>
+#include <QMessageBox>
+#include <QProcess>
+#include <QTranslator>
+
+using namespace sp;
+
+class Pictures : public QObject {
+    Q_OBJECT
+
+    using Shape = std::function<double(double)>;
+    static double noise(double t) { return std::sin(t * 9181.7) * std::sin(t * 4781.3 + 1); }
+    static Shape beats(double rate, double decay, double loud)
+    {
+        return [=](double t) { return loud * std::exp(-decay * std::fmod(t * rate, 1.0)) * noise(t); };
+    }
+    static Shape speech(double seed, double loud)
+    {
+        return [=](double t) {
+            const double word = std::max(0.0, std::sin(t * 3.1 + seed)) * std::abs(std::sin(t * 11 + seed * 2));
+            return loud * (t > 15 ? 1.0 : 0.45) * word * noise(t);
+        };
+    }
+
+    static void makeSounds(App &a)
+    {
+        for (const char *c : {"music", "phonk", "TF2 Engi", "TTS"}) {
+            QDir(a.dir.path()).mkdir(QLatin1String(c));
+        }
+        const auto make = [&a](const char *name, int ms, const Shape &f) {
+            writeWav(a.dir.filePath(QString::fromUtf8(name) + QStringLiteral(".wav")), ms, f, 8000);
+        };
+        make("Тарзан", 5600, [](double t) { return 0.7 * std::min(1.0, t * 8) * noise(t); });
+        make("Здравствуйте, это доставка", 1600, speech(0.4, 1.6));
+        make("Vine boom", 1300, beats(0.5, 5, 0.98));
+        make("Vine boom bass boost", 3500, [](double t) { return 1.6 * std::exp(-0.4 * t) * noise(t); });
+        make("Boowomp", 600, beats(3, 4, 0.6));
+        make("Bark fart", 1000, beats(2, 6, 0.6));
+        make("Нет", 1500, beats(0.7, 9, 0.5));
+        make("final_final_2 (1)", 10700, beats(2.5, 1.2, 0.8));
+        make("Ты кто такой?", 13300, speech(2, 1.4));
+        make("Монолог Сизифа-Прайма (Смерть)", 29000, speech(1.3, 1.1));
+        make("Trigger", 1600, beats(4, 2, 0.6));
+        make("Всё на дно", 20000, [](double t) { return 1.4 * (0.6 + 0.4 * std::sin(t)) * noise(t); });
+        make("Сирена корабельная", 24500, [](double t) { return 0.6 * std::max(0.0, std::sin(t * 1.55)) * noise(t); });
+        make("Эль Мачо!", 8800, speech(4, 1.2));
+        make("Аплодисменты в большом зале", 43000, speech(0.1, 0.9));
+        make("Chicken on tree screaming", 5700, beats(0.3, 1, 0.7));
+        make("Fnaf 2 hallway", 10700, beats(6, 1, 0.5));
+        make("music/Betrayal", 60000, beats(1.1, 1.4, 1.0));
+        make("music/Skibidi or not", 50000, beats(2.2, 2, 0.9));
+        make("phonk/Matadora (slowed)", 55000, beats(0.8, 0.9, 1.2));
+        make("TF2 Engi/Этот солдат — шпион", 1600, speech(1, 1.2));
+        make("TTS/Да", 900, speech(1, 1.2));
+        const QString p = QLatin1String(kSoundActionPrefix);
+        const auto path = [&a](const char *name) {
+            return a.dir.filePath(QString::fromUtf8(name) + QStringLiteral(".wav"));
+        };
+        a.settings.setHotkeyBindings({{"stop-all", "82"},
+            {p + path("Тарзан"), "75"}, {p + path("Vine boom"), "71"},
+            {p + path("Vine boom bass boost"), "72"}, {p + path("Boowomp"), "79"},
+            {p + path("Bark fart"), "80"}, {p + path("Сирена корабельная"), "81"},
+            {p + path("Всё на дно"), "76"}});
+        a.settings.setSoundFolder(a.dir.path());
+    }
+
+    QString m_out = qEnvironmentVariable("PIPECAST_PICTURES");
+    QTranslator m_translator;
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        if (m_out.isEmpty()) {
+            QSKIP("set PIPECAST_PICTURES to a folder");
+        }
+        QStandardPaths::setTestModeEnabled(!haveSound());
+        const QString translation = qEnvironmentVariable("PIPECAST_TRANSLATION");
+        if (!translation.isEmpty()) {
+            QVERIFY(m_translator.load(translation));
+            QCoreApplication::installTranslator(&m_translator);
+        }
+    }
+
+    /// The pictures for the README and for the software centres:
+    ///     PIPECAST_PICTURES=data/screenshots … test-pictures showcase
+    /// The names are made up and in English, and the sounds are noise.
+    void showcase()
+    {
+        NEEDS_SOUND;
+        FakeKeyService keys;
+        App app(true, [](App &a) {
+            const auto make = [&a](const char *name, int ms, const Shape &shape) {
+                writeWav(a.file(name), ms, shape, 8000);
+            };
+            for (const char *folder : {"Games", "Memes", "Music", "Voices"}) {
+                QDir(a.dir.path()).mkdir(QLatin1String(folder));
+            }
+            make("Air horn.wav", 2100, [](double t) { return 0.9 * (std::fmod(t, 0.7) < 0.5) * noise(t); });
+            make("Applause.wav", 9400, [](double t) { return 1.1 * std::min(1.0, t) * std::exp(-0.18 * t) * noise(t); });
+            make("Boing.wav", 1300, beats(0.8, 4, 0.9));
+            make("Bruh.wav", 900, speech(1, 1.6));
+            make("Church bell.wav", 14000, beats(0.4, 2.2, 1.1));
+            make("Crickets.wav", 12600, beats(3.2, 5, 0.5));
+            make("Dial-up modem.wav", 27000, [](double t) { return (0.35 + 0.5 * std::abs(std::sin(t * 0.7))) * noise(t); });
+            make("Drum roll.wav", 5200, [](double t) { return std::min(1.3, 0.2 + t * 0.24) * noise(t); });
+            make("Evil laugh.wav", 4300, speech(0.6, 1.8));
+            make("Foghorn.wav", 7700, [](double t) { return 1.2 * std::max(0.0, std::sin(t * 1.3)) * noise(t); });
+            make("Metal pipe falling.wav", 3100, beats(1.2, 3.4, 1.4));
+            make("Record scratch.wav", 1100, beats(3, 2, 1.0));
+            make("Rimshot.wav", 1900, beats(2.1, 7, 1.2));
+            make("Rooster.wav", 2600, speech(2.2, 1.5));
+            make("Sad trombone.wav", 4100, [](double t) { return 1.1 * std::abs(std::sin(t * 3.0)) * std::exp(-0.12 * t) * noise(t); });
+            make("Siren.wav", 15500, [](double t) { return 0.8 * std::max(0.0, std::sin(t * 1.55)) * noise(t); });
+            make("Tarzan yell.wav", 5600, speech(0.2, 1.4));
+            make("Vine boom.wav", 1500, beats(0.5, 5, 1.6));
+            make("Wilhelm scream.wav", 1200, speech(1.1, 1.9));
+            make("Wolf howl.wav", 6300, [](double t) { return 1.2 * std::sin(std::min(M_PI, t * 0.55)) * noise(t); });
+            for (const char *other : {"Games/Game over.wav", "Memes/Nope.wav", "Music/Lo-fi loop.wav", "Voices/Hello there.wav"}) {
+                make(other, 2000, speech(1, 1));
+            }
+            const auto key = [&a](const char *name) { return QLatin1String(kSoundActionPrefix) + a.file(name); };
+            a.settings.setHotkeyBindings({{"stop-all", "82"}, {key("Air horn.wav"), "71"}, {key("Applause.wav"), "72"},
+                {key("Vine boom.wav"), "73"}, {key("Metal pipe falling.wav"), "75"}, {key("Siren.wav"), "76"},
+                {key("Sad trombone.wav"), "77"}, {key("Drum roll.wav"), "79"}});
+            a.settings.setSoundFolder(a.dir.path());
+        });
+        app.window->findChild<QWidget *>(QStringLiteral("trouble"))->hide();
+        app.window->resize(1440, 860);
+        QTRY_VERIFY_WITH_TIMEOUT(!app.find<WaveCache>()->isBusy(), 25000);
+        const auto shot = [&](const char *name) {
+            QCoreApplication::processEvents();
+            QVERIFY(app.window->grab().save(m_out + QLatin1Char('/') + QLatin1String(name) + QStringLiteral(".png")));
+        };
+        const QString siren = app.file("Siren.wav");
+        app.library.find(siren)->setGain(0.7f);
+        app.library.find(siren)->addCuePoint({QStringLiteral("second wave"), 4200});
+        QTest::qWait(500);
+        app.player()->play(app.file("Applause.wav"), 1500);
+        app.player()->play(app.file("Vine boom.wav"));
+        app.player()->play(app.file("Vine boom.wav"));
+        app.player()->play(siren, 8200);
+        QTest::qWait(450);
+        shot("main");
+        app.grid()->setStyle(SoundGrid::Style::Rows);
+        QTest::qWait(450);
+        shot("rows");
+        app.grid()->setStyle(SoundGrid::Style::Tiles);
+        app.player()->stopAll();
+        app.player()->play(app.file("Dial-up modem.wav"), 12000);
+        for (QAbstractButton *b : app.window->findChildren<QAbstractButton *>()) {
+            if (b->text() == QStringLiteral("×6")) {
+                b->click();
+                QTest::qWait(1700);
+                shot("overdrive");
+                b->click();
+            }
+        }
+        app.player()->stopAll();
+        QTest::qWait(700);
+        app.window->resize(1200, 760);
+        app.window->openPlace(Place::Settings);
+        app.find<SettingsPage>()->openSection(SettingsPage::Looks);
+        QTest::qWait(500);
+        shot("settings");
+    }
+
+    void take_data()
+    {
+        QTest::addColumn<QString>("what");
+        for (const char *what : {"sounds", "places", "looks", "shapes", "menus", "catalog", "motion", "site", "overdrive", "screen"}) {
+            QTest::newRow(what) << QString::fromLatin1(what);
+        }
+    }
+
+    void take()
+    {
+        NEEDS_SOUND;
+        QFETCH(QString, what);
+        // Without a desktop there is no icon theme either.
+        QIcon::setThemeSearchPaths({QStringLiteral("/usr/share/icons")});
+        QIcon::setThemeName(QStringLiteral("breeze-dark"));
+        QIcon::setFallbackThemeName(QStringLiteral("hicolor"));
+        FakeKeyService keys;
+        App app(true, &Pictures::makeSounds);
+        app.window->findChild<QWidget *>(QStringLiteral("trouble"))->hide();
+        const auto path = [&](const char *name) {
+            return app.dir.filePath(QString::fromUtf8(name) + QStringLiteral(".wav"));
+        };
+        const auto shot = [&](const QString &name) {
+            QCoreApplication::processEvents();
+            QVERIFY(app.window->grab().save(m_out + QLatin1Char('/') + name + QStringLiteral(".png")));
+        };
+        const auto pick = [&](const QString &file) {
+            app.grid()->setSelectedPath(file);
+            Q_EMIT app.grid()->selectionChanged(file);
+            QTest::qWait(700);
+        };
+        const QString monologue = path("Монолог Сизифа-Прайма (Смерть)");
+        QTRY_VERIFY_WITH_TIMEOUT(!app.find<WaveCache>()->isBusy(), 25000);
+        QTest::qWait(500);
+
+        Sound *sound = app.library.find(monologue);
+        sound->addCuePoint({QStringLiteral("I don't regret a second"), 15600});
+        sound->setDefaultCue(0);
+        sound->setGain(0.35f);
+        pick(monologue);
+
+        if (what == QLatin1String("sounds")) {
+            shot("1-selected");
+            app.player()->play(monologue, 20600);
+            QTest::qWait(400);
+            shot("1-playing");
+            app.player()->stopAll();
+            app.settings.setVolumesLinked(true);
+            app.find<MasterVolume>()->findChild<Button *>()->click(); // for them and for oneself
+            QEnterEvent enter({60, 40}, {60, 40}, {60, 40});
+            QApplication::sendEvent(app.tile(path("Тарзан")), &enter);
+            app.player()->playPrivately(path("Сирена корабельная"), 9000);
+            QTest::qWait(400);
+            shot("1-privately");
+            app.player()->stopAll();
+            app.find<SearchField>()->setText(QStringLiteral("vine"));
+            QTest::qWait(300);
+            shot("1-search");
+        } else if (what == QLatin1String("places")) {
+            app.window->openPlace(Place::Speech);
+            QTest::qWait(350);
+            shot("2-speech-empty");
+            for (const char *phrase : {"привет", "я на минуту отойду, скоро вернусь", "gg wp"}) {
+                Q_EMIT app.find<SpeechPage>()->findChild<QLineEdit *>()->setText(QString::fromUtf8(phrase));
+                QTest::keyClick(app.find<SpeechPage>()->findChild<QLineEdit *>(), Qt::Key_Return);
+                QTest::qWait(250);
+            }
+            shot("2-speech");
+            app.player()->stopAll();
+
+            // Two programs that sound, in this silent PipeWire of ours.
+            QProcess programs[2];
+            const char *names[2] = {"Firefox", "Discord"};
+            for (int i = 0; i < 2; ++i) {
+                programs[i].start(QStringLiteral("pw-play"),
+                    {QStringLiteral("-P"), QStringLiteral("{ application.name = %1 application.process.binary = %2 }")
+                         .arg(QLatin1String(names[i]), QString::fromLatin1(names[i]).toLower()),
+                     path("music/Betrayal")});
+            }
+            app.window->openPlace(Place::Air);
+            QTest::qWait(900);
+            shot("2-air-off");
+            for (QAbstractButton *b : app.window->findChildren<QAbstractButton *>()) {
+                if (b->text() == QLatin1String("Firefox")) {
+                    b->click();
+                }
+            }
+            QTest::qWait(2500);
+            shot("2-air");
+            for (QProcess &p : programs) {
+                p.terminate();
+                p.waitForFinished(1000);
+            }
+            app.window->openPlace(Place::Settings);
+            for (int i = 0; i < 5; ++i) {
+                app.find<SettingsPage>()->openSection(i);
+                QTest::qWait(400);
+                shot(QStringLiteral("2-settings-%1").arg(i));
+                if (i == 2) {
+                    app.window->resize(880, 1080);
+                    QTest::qWait(200);
+                    shot("2-settings-2-whole");
+                    app.window->resize(880, 700);
+                }
+            }
+            app.find<SettingsPage>()->openSection(SettingsPage::Looks);
+            app.window->resize(1920, 1040);
+            QTest::qWait(300);
+            shot("2-settings-3-screen");
+            app.window->resize(430, 700);
+            QTest::qWait(300);
+            shot("2-settings-3-narrow");
+        } else if (what == QLatin1String("catalog")) {
+            FakeSite site;
+            app.window->openPlace(Place::Catalog);
+            QTest::qWait(1200);
+            for (QWidget *w : app.find<CatalogPage>()->findChildren<QWidget *>()) {
+                if (w->accessibleName() == QLatin1String("Windows XP startup")) {
+                    App::press(w, {80, 20});
+                }
+            }
+            QTest::qWait(600);
+            shot("6-catalog");
+            site.status = 403;
+            app.find<CatalogPage>()->search(QStringLiteral("vine boom"));
+            QTest::qWait(600);
+            shot("6-catalog-closed");
+        } else if (what == QLatin1String("motion")) {
+            // Frame by frame: a still shows that a thing has arrived, not that
+            // it travelled.
+            const auto film = [&](const char *name) {
+                for (int frame = 0; frame < 6; ++frame) {
+                    shot(QStringLiteral("7-%1-%2").arg(QLatin1String(name)).arg(frame));
+                    QTest::qWait(30);
+                }
+                QTest::qWait(400);
+            };
+            app.player()->play(path("Тарзан"));
+            film("light");
+            app.player()->stopAll();
+            QTest::qWait(400);
+            auto *side = app.find<Sidebar>();
+            side->setCurrentCategory(QStringLiteral("music"));
+            Q_EMIT side->categoryChanged(QStringLiteral("music"));
+            film("category");
+            app.window->openPlace(Place::Air);
+            film("page");
+            app.window->openPlace(Place::Sounds);
+            side->setCurrentCategory(SoundLibrary::rootCategoryLabel());
+            Q_EMIT side->categoryChanged(SoundLibrary::rootCategoryLabel());
+            QTest::qWait(500);
+            for (QWidget *w : side->findChildren<QWidget *>()) {
+                if (w->accessibleName() == QLatin1String("phonk")) {
+                    App::send(w, QEvent::MouseButtonPress, {60, 18}, Qt::LeftButton, Qt::LeftButton);
+                    for (int step = 0; step < 6; ++step) {
+                        const QPointF at(60, 18 - 14);
+                        QMouseEvent move(QEvent::MouseMove, at, w->mapToGlobal(at), Qt::NoButton,
+                                         Qt::LeftButton, Qt::NoModifier);
+                        QApplication::sendEvent(w, &move);
+                        shot(QStringLiteral("7-drag-%1").arg(step));
+                        QTest::qWait(35);
+                    }
+                    break;
+                }
+            }
+        } else if (what == QLatin1String("site")) {
+            if (!qEnvironmentVariableIsSet("PIPECAST_ONLINE")) {
+                QSKIP("asks the real site three times; set PIPECAST_ONLINE to allow it");
+            }
+            auto *page = app.find<CatalogPage>();
+            app.window->openPlace(Place::Catalog);
+            QTest::qWait(3000);
+            shot("8-site-popular");
+            page->search(QStringLiteral("кот"));
+            QTest::qWait(3000);
+            for (QWidget *w : page->findChildren<QWidget *>()) {
+                if (w->isVisible() && w->height() == 54 && w->x() < 100 && w->y() < 20) {
+                    App::press(w, {80, 20});
+                    break;
+                }
+            }
+            QTRY_VERIFY_WITH_TIMEOUT(app.player()->isPlaying(), 5000);
+            QTest::qWait(400);
+            shot("8-site-playing");
+        } else if (what == QLatin1String("looks")) {
+            int number = 0;
+            for (const Look &l : Theme::looks()) {
+                Theme::set(QLatin1String(l.id));
+                Theme::apply(*qApp);
+                app.player()->play(monologue, 20600);
+                QTest::qWait(350);
+                shot(QStringLiteral("3-%1-%2").arg(++number).arg(QLatin1String(l.id)));
+                app.player()->stopAll();
+            }
+            Theme::set({});
+            Theme::apply(*qApp);
+        } else if (what == QLatin1String("overdrive")) {
+            app.player()->play(monologue, 20600);
+            QTest::qWait(400);
+            for (QAbstractButton *b : app.window->findChildren<QAbstractButton *>()) {
+                if (b->text() == QStringLiteral("×6")) {
+                    b->click();
+                }
+            }
+            for (int frame = 0; frame < 8; ++frame) {
+                shot(QStringLiteral("9-blast-%1").arg(frame));
+                QTest::qWait(25);
+            }
+            QTest::qWait(1300);
+            shot("9-overdrive");
+            app.window->resize(1920, 1040);
+            QTest::qWait(300);
+            shot("9-overdrive-screen");
+            app.window->resize(430, 620);
+            QTest::qWait(300);
+            shot("9-overdrive-narrow");
+        } else if (what == QLatin1String("screen")) {
+            // As wide as a screen, which is how it is mostly used.
+            app.window->resize(1920, 1040);
+            QTest::qWait(400);
+            shot("10-screen-tiles");
+            app.settings.setSingleSoundMode(false);
+            app.player()->play(path("Тарзан"));
+            app.player()->play(path("Сирена корабельная"), 9000);
+            for (int i = 0; i < 3; ++i) {
+                app.player()->play(monologue, 20600 + i * 2500);
+            }
+            QTest::qWait(400);
+            shot("10-screen-many");
+            app.grid()->setStyle(SoundGrid::Style::Rows);
+            QTest::qWait(500);
+            shot("10-screen-rows");
+            app.player()->stopAll();
+            app.window->resize(1280, 800);
+            QTest::qWait(400);
+            shot("10-laptop-rows");
+            app.grid()->setStyle(SoundGrid::Style::Tiles);
+            QTest::qWait(500);
+            shot("10-laptop-tiles");
+        } else if (what == QLatin1String("shapes")) {
+            app.grid()->setStyle(SoundGrid::Style::Rows);
+            app.player()->play(path("Сирена корабельная"), 9000);
+            QTest::qWait(400);
+            QEnterEvent over({60, 20}, {60, 20}, {60, 20});
+            QApplication::sendEvent(app.tile(path("Тарзан")), &over);
+            QTest::qWait(250);
+            shot("4-rows");
+            app.player()->stopAll();
+            app.grid()->setStyle(SoundGrid::Style::Tiles);
+            app.window->resize(430, 620);
+            QTest::qWait(300);
+            shot("4-narrow");
+            app.window->resize(1400, 860);
+            QTest::qWait(300);
+            shot("4-wide");
+        } else {
+            const auto menu = [&](const QString &name, const std::function<void()> &open) {
+                QTimer::singleShot(200, qApp, [&] {
+                    QWidget *popup = QApplication::activePopupWidget();
+                    QVERIFY(popup);
+                    QVERIFY(popup->grab().save(m_out + QLatin1Char('/') + name + QStringLiteral(".png")));
+                    popup->close();
+                });
+                open();
+            };
+            menu(QStringLiteral("5-menu-category"), [&] {
+                for (QWidget *w : app.find<Sidebar>()->findChildren<QWidget *>()) {
+                    if (w->accessibleName() == QLatin1String("music")) {
+                        App::press(w, {18, 18});
+                        return;
+                    }
+                }
+            });
+            menu(QStringLiteral("5-menu-sound"), [&] {
+                App::press(app.tile(path("Тарзан")), {40, 40}, Qt::RightButton);
+            });
+            pick(monologue);
+            menu(QStringLiteral("5-menu-mark"), [&] {
+                Timeline *line = app.timeline();
+                App::press(line, {int(line->width() * 15.6 / 29) + 4, line->height() - 8}, Qt::RightButton);
+            });
+            app.window->openPlace(Place::Settings);
+            app.find<SettingsPage>()->openSection(SettingsPage::Program);
+            QTest::qWait(300);
+            {
+                Choice *language = nullptr;
+                for (Choice *c : app.find<SettingsPage>()->findChildren<Choice *>()) {
+                    language = c->findText(QStringLiteral("English")) >= 0 ? c : language;
+                }
+                QVERIFY(language);
+                language->showPopup();
+                language->view()->setCurrentIndex(language->model()->index(1, 0));
+                QTest::qWait(150);
+                QVERIFY(language->view()->window()->grab().save(m_out + QStringLiteral("/5-list.png")));
+                language->hidePopup();
+            }
+            app.find<SettingsPage>()->openSection(SettingsPage::Looks);
+            QTest::qWait(300);
+            menu(QStringLiteral("5-colour"), [&] {
+                for (QAbstractButton *b : app.find<ColourRow>()->findChildren<QAbstractButton *>()) {
+                    if (b == app.find<ColourRow>()->findChildren<QAbstractButton *>().last()) {
+                        b->click();
+                    }
+                }
+            });
+            app.window->openPlace(Place::Sounds);
+            QTimer::singleShot(250, qApp, [&] {
+                QWidget *box = QApplication::activeModalWidget();
+                QVERIFY(box);
+                QVERIFY(box->grab().save(m_out + QStringLiteral("/5-question.png")));
+                box->close();
+            });
+            QMessageBox::question(app.window.get(), QStringLiteral("Pipecast"),
+                                  QCoreApplication::translate("sp::SettingsPage",
+                "Install the services of the virtual microphone again?\n\n"
+                "The sound will not be interrupted: PipeWire is not restarted."));
+            app.find<Toast>()->say(app.window->tr("\"%1\" is in the trash").arg(QStringLiteral("Тарзан")),
+                                   app.window->tr("Undo"), [] {});
+            QTest::qWait(400);
+            shot("5-toast");
+        }
+    }
+};
+
+QTEST_MAIN(Pictures)
+#include "pictures.moc"

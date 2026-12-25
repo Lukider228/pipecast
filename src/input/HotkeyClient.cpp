@@ -6,6 +6,8 @@
 #include <QLocalSocket>
 #include <QTimer>
 
+#include <unistd.h>
+
 namespace sp {
 
 namespace {
@@ -35,7 +37,11 @@ HotkeyClient::HotkeyClient(QObject *parent)
         // The service restarts by itself, and the socket disappears for a
         // couple of seconds while it does. We wait for it quietly instead
         // of complaining.
-        awaitService();
+        //
+        // Not from in here: Qt is still taking the old connection apart while
+        // it tells about it, and it took the new one apart as well. The next
+        // thing written to it brought the whole program down.
+        QMetaObject::invokeMethod(this, &HotkeyClient::awaitService, Qt::QueuedConnection);
     });
     connect(m_retry, &QTimer::timeout, this, [this] {
         if (m_ready || m_attemptsLeft <= 0 || !serviceInstalled()) {
@@ -56,12 +62,35 @@ HotkeyClient::HotkeyClient(QObject *parent)
 
 QString HotkeyClient::socketPath()
 {
-    return QStringLiteral("/run/pipecast/hotkeyd.sock");
+    // The tests bring a service of their own. Without that they would be
+    // listening to the keyboard of whoever happens to run them.
+    static const QString own = qEnvironmentVariable("PIPECAST_HOTKEYD_SOCKET");
+    return own.isEmpty() ? QStringLiteral("/run/pipecast/hotkeyd.sock") : own;
 }
 
 bool HotkeyClient::serviceInstalled()
 {
     return QFileInfo::exists(socketPath());
+}
+
+namespace {
+/// The unit a package brings. It serves whichever user it is switched on for.
+bool packaged()
+{
+    return QFileInfo::exists(QStringLiteral("/usr/lib/systemd/system/pipecast-hotkeyd@.service"));
+}
+} // namespace
+
+QString HotkeyClient::installCommand()
+{
+    return packaged() ? QStringLiteral("sudo systemctl enable --now pipecast-hotkeyd@%1").arg(getuid())
+                      : QStringLiteral("sudo ./scripts/install-hotkeyd.sh");
+}
+
+QString HotkeyClient::statusCommand()
+{
+    return packaged() ? QStringLiteral("systemctl status pipecast-hotkeyd@%1").arg(getuid())
+                      : QStringLiteral("systemctl status pipecast-hotkeyd");
 }
 
 void HotkeyClient::start()
@@ -227,7 +256,14 @@ void HotkeyClient::handleLine(const QString &line)
     if (line.startsWith(QLatin1String("LEARNED"))) {
         const QStringList parts = line.split(QLatin1Char(' '), Qt::SkipEmptyParts);
         if (parts.size() >= 3) {
-            Q_EMIT keyLearned(parts.at(1).toInt(), parts.at(2).toInt());
+            // Esc is the way out of the question, not an answer to it. The
+            // service does not know that and reports it like any other key.
+            constexpr int kEsc = 1;
+            if (parts.at(1).toInt() == kEsc) {
+                Q_EMIT learnTimedOut();
+            } else {
+                Q_EMIT keyLearned(parts.at(1).toInt(), parts.at(2).toInt());
+            }
         }
         return;
     }

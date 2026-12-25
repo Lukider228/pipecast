@@ -1,78 +1,121 @@
 #pragma once
 
-#include <QString>
+#include "audio/WaveCache.h"
+#include "ui/Motion.h"
+
 #include <QPixmap>
+#include <QString>
 #include <QWidget>
+
+#include <vector>
 
 namespace sp {
 
-/// One sound tile.
+/// What the grid needs to know about a sound to draw it.
+struct GridItem {
+    QString path;
+    QString title;
+    qint64  durationMs = 0;
+    QString key;       ///< "Num 3", empty if none
+    QString imagePath;
+    int     hue = 0;   ///< the colour of its category
+};
+
+/// One sound.
 ///
-/// A real widget rather than something drawn by a delegate: only that way
-/// can a tile be lifted above the rest, dragged along with the cursor and
-/// have its position animated.
+/// A real widget rather than something drawn by a delegate: only that way can
+/// a tile be lifted above the rest, dragged along with the cursor and have its
+/// position animated.
 class SoundTile : public QWidget {
     Q_OBJECT
 
 public:
     explicit SoundTile(QWidget *parent = nullptr);
 
-    void setData(const QString &path, const QString &title,
-                 const QString &duration, bool hasCue);
+    static constexpr int kTileHeight = 86;
+    static constexpr int kRowHeight  = 42;
 
+    void setItem(const GridItem &item);
     /// By value: tiles are reused, and a reference held through a dialog or a
     /// rescan would turn into the path of another sound.
-    QString path() const { return m_path; }
-    const QString &title() const { return m_title; }
+    QString path() const { return m_item.path; }
+    QString title() const { return m_item.title; }
+    QString key() const { return m_item.key; }
+    bool    hasImage() const { return !m_item.imagePath.isEmpty(); }
 
-    void setDuration(const QString &duration);
-    void setGainPercent(int percent);
-    /// The key assigned to this sound, "Num 6" for example. Empty means
-    /// none is assigned. It is visible right on the tile: otherwise
-    /// remembering what is bound to what meant going into the settings.
-    void setShortcut(const QString &text);
+    void setKey(const QString &key);
+    void setDuration(qint64 ms);
+    void setImage(const QString &path);
+    void setWave(const WaveThumbPtr &wave);
 
-    /// The square style: a large button with a picture, the name below.
-    void setSquare(bool square);
-    /// A custom picture. An empty path means the first letter of the name
-    /// is drawn.
-    void setImagePath(const QString &path);
-    bool hasImage() const { return !m_imagePath.isEmpty(); }
-
-    /// Whether the point lands on the key line. In the square style it
-    /// works as an invitation: press it and you are assigning a key,
-    /// without going into a menu.
-    bool isShortcutArea(const QPoint &point) const;
+    /// A row across the whole width instead of a tile.
+    void setRow(bool row);
+    /// How much of a row the names take. The grid knows: all the waves begin on
+    /// one line, right after the names, and not in the middle of the screen.
+    void setNameWidth(int px);
     void setSelected(bool on);
-    void setPlaying(bool on);
+    bool isSelected() const { return m_selected; }
     void setDragging(bool on);
-    void setEditMode(bool on);
 
-    bool isDragging() const { return m_dragging; }
+    enum class Playing { No, ForAll, ForMe };
+    void setPlaying(Playing playing, qreal progress);
+    Playing playing() const { return m_playing; }
+    /// How many times it is sounding at once, one on top of another.
+    void setCopies(int copies);
+    int  copies() const { return m_copies; }
+    /// The theme has changed, and the wave may have to be drawn otherwise.
+    void refreshWave() { rebuildBars(); }
+
+    /// The width of everything in a row but the name and the wave.
+    static constexpr int kRowRest = 150;
+
+    /// What the mouse would press at this point.
+    enum class Tool { None, Listen, Menu };
+    Tool toolAt(const QPoint &point) const;
+    /// Where the button is, for whoever has to press it.
+    QPoint toolCentre(Tool tool) const { return toolRect(tool).center(); }
+
+    /// Come into view after so many milliseconds.
+    void appear(int delayMs);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
     void enterEvent(QEnterEvent *event) override;
     void leaveEvent(QEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
 
 private:
-    QString m_path;
-    QString m_title;
-    QString m_duration;
-    QString m_shortcut;
-    QString m_imagePath;
-    /// The loaded picture. Kept ready rather than read on every repaint:
-    /// the grid repaints on every movement of the mouse.
-    QPixmap m_image;
-    bool    m_square = false;
+    QRect  waveRect() const;
+    QRect  toolRect(Tool tool) const;
+    int    barCount() const;
+    void   rebuildBars();
+    void   paintWave(QPainter &painter, const QColor &done, const QColor &left);
+    void   paintTime(QPainter &painter, const QRect &where, const QColor &ink, const QColor &lamp);
+    const QPixmap &picture();
 
-    int  m_gain     = 100;
-    bool m_hasCue   = false;
-    bool m_selected = false;
-    bool m_playing  = false;
-    bool m_dragging = false;
-    bool m_hovered  = false;
-    bool m_editMode = false;
+    GridItem     m_item;
+    WaveThumbPtr m_wave;
+    std::vector<float> m_bars;
+    QPixmap      m_image;
+    QPixmap      m_scaled;
+    bool         m_row = false;
+    int          m_nameWidth = 200;
+    int          m_copies = 0;
+    bool         m_selected = false;
+    bool         m_dragging = false;
+    Playing      m_playing = Playing::No;
+    /// The colour it lights up in; kept while it fades out again.
+    Playing      m_lastPlaying = Playing::ForAll;
+    qreal        m_progress = 0;
+    Tool         m_overTool = Tool::None;
+
+    Motion m_hover{this};
+    Motion m_light{this, 150};
+    Motion m_ring{this, 120};
+    Motion m_lift{this, 120};
+    Motion m_grow{this, 260};
+    Motion m_appear{this, 170};
 };
 
 } // namespace sp

@@ -52,6 +52,11 @@ public:
     void addCuePoint(const CuePoint &cue);
     void removeCuePoint(int index);
     void renameCuePoint(int index, const QString &name);
+    /// Moves a point along the track and nothing else: the list stays in the
+    /// order it was in, so that an index held while dragging stays true.
+    /// sortCuePoints() puts them back in order when the drag is over.
+    void moveCuePoint(int index, qint64 positionMs);
+    void sortCuePoints();
 
     /// Where to start by default: −1 means from the beginning, otherwise
     /// an index into cuePoints(). This is exactly what saves the manual

@@ -421,13 +421,18 @@ void AudioEngine::drainCommands(Stream &s)
             }
 
             if (slot < 0) {
-                // Every voice is taken — we simply do not accept the new
-                // sound, but the data still goes off for disposal as it
-                // should.
-                if (!s.garbage.push(std::move(c.data))) {
-                    c.data.reset();
+                // Every place is taken. The new sound used to be dropped, and
+                // with it the very press one was listening for. Now it takes
+                // the place of one that is fading out anyway, or else of the
+                // one that has been sounding longest.
+                for (int i = 0; i < kMaxVoices; ++i) {
+                    const Voice &v = s.voices[i];
+                    if (slot < 0 || (v.fadingOut && !s.voices[slot].fadingOut)
+                        || (v.fadingOut == s.voices[slot].fadingOut && v.id < s.voices[slot].id)) {
+                        slot = i;
+                    }
                 }
-                break;
+                endVoice(s, slot);
             }
 
             Voice &v    = s.voices[slot];

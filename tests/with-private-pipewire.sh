@@ -14,7 +14,8 @@ DIR="$(mktemp -d)"
 chmod 700 "$DIR"
 trap 'kill "${WP:-}" "${PW:-}" 2>/dev/null; wait 2>/dev/null; rm -rf "$DIR"' EXIT
 
-mkdir -p "$DIR/config/pipewire/pipewire.conf.d"
+# The trash is only used if the folder it lies in is there.
+mkdir -p "$DIR/config/pipewire/pipewire.conf.d" "$DIR/data" "$DIR/home"
 cat > "$DIR/config/pipewire/pipewire.conf.d/10-test.conf" <<'CONF'
 context.objects = [
   { factory = adapter args = {
@@ -28,7 +29,9 @@ CONF
 
 export XDG_RUNTIME_DIR="$DIR" PIPEWIRE_RUNTIME_DIR="$DIR"
 export XDG_CONFIG_HOME="$DIR/config" XDG_STATE_HOME="$DIR/state" XDG_DATA_HOME="$DIR/data"
+export XDG_CACHE_HOME="$DIR/cache" HOME="$DIR/home"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$DIR/no-bus"
+export PIPECAST_HOTKEYD_SOCKET="$DIR/hotkeyd.sock"
 export PIPECAST_TEST_PIPEWIRE=1 QT_QPA_PLATFORM=offscreen
 unset PIPEWIRE_REMOTE PULSE_SERVER
 

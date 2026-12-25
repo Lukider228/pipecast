@@ -3,6 +3,7 @@
 #include "audio/AudioData.h"
 
 #include <atomic>
+#include <functional>
 #include <string>
 
 struct AVFormatContext;
@@ -45,6 +46,15 @@ public:
     /// nothing.
     void run(const AudioDataPtr &data, const std::atomic<bool> &cancel);
 
+    /// Interleaved stereo frames, piece by piece.
+    using Sink = std::function<void(const int16_t *samples, int frames)>;
+
+    /// Decodes the whole file into `sink` and keeps nothing. For whoever
+    /// needs to look at a sound rather than play it: an hour-long mix takes
+    /// 700 MB as samples and a few kilobytes as a picture.
+    /// Returns false if the work was cancelled.
+    bool pump(const Sink &sink, const std::atomic<bool> &cancel);
+
 private:
     void appendSamples(const AudioDataPtr &data, const int16_t *src, int frames);
     void close();
@@ -62,6 +72,9 @@ private:
     int64_t m_peakBlockPos = 0;
     int16_t m_peakMin = 0;
     int16_t m_peakMax = 0;
+    int64_t m_peakEnergy = 0;
+
+    void publishPeak(const AudioDataPtr &data);
 
     // Where the next frame goes.
     int64_t m_writePos = 0;

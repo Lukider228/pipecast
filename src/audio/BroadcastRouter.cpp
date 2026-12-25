@@ -240,9 +240,52 @@ void BroadcastRouter::rebuild()
 
 // ---------------------------------------------------------------------------
 
+QStringList BroadcastRouter::onAir() const
+{
+    QStringList keys;
+    if (m_enabled) {
+        keys = QStringList(m_allowed.begin(), m_allowed.end());
+        keys.sort(Qt::CaseInsensitive);
+    }
+    return keys;
+}
+
+void BroadcastRouter::setOnAir(const QString &key, bool on)
+{
+    if (on == isOnAir(key)) {
+        return;
+    }
+    if (on) {
+        if (!m_enabled) {
+            // One program has been asked for. Those of last time are not
+            // brought back along with it.
+            m_allowed.clear();
+        }
+        setAllowed(key, true);
+        setEnabled(true);
+    } else if (m_allowed.size() == 1) {
+        setEnabled(false); // and it stays the one to bring back
+    } else {
+        setAllowed(key, false);
+    }
+    Q_EMIT appsChanged(); // also after a refusal: the switch has moved already
+}
+
 QList<AudioApp> BroadcastRouter::apps() const
 {
     QList<AudioApp> result = m_apps.values();
+    // One that is on the air and has just fallen silent stays in the list. A
+    // video that is paused takes its stream away, and with it would go the
+    // only switch by which its owner could stop it from being heard.
+    for (const QString &key : onAir()) {
+        if (!m_apps.contains(key)) {
+            AudioApp silent;
+            silent.key = key;
+            silent.label = key;
+            silent.allowed = true;
+            result.append(silent);
+        }
+    }
     std::sort(result.begin(), result.end(), [](const AudioApp &a, const AudioApp &b) {
         return a.label.localeAwareCompare(b.label) < 0;
     });

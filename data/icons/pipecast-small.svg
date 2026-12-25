@@ -1,22 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
   <title>Pipecast</title>
 
-  <!-- The version for small sizes (16–32 px).
-       At 32 pixels the waveform bars and the cue marker from the main icon
-       collapse into mush, so only the microphone is left here — it is what
-       is recognised first. The shape is larger and the strokes thicker. -->
-
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0"   stop-color="#6C5CE7"/>
-      <stop offset="1"   stop-color="#3B2F9E"/>
-    </linearGradient>
-  </defs>
-
-  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)"/>
-
-  <g fill="#ffffff">
-    <rect x="98" y="44" width="60" height="104" rx="30"/>
-    <path d="M74 122a7 7 0 0 1 14 0 40 40 0 0 0 80 0 7 7 0 0 1 14 0 54 54 0 0 1-47 53.6V194h20a7 7 0 0 1 0 14h-54a7 7 0 0 1 0-14h20v-18.4A54 54 0 0 1 74 122z"/>
+  <!-- The same for 16 to 32 pixels: less air around it and a thicker line. -->
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="#F6BC45"/>
+  <g transform="translate(48.00 48.00) scale(8.0000)" fill="none" stroke="#120D05"
+     stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M10 2.5a2.5 2.5 0 0 0-2.5 2.5v5a2.5 2.5 0 0 0 5 0V5A2.5 2.5 0 0 0 10 2.5ZM4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v3"/>
   </g>
 </svg>

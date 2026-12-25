@@ -509,7 +509,7 @@ int main(int argc, char **argv)
                 // EAGAIN is normal: poll said there was data, another read
                 // took it. Anything else means the device is gone — ENODEV
                 // after an unplug, for instance.
-                if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+                if (errno != EAGAIN && errno != EINTR) {
                     deadDevices.push_back(i);
                 }
                 continue;

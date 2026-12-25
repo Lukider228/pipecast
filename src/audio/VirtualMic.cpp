@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QEventLoop>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QTimer>
 #include <QStandardPaths>
 
@@ -25,6 +26,11 @@ constexpr const char *kPassthrough = "pipecast_passthru_out";
 QString run(const QString &program, const QStringList &args, int timeoutMs = 3000)
 {
     QProcess process;
+    // The answer is read by its words, and on many systems they are translated:
+    // there the list of microphones would simply be empty.
+    QProcessEnvironment plain = QProcessEnvironment::systemEnvironment();
+    plain.insert(QStringLiteral("LC_ALL"), QStringLiteral("C.UTF-8"));
+    process.setProcessEnvironment(plain);
     process.start(program, args);
     if (!process.waitForFinished(timeoutMs)) {
         process.kill();
@@ -109,7 +115,13 @@ bool VirtualMic::setConfiguredSource(const QString &name, QString *error)
         }
         return false;
     }
-    file.write(name.toUtf8() + '\n');
+    const QByteArray line = name.toUtf8() + '\n';
+    if (file.write(line) != line.size() || !file.flush()) {
+        if (error) {
+            *error = QObject::tr("Could not write %1").arg(file.fileName());
+        }
+        return false;
+    }
     return true;
 }
 
@@ -119,13 +131,14 @@ bool VirtualMic::restartBridge(QString *error)
     process.start(QStringLiteral("systemctl"),
                   {QStringLiteral("--user"), QStringLiteral("restart"),
                    QStringLiteral("pipecast-micbridge")});
-    process.waitForFinished(10000);
-
-    if (process.exitCode() != 0) {
+    // Its exit code is zero also when it never ran at all.
+    const bool ran = process.waitForFinished(10000) && process.exitStatus() == QProcess::NormalExit;
+    if (!ran || process.exitCode() != 0) {
         if (error) {
             *error = QString::fromUtf8(process.readAllStandardError()).trimmed();
             if (error->isEmpty()) {
-                *error = QObject::tr("systemctl returned code %1").arg(process.exitCode());
+                *error = ran ? QObject::tr("systemctl returned code %1").arg(process.exitCode())
+                             : process.errorString();
             }
         }
         return false;
@@ -274,7 +287,10 @@ bool VirtualMic::install(const QString &realMicSource, QString *error)
         return fail(tr("The installation hung and was interrupted."));
     }
 
-    if (process.exitCode() != 0) {
+    if (process.error() == QProcess::FailedToStart) {
+        return fail(process.errorString());
+    }
+    if (process.exitCode() != 0 || process.exitStatus() != QProcess::NormalExit) {
         const QString output = QString::fromUtf8(process.readAllStandardError()).trimmed();
         return fail(output.isEmpty()
             ? tr("The install script finished with an error.")

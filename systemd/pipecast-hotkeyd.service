@@ -12,8 +12,7 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-# @UID@ is filled in by scripts/install-hotkeyd.sh at install time: the
-# service talks only to whoever installed it.
+# The number of the one user it talks to.
 ExecStart=/usr/local/libexec/pipecast/pipecast-hotkeyd --uid @UID@
 Restart=always
 RestartSec=2

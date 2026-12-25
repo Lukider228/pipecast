@@ -29,6 +29,10 @@ public:
     /// Whether the service is installed. Checked by the presence of the
     /// socket.
     static bool serviceInstalled();
+    /// What to type to get the service, and to see why it is silent. It is
+    /// brought by a package or by our own script, and called differently.
+    static QString installCommand();
+    static QString statusCommand();
 
     /// The path to the socket — needed by the diagnostics in the settings.
     static QString socketPath();
@@ -46,7 +50,8 @@ public:
 
     /// Ask the service to report the next press — that is how the user
     /// assigns a key, simply by pressing it. The answer arrives as a
-    /// keyLearned() signal, or after 10 seconds as learnTimedOut().
+    /// keyLearned() signal, or after 10 seconds, or on Esc, as
+    /// learnTimedOut().
     void learnKey();
     void cancelLearn();
 

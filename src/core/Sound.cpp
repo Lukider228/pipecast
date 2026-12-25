@@ -4,6 +4,8 @@
 #include <QJsonArray>
 
 #include <algorithm>
+#include <utility>
+#include <vector>
 
 namespace sp {
 
@@ -38,11 +40,37 @@ Sound::Sound(const QString &filePath)
 void Sound::addCuePoint(const CuePoint &cue)
 {
     m_cuePoints.append(cue);
+    sortCuePoints();
+}
 
-    // Keep the points in the order they occur in the track: that way they
-    // are convenient to step through and to draw on the waveform.
-    std::sort(m_cuePoints.begin(), m_cuePoints.end(),
-              [](const CuePoint &a, const CuePoint &b) { return a.positionMs < b.positionMs; });
+void Sound::moveCuePoint(int index, qint64 positionMs)
+{
+    if (index >= 0 && index < m_cuePoints.size()) {
+        m_cuePoints[index].positionMs = std::max<qint64>(0, positionMs);
+    }
+}
+
+void Sound::sortCuePoints()
+{
+    // Kept in the order they occur in the track: that way they are convenient
+    // to step through and to draw on the waveform. The default start is an
+    // index into the list, so it has to follow its point: a new mark placed
+    // before it used to take its place, and the sound silently began from
+    // somewhere else.
+    const bool hasDefault = m_defaultCue >= 0 && m_defaultCue < m_cuePoints.size();
+    std::vector<std::pair<CuePoint, bool>> points;
+    for (int i = 0; i < m_cuePoints.size(); ++i) {
+        points.emplace_back(m_cuePoints.at(i), hasDefault && i == m_defaultCue);
+    }
+    std::stable_sort(points.begin(), points.end(), [](const auto &a, const auto &b) {
+        return a.first.positionMs < b.first.positionMs;
+    });
+    for (int i = 0; i < m_cuePoints.size(); ++i) {
+        m_cuePoints[i] = points[size_t(i)].first;
+        if (points[size_t(i)].second) {
+            m_defaultCue = i;
+        }
+    }
 }
 
 void Sound::removeCuePoint(int index)

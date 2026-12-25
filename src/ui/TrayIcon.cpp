@@ -1,5 +1,8 @@
 #include "ui/TrayIcon.h"
 
+#include "ui/Icons.h"
+#include "ui/Theme.h"
+
 #include <QAction>
 #include <QIcon>
 #include <QMenu>
@@ -9,21 +12,13 @@
 namespace sp {
 namespace {
 
-QIcon baseIcon()
-{
-    // The second name is for a copy run from the build folder, with its own
-    // icon not installed yet: an empty icon would be an invisible one.
-    return QIcon::fromTheme(QStringLiteral("pipecast"),
-                            QIcon::fromTheme(QStringLiteral("audio-input-microphone")));
-}
-
 /// The same icon with a green dot — the same green as the lamp on the relay
 /// page.
 QIcon onAirIcon()
 {
     QIcon result;
     for (const int size : {16, 22, 24, 32, 48, 64}) {
-        QPixmap pixmap = baseIcon().pixmap(QSize(size, size), 1.0);
+        QPixmap pixmap = Icons::logo().pixmap(QSize(size, size), 1.0);
         if (pixmap.isNull()) {
             continue;
         }
@@ -45,7 +40,7 @@ QIcon onAirIcon()
         painter.end();
         result.addPixmap(pixmap);
     }
-    return result.isNull() ? baseIcon() : result;
+    return result.isNull() ? Icons::logo() : result;
 }
 
 } // namespace
@@ -65,7 +60,7 @@ TrayIcon::TrayIcon(QObject *parent)
     m_menu->addSeparator();
 
     add(tr("Stop everything"), "media-playback-stop", &TrayIcon::stopRequested);
-    m_relay = m_menu->addAction(tr("Relay on air"));
+    m_relay = m_menu->addAction(tr("Programs on the air"));
     m_relay->setCheckable(true);
     connect(m_relay, &QAction::triggered, this, &TrayIcon::relayRequested);
     m_menu->addSeparator();
@@ -87,6 +82,7 @@ TrayIcon::TrayIcon(QObject *parent)
 
     setOnAir(false);
     m_icon->show();
+    connect(Theme::notifier(), &Theme::Notifier::changed, this, [this] { setOnAir(m_relay->isChecked()); });
 }
 
 TrayIcon::~TrayIcon()
@@ -104,13 +100,13 @@ void TrayIcon::setOnAir(bool on)
 {
     // Also after a refusal: the menu has ticked the item by itself already.
     m_relay->setChecked(on);
-    m_icon->setIcon(on ? onAirIcon() : baseIcon());
-    m_icon->setToolTip(on ? tr("Pipecast — the relay is on air") : tr("Pipecast"));
+    m_icon->setIcon(on ? onAirIcon() : Icons::logo());
+    m_icon->setToolTip(on ? tr("Pipecast, programs on the air") : tr("Pipecast"));
 }
 
 void TrayIcon::showNotice(const QString &title, const QString &text)
 {
-    m_icon->showMessage(title, text, baseIcon());
+    m_icon->showMessage(title, text, Icons::logo());
 }
 
 } // namespace sp

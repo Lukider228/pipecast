@@ -61,9 +61,18 @@ public:
 
     /// Advice on installing a better voice, if only the fallback is there.
     QString upgradeHint() const;
+    /// Whether that advice has anything to offer.
+    bool canSoundBetter() const;
 
     /// Synthesise a phrase. The result arrives as a ready() signal.
-    void say(const QString &text);
+    ///
+    /// The same phrase again is ready at once: it is lying there from the last
+    /// time. One that is still being made is waited for, not begun anew, or
+    /// somebody hammering on Enter would hear nothing at all.
+    ///
+    /// `afterOthers`: a phrase that is still being made is finished first, and
+    /// this one follows. Otherwise it takes its place.
+    void say(const QString &text, bool afterOthers = false);
 
     /// Interrupt the synthesis if it is still running.
     void cancel();
@@ -72,9 +81,9 @@ public:
     void setRate(int wordsPerMinute) { m_rate = wordsPerMinute; }
 
 Q_SIGNALS:
-    /// The path to the finished WAV. The file is temporary and is removed
-    /// on the next call.
-    void ready(const QString &wavPath);
+    /// The path to the finished WAV. The file is temporary: it goes when a few
+    /// dozen more phrases have been said, or with the program.
+    void ready(const QString &wavPath, const QString &phrase);
     void failed(const QString &reason);
 
 private:
@@ -88,7 +97,14 @@ private:
     /// The program speaking the current phrase, for error messages.
     QString   m_speaking;
     QString   m_engineName;  ///< the human-readable name
+    QString   m_base;        ///< what the files are called, up to the number
+    int       m_count = 0;
+    QStringList m_files;     ///< the last few, the freshest last
     QString   m_outputPath;
+    /// What the file holds, or is about to: the voice, the rate and the text.
+    QString   m_made;
+    QString   m_phrase;      ///< the text of it
+    QStringList m_next;      ///< asked for while another one was being made
     /// RHVoice is there but has no voices — we say so separately, or a
     /// person sees a working engine that stays silent.
     bool      m_rhvoiceWithoutVoices = false;

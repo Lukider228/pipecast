@@ -10,6 +10,13 @@
 #include <algorithm>
 
 namespace sp {
+namespace {
+
+/// More than can sound at once; a file that is being read stays readable after
+/// it has been removed in any case.
+constexpr qsizetype kKeptFiles = 32;
+
+} // namespace
 
 Speech::Speech(QObject *parent)
     : QObject(parent)
@@ -26,8 +33,8 @@ Speech::Speech(QObject *parent)
         base = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
     }
     QDir().mkpath(base);
-    m_outputPath = QDir(base).filePath(
-        QStringLiteral("pipecast-speech-%1.wav").arg(QCoreApplication::applicationPid()));
+    m_base = QDir(base).filePath(
+        QStringLiteral("pipecast-speech-%1-").arg(QCoreApplication::applicationPid()));
 
     buildVoiceList();
     if (!m_voices.isEmpty()) {
@@ -44,22 +51,24 @@ Speech::Speech(QObject *parent)
 
         const QString stderrText =
             QString::fromUtf8(m_process->readAllStandardError()).trimmed();
+        if (status == QProcess::CrashExit || code != 0) {
+            m_made.clear(); // half a file is not to be played the next time
+        }
 
         if (status == QProcess::CrashExit) {
             Q_EMIT failed(tr("%1 crashed. %2").arg(m_speaking, stderrText));
-            return;
-        }
-        if (code != 0) {
+        } else if (code != 0) {
             Q_EMIT failed(tr("%1 finished with code %2. %3")
                               .arg(m_speaking).arg(code).arg(stderrText));
-            return;
-        }
-        if (!QFile::exists(m_outputPath)) {
+        } else if (!QFile::exists(m_outputPath)) {
             Q_EMIT failed(tr("%1 ran, but the file %2 never appeared.")
                               .arg(m_speaking, m_outputPath));
-            return;
+        } else {
+            Q_EMIT ready(m_outputPath, m_phrase);
         }
-        Q_EMIT ready(m_outputPath);
+        if (!m_next.isEmpty() && m_process->state() == QProcess::NotRunning) {
+            say(m_next.takeFirst());
+        }
     });
 
     connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
@@ -71,7 +80,9 @@ Speech::Speech(QObject *parent)
 
 Speech::~Speech()
 {
-    QFile::remove(m_outputPath);
+    for (const QString &file : std::as_const(m_files)) {
+        QFile::remove(file);
+    }
 }
 
 void Speech::buildVoiceList()
@@ -217,6 +228,12 @@ bool Speech::hasRHVoiceVoices()
     return false;
 }
 
+bool Speech::canSoundBetter() const
+{
+    return m_rhvoiceWithoutVoices || m_engine.isEmpty() || m_engineName == QLatin1String("SAM")
+        || m_engineName.startsWith(QLatin1String("eSpeak"));
+}
+
 QString Speech::upgradeHint() const
 {
     if (m_rhvoiceWithoutVoices) {
@@ -249,17 +266,19 @@ QString Speech::upgradeHint() const
 
 void Speech::cancel()
 {
+    m_next.clear();
     if (m_process->state() != QProcess::NotRunning) {
         // Killed on purpose. Without the flag the press of "stop" was
         // answered with "espeak-ng crashed".
         m_cancelling = true;
+        m_made.clear();
         m_process->kill();
         m_process->waitForFinished(300);
         m_cancelling = false;
     }
 }
 
-void Speech::say(const QString &text)
+void Speech::say(const QString &text, bool afterOthers)
 {
     const QString trimmed = text.trimmed();
     if (trimmed.isEmpty()) {
@@ -280,15 +299,41 @@ void Speech::say(const QString &text)
         return;
     }
 
+    const QString wanted = QStringLiteral("%1\n%2\n%3").arg(m_voiceId).arg(m_rate).arg(trimmed);
+    if (wanted == m_made) {
+        if (m_process->state() == QProcess::NotRunning && QFileInfo(m_outputPath).size() > 0) {
+            Q_EMIT ready(m_outputPath, trimmed);
+            return;
+        }
+        if (m_process->state() != QProcess::NotRunning) {
+            return; // on its way already
+        }
+    }
+    if (afterOthers && m_process->state() != QProcess::NotRunning) {
+        if (!m_next.contains(trimmed)) {
+            m_next.append(trimmed);
+        }
+        return;
+    }
+
     // The previous phrase may still be being synthesised. Cut it off: the
     // person has changed their mind and written something new.
     cancel();
+    m_made = wanted;
 
     // The errors name this program, not the best one installed: with espeak
     // present, a SAM that could not start used to be reported as espeak.
     m_speaking = QFileInfo(binary).fileName();
 
-    QFile::remove(m_outputPath);
+    // A file of its own for every phrase. With one for all of them the next
+    // phrase was written over the one that was still being read, and phrases
+    // that sound together are made in a row.
+    m_phrase = trimmed;
+    m_outputPath = m_base + QString::number(m_count++) + QStringLiteral(".wav");
+    m_files.append(m_outputPath);
+    while (m_files.size() > kKeptFiles) {
+        QFile::remove(m_files.takeFirst());
+    }
 
     QStringList args;
 

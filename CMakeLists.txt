@@ -28,15 +28,11 @@ include(KDECMakeSettings)
 include(KDECompilerSettings NO_POLICY_SCOPE)
 include(FeatureSummary)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network LinguistTools)
+find_package(Qt6 6.7 REQUIRED COMPONENTS Core DBus Gui Widgets Network Svg LinguistTools)
 find_package(KF6 REQUIRED COMPONENTS
     Config
-    ConfigWidgets
     CoreAddons
     I18n
-    WidgetsAddons
-    IconThemes
-    Notifications
 )
 
 find_package(PkgConfig REQUIRED)
@@ -50,6 +46,11 @@ pkg_check_modules(FFMPEG   REQUIRED IMPORTED_TARGET
 
 qt_standard_project_setup()
 
+# PipeWire's tables of callbacks are filled in by name and only as far as they
+# are needed; that is how they are meant to be used. A hundred warnings about the
+# rest hide the one that matters.
+add_compile_options(-Wno-missing-field-initializers)
+
 set(PIPECAST_SOURCES
     src/audio/Decoder.cpp
     src/audio/DecodeManager.cpp
@@ -57,9 +58,12 @@ set(PIPECAST_SOURCES
     src/audio/VirtualMic.cpp
     src/audio/BroadcastMixer.cpp
     src/audio/BroadcastRouter.cpp
+    src/audio/LoudnessMeter.cpp
     src/audio/PipeWireGraph.cpp
     src/audio/Speech.cpp
+    src/audio/WaveCache.cpp
 
+    src/core/Search.cpp
     src/core/Settings.cpp
     src/core/SingleInstance.cpp
     src/core/Sound.cpp
@@ -71,19 +75,29 @@ set(PIPECAST_SOURCES
     src/input/HotkeyClient.cpp
     src/input/KeyNames.cpp
 
-    src/ui/BroadcastPage.cpp
-    src/ui/CatalogWindow.cpp
-    src/ui/CategoryBar.cpp
-    src/ui/Theme.cpp
-    src/ui/SoundGrid.cpp
-    src/ui/SoundTile.cpp
-    src/ui/SourceCard.cpp
+    src/playback/Player.cpp
+
+    src/ui/AirPage.cpp
+    src/ui/CatalogPage.cpp
+    src/ui/ColourPicker.cpp
+    src/ui/Controls.cpp
+    src/ui/Icons.cpp
     src/ui/MainWindow.cpp
-    src/ui/SettingsDialog.cpp
-    src/ui/ShortcutsPage.cpp
-    src/ui/WaveformWidget.cpp
+    src/ui/MasterVolume.cpp
+    src/ui/Overdrive.cpp
+    src/ui/PageStack.cpp
+    src/ui/PlayerBar.cpp
+    src/ui/SearchField.cpp
+    src/ui/SettingsPage.cpp
+    src/ui/Sidebar.cpp
+    src/ui/SoundGrid.cpp
+    src/ui/SoundPanel.cpp
+    src/ui/SoundTile.cpp
+    src/ui/SpeechPage.cpp
+    src/ui/Theme.cpp
+    src/ui/Timeline.cpp
     src/ui/TrayIcon.cpp
-    src/ui/VolumePanel.cpp
+    src/ui/VoiceWay.cpp
 )
 add_executable(pipecast src/main.cpp ${PIPECAST_SOURCES})
 
@@ -100,16 +114,13 @@ target_include_directories(pipecast PRIVATE src)
 set(PIPECAST_LIBRARIES
     Qt6::Core
     Qt6::Gui
+    Qt6::DBus
     Qt6::Network
+    Qt6::Svg
     Qt6::Widgets
     KF6::ConfigCore
-    KF6::ConfigGui
-    KF6::ConfigWidgets
     KF6::CoreAddons
     KF6::I18n
-    KF6::WidgetsAddons
-    KF6::IconThemes
-    KF6::Notifications
     PkgConfig::PIPEWIRE
     PkgConfig::FFMPEG
 )
@@ -171,20 +182,29 @@ add_custom_target(update_translations
 # Off by default: whoever installs the program should not have to build them.
 option(PIPECAST_TESTS "Build the regression tests" OFF)
 if(PIPECAST_TESTS)
-    find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
+    find_package(Qt6 6.7 REQUIRED COMPONENTS Test)
     enable_testing()
-    add_executable(regressions tests/regressions.cpp ${PIPECAST_SOURCES})
-    target_include_directories(regressions PRIVATE src)
-    target_link_libraries(regressions PRIVATE ${PIPECAST_LIBRARIES} Qt6::Test)
-    # The defects behind these tests were found by the sanitizer, and some of
-    # them do not show without it.
-    target_compile_options(regressions PRIVATE -fsanitize=address -D_GLIBCXX_ASSERTIONS)
-    target_link_options(regressions PRIVATE -fsanitize=address)
-    add_test(NAME regressions
-        COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/tests/with-private-pipewire.sh"
-                "$<TARGET_FILE:regressions>")
-    set_tests_properties(regressions PROPERTIES
-        TIMEOUT 120 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    # The program is compiled once for all of them. The defects behind these
+    # tests were found by the sanitizer, and some do not show without it.
+    add_library(pipecast_tested OBJECT ${PIPECAST_SOURCES})
+    target_include_directories(pipecast_tested PUBLIC src)
+    target_link_libraries(pipecast_tested PUBLIC ${PIPECAST_LIBRARIES})
+    target_compile_options(pipecast_tested PUBLIC -fsanitize=address -D_GLIBCXX_ASSERTIONS)
+    target_link_options(pipecast_tested PUBLIC -fsanitize=address)
+    # Apart from one another, so that ctest -j runs them side by side: each
+    # gets a PipeWire of its own.
+    foreach(suite library window playback monkey)
+        add_executable(test-${suite} tests/${suite}.cpp)
+        target_link_libraries(test-${suite} PRIVATE pipecast_tested Qt6::Test)
+        add_test(NAME ${suite}
+            COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/tests/with-private-pipewire.sh"
+                    "$<TARGET_FILE:test-${suite}>")
+        set_tests_properties(${suite} PROPERTIES
+            TIMEOUT 120 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    endforeach()
+    # Takes pictures of the program; see the top of the file. Not a test.
+    add_executable(test-pictures EXCLUDE_FROM_ALL tests/pictures.cpp)
+    target_link_libraries(test-pictures PRIVATE pipecast_tested Qt6::Test)
 endif()
 
 install(TARGETS pipecast ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
@@ -192,6 +212,8 @@ install(FILES data/io.github.pipecast.desktop
         DESTINATION ${KDE_INSTALL_APPDIR})
 install(FILES data/io.github.pipecast.metainfo.xml
         DESTINATION ${KDE_INSTALL_METAINFODIR})
+install(FILES data/icons/pipecast.svg
+        DESTINATION ${KDE_INSTALL_ICONDIR}/hicolor/scalable/apps)
 # The virtual microphone's install script and its systemd units.
 # The scripts/ + systemd/ layout has to be preserved: the script looks for
 # the units in a folder next to itself.
@@ -202,6 +224,20 @@ install(PROGRAMS scripts/install-virtual-mic.sh scripts/install-hotkeyd.sh
 # so the script has something to put in place.
 install(FILES systemd/pipecast-hotkeyd.service
         DESTINATION ${KDE_INSTALL_DATADIR}/pipecast/systemd)
+
+# A package is installed as root anyway and brings the service with it. The unit
+# is the same one, only that the user is named when it is switched on:
+#     systemctl enable --now pipecast-hotkeyd@1000
+option(PIPECAST_KEY_SERVICE "Install the key service for the whole system, for packages" OFF)
+if(PIPECAST_KEY_SERVICE)
+    install(TARGETS pipecast-hotkeyd DESTINATION ${KDE_INSTALL_LIBEXECDIR}/pipecast)
+    file(READ systemd/pipecast-hotkeyd.service unit)
+    string(REPLACE "/usr/local/libexec/pipecast" "${KDE_INSTALL_FULL_LIBEXECDIR}/pipecast" unit "${unit}")
+    string(REPLACE "@UID@" "%i" unit "${unit}")
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/pipecast-hotkeyd@.service" "${unit}")
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/pipecast-hotkeyd@.service"
+            DESTINATION ${KDE_INSTALL_SYSTEMDUNITDIR}/system)
+endif()
 install(PROGRAMS systemd/pipecast-virtualmic systemd/pipecast-micbridge
         DESTINATION ${KDE_INSTALL_DATADIR}/pipecast/systemd)
 install(FILES systemd/pipecast-virtualmic.service systemd/pipecast-micbridge.service

@@ -58,6 +58,9 @@ SoundLibrary::SoundLibrary(QObject *parent)
     m_rescanTimer.setSingleShot(true);
     m_rescanTimer.setInterval(400);
     connect(&m_rescanTimer, &QTimer::timeout, this, &SoundLibrary::rescan);
+    m_saveTimer.setSingleShot(true);
+    m_saveTimer.setInterval(400);
+    connect(&m_saveTimer, &QTimer::timeout, this, [this] { save(); });
 
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged,
             this, [this] { m_rescanTimer.start(); });
@@ -133,6 +136,11 @@ void SoundLibrary::setRootPath(const QString &path)
 
     m_rootPath = path;
     rescan();
+    if (m_newcomers.size() == m_sounds.size()) {
+        // A whole collection seen for the first time is not an addition to
+        // anything. Its volumes are left as they are.
+        m_newcomers.clear();
+    }
 }
 
 void SoundLibrary::rescan()
@@ -247,6 +255,8 @@ void SoundLibrary::applySavedSettings()
         const auto it = m_savedSettings.constFind(sound.path());
         if (it != m_savedSettings.constEnd()) {
             sound.applyJson(*it);
+        } else if (!m_newcomers.contains(sound.path())) {
+            m_newcomers.append(sound.path());
         }
     }
 }
@@ -278,21 +288,21 @@ QStringList SoundLibrary::categories() const
     // The order the user arranged matters more than the alphabet.
     // Categories they have not touched follow after — otherwise a new
     // subfolder would stay out of sight until it was moved by hand.
-    if (!m_categoryOrder.isEmpty()) {
-        QStringList ordered;
-        for (const QString &category : m_categoryOrder) {
-            if (result.removeAll(category) > 0) {
-                ordered.append(category);
-            }
+    QStringList ordered;
+    for (const QString &category : m_categoryOrder) {
+        if (category == rootToken()) {
+            ordered.append(rootCategoryLabel());
+        } else if (result.removeAll(category) > 0) {
+            ordered.append(category);
         }
-        ordered.append(result);
-        result = ordered;
     }
-
-    // The root folder always comes first: it is not a subfolder but
-    // "everything else", and its place is at the head of the list.
-    result.prepend(rootCategoryLabel());
-    return result;
+    // Until it has been moved, the root folder is at the head of the list: it
+    // is not a subfolder but "everything else".
+    if (!m_categoryOrder.contains(rootToken())) {
+        ordered.prepend(rootCategoryLabel());
+    }
+    ordered.append(result);
+    return ordered;
 }
 
 void SoundLibrary::setCategoryOrder(const QStringList &order)
@@ -409,6 +419,70 @@ bool SoundLibrary::renameCategory(const QString &oldName, const QString &newName
     return true;
 }
 
+bool SoundLibrary::createCategory(const QString &name, QString *error)
+{
+    const auto fail = [error](const QString &message) {
+        if (error) {
+            *error = message;
+        }
+        return false;
+    };
+    const QString trimmed = name.trimmed();
+    if (trimmed.isEmpty() || m_rootPath.isEmpty()) {
+        return fail(tr("The folder could not be created on disk."));
+    }
+    // A leading dot would hide the folder, and the category with it.
+    if (trimmed.contains(QLatin1Char('/')) || trimmed.startsWith(QLatin1Char('.'))) {
+        return fail(tr("A folder name cannot contain a slash or begin with a dot."));
+    }
+    const QString path = m_rootPath + QLatin1Char('/') + trimmed;
+    if (QFileInfo::exists(path)) {
+        return fail(tr("The folder \"%1\" already exists.").arg(trimmed));
+    }
+    if (!QDir().mkpath(path)) {
+        return fail(tr("The folder could not be created on disk."));
+    }
+    rescan();
+    return true;
+}
+
+QString SoundLibrary::moveToTrash(int soundIndex)
+{
+    const Sound *sound = soundAt(soundIndex);
+    if (!sound) {
+        return {};
+    }
+    QString trashed;
+    if (!QFile::moveToTrash(sound->path(), &trashed)) {
+        return {};
+    }
+    rescan(); // remembers the settings under the old path before letting go
+    save();
+    return trashed;
+}
+
+bool SoundLibrary::putBack(const QString &trashed, const QString &path)
+{
+    if (trashed.isEmpty() || QFile::exists(path) || !QFile::rename(trashed, path)) {
+        return false;
+    }
+    // The trash keeps a note about every file in it. Left behind, it would
+    // show a file that is not there.
+    const QFileInfo info(trashed);
+    const QString note = info.dir().absoluteFilePath(QStringLiteral("../info/"))
+                       + info.fileName() + QStringLiteral(".trashinfo");
+    QFile::remove(note);
+    rescan();
+    return true;
+}
+
+QStringList SoundLibrary::takeNewcomers()
+{
+    const QStringList newcomers = m_newcomers;
+    m_newcomers.clear();
+    return newcomers;
+}
+
 Sound *SoundLibrary::soundAt(int index)
 {
     return (index >= 0 && index < m_sounds.size()) ? &m_sounds[index] : nullptr;
@@ -509,7 +583,7 @@ void SoundLibrary::reorderCategory(const QString &category, const QStringList &p
     });
 
     (void)category;
-    save();
+    saveSoon(); // the tile is on its way to its place right now
     Q_EMIT libraryChanged();
 }
 

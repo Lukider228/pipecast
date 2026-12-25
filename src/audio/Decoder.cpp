@@ -10,6 +10,7 @@ extern "C" {
 }
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <vector>
 
@@ -185,16 +186,10 @@ void Decoder::appendSamples(const AudioDataPtr &data, const int16_t *src, int fr
         const int16_t r = src[i * kChannels + 1];
         m_peakMin = std::min({m_peakMin, l, r});
         m_peakMax = std::max({m_peakMax, l, r});
+        m_peakEnergy += (int64_t(l) * l + int64_t(r) * r) / 2;
 
         if (++m_peakBlockPos == kPeakBlock) {
-            const size_t n = data->m_peakCount.load(std::memory_order_relaxed);
-            if (n < data->m_peakCapacity) {
-                data->m_peaks[n] = Peak{m_peakMin, m_peakMax};
-                data->m_peakCount.store(n + 1, std::memory_order_release);
-            }
-            m_peakBlockPos = 0;
-            m_peakMin = 0;
-            m_peakMax = 0;
+            publishPeak(data);
         }
     }
 
@@ -203,6 +198,20 @@ void Decoder::appendSamples(const AudioDataPtr &data, const int16_t *src, int fr
     // The new boundary is published last: everything below it is already
     // written.
     data->m_availableFrames.store(m_writePos, std::memory_order_release);
+}
+
+void Decoder::publishPeak(const AudioDataPtr &data)
+{
+    const size_t n = data->m_peakCount.load(std::memory_order_relaxed);
+    if (n < data->m_peakCapacity && m_peakBlockPos > 0) {
+        const auto rms = uint16_t(std::sqrt(double(m_peakEnergy) / double(m_peakBlockPos)));
+        data->m_peaks[n] = Peak{m_peakMin, m_peakMax, rms};
+        data->m_peakCount.store(n + 1, std::memory_order_release);
+    }
+    m_peakBlockPos = 0;
+    m_peakMin = 0;
+    m_peakMax = 0;
+    m_peakEnergy = 0;
 }
 
 void Decoder::run(const AudioDataPtr &data, const std::atomic<bool> &cancel)
@@ -230,6 +239,33 @@ void Decoder::run(const AudioDataPtr &data, const std::atomic<bool> &cancel)
     data->m_peaks = std::make_unique_for_overwrite<Peak[]>(data->m_peakCapacity);
 
     data->m_totalFrames = m_estimatedFrames;
+
+    pump([this, &data](const int16_t *samples, int frames) {
+        appendSamples(data, samples, frames);
+    }, cancel);
+
+    // The unfinished trailing peak block — so the waveform does not stop
+    // short of the end of the track.
+    if (m_peakBlockPos > 0) {
+        publishPeak(data);
+    }
+
+    // The real length is only known now: what the container claimed could
+    // have been too high or too low.
+    data->m_totalFrames = m_writePos;
+    data->m_availableFrames.store(m_writePos, std::memory_order_release);
+
+    if (m_writePos == 0) {
+        data->m_failed.store(true, std::memory_order_release);
+    }
+    data->m_complete.store(true, std::memory_order_release);
+}
+
+bool Decoder::pump(const Sink &sink, const std::atomic<bool> &cancel)
+{
+    if (!m_fmt || !m_codec) {
+        return false;
+    }
 
     std::vector<int16_t> out;
     bool eof = false;
@@ -275,7 +311,7 @@ void Decoder::run(const AudioDataPtr &data, const std::atomic<bool> &cancel)
                                              const_cast<const uint8_t **>(m_frame->extended_data),
                                              m_frame->nb_samples);
             if (produced > 0) {
-                appendSamples(data, out.data(), produced);
+                sink(out.data(), produced);
             }
             av_frame_unref(m_frame);
         }
@@ -294,30 +330,11 @@ void Decoder::run(const AudioDataPtr &data, const std::atomic<bool> &cancel)
             if (produced <= 0) {
                 break;
             }
-            appendSamples(data, out.data(), produced);
+            sink(out.data(), produced);
         }
     }
 
-    // The unfinished trailing peak block — so the waveform does not stop
-    // short of the end of the track.
-    if (m_peakBlockPos > 0) {
-        const size_t n = data->m_peakCount.load(std::memory_order_relaxed);
-        if (n < data->m_peakCapacity) {
-            data->m_peaks[n] = Peak{m_peakMin, m_peakMax};
-            data->m_peakCount.store(n + 1, std::memory_order_release);
-        }
-        m_peakBlockPos = 0;
-    }
-
-    // The real length is only known now: what the container claimed could
-    // have been too high or too low.
-    data->m_totalFrames = m_writePos;
-    data->m_availableFrames.store(m_writePos, std::memory_order_release);
-
-    if (m_writePos == 0) {
-        data->m_failed.store(true, std::memory_order_release);
-    }
-    data->m_complete.store(true, std::memory_order_release);
+    return !cancel.load(std::memory_order_relaxed);
 }
 
 } // namespace sp

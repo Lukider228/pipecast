@@ -36,6 +36,14 @@ refresh_caches() {
     if command -v kbuildsycoca6 >/dev/null; then
         kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
     fi
+    # The panel reads its icons once and keeps them. This tells it to look
+    # again; without it the old icon stays there until the next log-in.
+    if command -v dbus-send >/dev/null; then
+        for group in 0 3; do
+            dbus-send --session --type=signal /KIconLoader \
+                org.kde.KIconLoader.iconChanged "int32:$group" 2>/dev/null || true
+        done
+    fi
 }
 
 # ---------------------------------------------------------------------------
@@ -65,9 +73,7 @@ if command -v cmake >/dev/null; then
     BINARY="$ROOT/build/bin/pipecast"
     [[ -x "$BINARY" ]] || BINARY="$ROOT/build/pipecast"
 else
-    warn "cmake not found, building with the fallback script"
-    bash "$ROOT/scripts/build-without-cmake.sh" >/dev/null
-    BINARY="$ROOT/build-manual/pipecast"
+    die "cmake is needed for the build; the list of what else is, is in README.md"
 fi
 
 [[ -x "$BINARY" ]] || die "The build produced no executable"

@@ -202,6 +202,13 @@ void DecodeManager::evictIfNeeded(std::vector<Entry> &retired)
         if (it == m_entries.end() || it->second.lastUse == newest) {
             continue; // leave the one just asked for alone
         }
+        // One that is still being decoded has only just been wanted, and is
+        // most likely playing. Thrown out now, its decoding would be cut short
+        // and the sound with it: an hour-long mix used to end where it had got
+        // to when some other key was pressed.
+        if (!it->second.data->isComplete()) {
+            continue;
+        }
 
         const size_t freed = it->second.data->memoryBytes();
         // The shared_ptr is released along with the entry outside the

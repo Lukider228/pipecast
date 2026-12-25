@@ -1,19 +1,53 @@
 #include "ui/SoundTile.h"
 
+#include "ui/Controls.h"
 #include "ui/Theme.h"
+#include "ui/TimeFormat.h"
 
-#include <QFontMetrics>
+#include <QDateTime>
+#include <QFileInfo>
+#include <QImageReader>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPixmapCache>
+#include <QTimer>
+
+#include <algorithm>
+#include <cmath>
 
 namespace sp {
 namespace {
 
-QColor blend(const QColor &from, const QColor &to, double amount)
+constexpr int kBarStep = 3;
+constexpr qreal kRadius = 7;
+
+/// More than a tile ever shows, even on a dense screen.
+constexpr int kPictureSide = 700;
+
+/// A picture for a tile. The tiles change their sounds with every category, and
+/// a photograph read from the disk in full each time would be a stumble right
+/// at the beginning of the movement.
+QPixmap loadPicture(const QString &path)
 {
-    return QColor::fromRgbF(from.redF()   + (to.redF()   - from.redF())   * amount,
-                            from.greenF() + (to.greenF() - from.greenF()) * amount,
-                            from.blueF()  + (to.blueF()  - from.blueF())  * amount);
+    const QFileInfo info(path);
+    if (path.isEmpty() || !info.isFile()) {
+        return {};
+    }
+    const QString key = QStringLiteral("tile:%1:%2").arg(info.lastModified().toMSecsSinceEpoch()).arg(path);
+    QPixmap picture;
+    if (QPixmapCache::find(key, &picture)) {
+        return picture;
+    }
+    QImageReader reader(path);
+    reader.setAutoTransform(true); // a phone writes "turn it" next to the picture
+    const QSize size = reader.size();
+    if (size.isValid() && std::max(size.width(), size.height()) > kPictureSide) {
+        reader.setScaledSize(size.scaled(kPictureSide, kPictureSide, Qt::KeepAspectRatio));
+    }
+    picture = QPixmap::fromImage(reader.read());
+    QPixmapCache::insert(key, picture);
+    return picture;
 }
 
 } // namespace
@@ -21,341 +55,393 @@ QColor blend(const QColor &from, const QColor &to, double amount)
 SoundTile::SoundTile(QWidget *parent)
     : QWidget(parent)
 {
-    setAttribute(Qt::WA_Hover, true);
-    setCursor(Qt::PointingHandCursor);
+    setAttribute(Qt::WA_Hover);
+    setMouseTracking(true);
+    m_appear.jump(1);
 }
 
-void SoundTile::setData(const QString &path, const QString &title,
-                        const QString &duration, bool hasCue)
+void SoundTile::setItem(const GridItem &item)
 {
-    m_path = path;
-    m_title = title;
-    m_duration = duration;
-    m_hasCue = hasCue;
-    setToolTip(title);
+    if (m_item.path != item.path) {
+        m_wave.reset();
+        m_bars.clear();
+        m_grow.jump(0);
+        m_playing = Playing::No;
+        m_light.jump(0);
+    }
+    const bool picture = m_item.imagePath != item.imagePath;
+    m_item = item;
+    if (picture) {
+        setImage(item.imagePath);
+    }
+    setAccessibleName(item.title);
     update();
 }
 
-void SoundTile::setDuration(const QString &duration)
+void SoundTile::setKey(const QString &key) { if (m_item.key != key) { m_item.key = key; update(); } }
+void SoundTile::setDuration(qint64 ms) { if (m_item.durationMs != ms) { m_item.durationMs = ms; update(); } }
+
+void SoundTile::setImage(const QString &path)
 {
-    if (m_duration != duration) { m_duration = duration; update(); }
+    m_item.imagePath = path;
+    // Kept ready rather than read on every repaint: a tile is repainted at
+    // every step of the wave.
+    m_image = loadPicture(path);
+    m_scaled = {};
+    update();
 }
 
-void SoundTile::setSquare(bool square)
+void SoundTile::setWave(const WaveThumbPtr &wave)
 {
-    if (m_square != square) {
-        m_square = square;
-        update();
-    }
-}
-
-void SoundTile::setImagePath(const QString &path)
-{
-    if (m_imagePath == path) {
+    if (m_wave == wave) {
         return;
     }
-    m_imagePath = path;
-    m_image = path.isEmpty() ? QPixmap() : QPixmap(path);
-    update();
+    const bool first = !m_wave && wave;
+    m_wave = wave;
+    if (wave && m_item.durationMs <= 0) {
+        m_item.durationMs = wave->durationMs;
+    }
+    rebuildBars();
+    if (first) {
+        m_grow.jump(0);
+        m_grow.to(1);
+    }
 }
 
-bool SoundTile::isShortcutArea(const QPoint &point) const
+void SoundTile::setRow(bool row)
 {
-    // Only in the square style: in the row style there is nothing in that
-    // place. The strip is the same one drawn in paintEvent — the bottom 15
-    // pixels.
-    return m_square && point.y() >= height() - 15;
+    if (m_row != row) {
+        m_row = row;
+        m_scaled = {};
+        rebuildBars();
+    }
 }
 
-void SoundTile::setShortcut(const QString &text)
+void SoundTile::setNameWidth(int px)
 {
-    if (m_shortcut != text) { m_shortcut = text; update(); }
+    if (m_nameWidth != px) {
+        m_nameWidth = px;
+        if (m_row) {
+            rebuildBars();
+        }
+    }
 }
 
-void SoundTile::setGainPercent(int percent)
+void SoundTile::setCopies(int copies)
 {
-    if (m_gain != percent) { m_gain = percent; update(); }
+    if (m_copies != copies) {
+        m_copies = copies;
+        update();
+    }
 }
 
 void SoundTile::setSelected(bool on)
 {
-    if (m_selected != on) { m_selected = on; update(); }
-}
-
-void SoundTile::setPlaying(bool on)
-{
-    if (m_playing != on) { m_playing = on; update(); }
+    m_selected = on;
+    m_ring.to(on ? 1 : 0);
 }
 
 void SoundTile::setDragging(bool on)
 {
-    if (m_dragging != on) {
-        m_dragging = on;
-        setCursor(on ? Qt::ClosedHandCursor
-                     : (m_editMode ? Qt::OpenHandCursor : Qt::PointingHandCursor));
+    m_dragging = on;
+    m_lift.to(on ? 1 : 0);
+}
+
+void SoundTile::setPlaying(Playing playing, qreal progress)
+{
+    if (m_playing != playing) {
+        m_playing = playing;
+        if (playing != Playing::No) {
+            m_lastPlaying = playing;
+        }
+        // Lighting up is quick, it answers a press. Going out takes its time:
+        // it tells which one it was.
+        m_light.to(playing == Playing::No ? 0 : 1, playing == Playing::No ? 320 : 110);
+        m_progress = progress;
         update();
+        return;
+    }
+    if (playing == Playing::No) {
+        return;
+    }
+    // Only when a bar actually changes colour: this comes sixty times a
+    // second, and most of the time there is nothing new to draw.
+    const int bars = barCount();
+    if (int(progress * bars) != int(m_progress * bars)) {
+        update(waveRect().adjusted(-2, 0, 2, 0));
+    }
+    m_progress = progress;
+}
+
+void SoundTile::appear(int delayMs)
+{
+    if (Motion::speed() <= 0 || !isVisible()) {
+        m_appear.jump(1);
+        return;
+    }
+    m_appear.jump(0);
+    QTimer::singleShot(delayMs, this, [this] { m_appear.to(1); });
+}
+
+// ---------------------------------------------------------------------------
+// Geometry
+// ---------------------------------------------------------------------------
+
+QRect SoundTile::waveRect() const
+{
+    const QFontMetrics metrics(Theme::text(14));
+    const int time = std::max(30, metrics.horizontalAdvance(formatDuration(m_item.durationMs)));
+    if (m_row) {
+        const int name = std::min(m_nameWidth, std::max(120, width() - kRowRest - 28 - 60));
+        const int right = 12 + std::max(50, time) + 12 + 46;
+        return QRect(14 + name + 14, (height() - 26) / 2, std::max(0, width() - 28 - name - right), 26);
+    }
+    return QRect(13, height() - 7 - 25, std::max(0, width() - 13 - 11 - time - 10), 25);
+}
+
+int SoundTile::barCount() const { return std::max(1, waveRect().width() / kBarStep); }
+
+/// The two buttons come up over the end of the wave and nothing else. They used
+/// to take the place of the key, and it was gone just when one was looking at
+/// that very sound to find out which key it has.
+QRect SoundTile::toolRect(Tool tool) const
+{
+    if (m_row) {
+        const QString key = Draw::shortKey(m_item.key);
+        const int right = width() - 76 - std::max(28, key.isEmpty() ? 0 : Draw::keyCapWidth(key)) - 6;
+        return QRect(right - 38 * (tool == Tool::Menu ? 1 : 2), 2, 38, 38);
+    }
+    return QRect(width() - 5 - 34 * (tool == Tool::Menu ? 1 : 2), height() - 5 - 32, 34, 32);
+}
+
+SoundTile::Tool SoundTile::toolAt(const QPoint &point) const
+{
+    if (toolRect(Tool::Listen).contains(point)) {
+        return Tool::Listen;
+    }
+    return toolRect(Tool::Menu).contains(point) ? Tool::Menu : Tool::None;
+}
+
+void SoundTile::rebuildBars()
+{
+    m_bars.clear();
+    if (m_wave) {
+        const int count = barCount();
+        m_bars.resize(size_t(count));
+        const double per = double(WaveThumb::kBins) / count;
+        for (int i = 0; i < count; ++i) {
+            const int from = std::min(WaveThumb::kBins - 1, int(i * per));
+            const int to = std::clamp(int(std::ceil((i + 1) * per)), from + 1, WaveThumb::kBins);
+            uint8_t top = 0;
+            for (int bin = from; bin < to; ++bin) {
+                top = std::max(top, m_wave->level[size_t(bin)]);
+            }
+            m_bars[size_t(i)] = top / 255.0f;
+            if (Theme::nuclear()) {
+                // Six times louder does not fit, and it shows.
+                m_bars[size_t(i)] = std::min(1.0f, m_bars[size_t(i)] * 6);
+            }
+        }
+    }
+    update();
+}
+
+void SoundTile::resizeEvent(QResizeEvent *)
+{
+    m_scaled = {};
+    rebuildBars();
+}
+
+void SoundTile::enterEvent(QEnterEvent *) { m_hover.to(1); }
+
+void SoundTile::leaveEvent(QEvent *)
+{
+    m_hover.to(0);
+    m_overTool = Tool::None;
+    unsetCursor();
+}
+
+void SoundTile::mouseMoveEvent(QMouseEvent *event)
+{
+    const Tool over = toolAt(event->position().toPoint());
+    if (over != m_overTool) {
+        m_overTool = over;
+        // The tile itself starts on a double click, so it keeps the arrow; the
+        // hand means "one press is enough" and belongs to the buttons.
+        if (over == Tool::None) {
+            unsetCursor();
+        } else {
+            setCursor(Qt::PointingHandCursor);
+        }
+        setToolTip(over == Tool::Listen ? tr("Listen in your headphones only")
+                   : over == Tool::Menu ? tr("Volume, key, name and the rest") : QString());
+        update();
+    }
+    event->ignore(); // the grid follows drags
+}
+
+// ---------------------------------------------------------------------------
+// Drawing
+// ---------------------------------------------------------------------------
+
+const QPixmap &SoundTile::picture()
+{
+    if (m_scaled.isNull() && !m_image.isNull()) {
+        const qreal ratio = devicePixelRatioF();
+        const QSize box = m_row ? QSize(30, 30) : size();
+        const QSize want = box * ratio;
+        const QPixmap whole = m_image.scaled(want, Qt::KeepAspectRatioByExpanding,
+                                             Qt::SmoothTransformation);
+        m_scaled = whole.copy((whole.width() - want.width()) / 2, (whole.height() - want.height()) / 2,
+                              want.width(), want.height());
+        m_scaled.setDevicePixelRatio(ratio);
+    }
+    return m_scaled;
+}
+
+void SoundTile::paintWave(QPainter &painter, const QColor &done, const QColor &left)
+{
+    const QRect box = waveRect();
+    const qreal middle = box.top() + box.height() / 2.0;
+    const int bars = barCount();
+    const int played = m_playing == Playing::No ? -1 : int(m_progress * bars);
+    const qreal step = qreal(box.width()) / bars;
+
+    QPen pen(left, 1.9, Qt::SolidLine, Qt::FlatCap);
+    painter.setPen(pen);
+    bool ink = false;
+    for (int i = 0; i < bars; ++i) {
+        if ((i <= played) != ink) {
+            ink = i <= played;
+            pen.setColor(ink ? done : left);
+            painter.setPen(pen);
+        }
+        const float level = i < int(m_bars.size()) ? m_bars[size_t(i)] : 0.0f;
+        const qreal reach = std::max(0.9, level * m_grow.value() * (box.height() / 2.0 - 0.5));
+        const qreal x = box.left() + (i + 0.5) * step;
+        painter.drawLine(QPointF(x, middle - reach), QPointF(x, middle + reach));
     }
 }
 
-void SoundTile::setEditMode(bool on)
+/// How long it is; or, while it is sounding several times over, how many.
+void SoundTile::paintTime(QPainter &painter, const QRect &where, const QColor &ink, const QColor &lamp)
 {
-    if (m_editMode != on) {
-        m_editMode = on;
-        setCursor(on ? Qt::OpenHandCursor : Qt::PointingHandCursor);
-        update();
+    if (m_copies < 2) {
+        painter.setFont(Theme::text(14));
+        painter.setPen(ink);
+        painter.drawText(where, Qt::AlignRight | Qt::AlignVCenter, formatDuration(m_item.durationMs));
+        return;
     }
-}
-
-void SoundTile::enterEvent(QEnterEvent *event)
-{
-    m_hovered = true;
-    update();
-    QWidget::enterEvent(event);
-}
-
-void SoundTile::leaveEvent(QEvent *event)
-{
-    m_hovered = false;
-    update();
-    QWidget::leaveEvent(event);
+    const QFont font = Theme::title(16, 700);
+    const QString words = QStringLiteral("×%1").arg(m_copies);
+    const int wide = QFontMetrics(font).horizontalAdvance(words) + 12;
+    const QRectF pill(where.right() - wide + 1, where.center().y() - 10, wide, 21);
+    Draw::round(painter, pill, 5, ink);
+    painter.setFont(font);
+    painter.setPen(lamp);
+    painter.drawText(pill, Qt::AlignCenter, words);
 }
 
 void SoundTile::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing, true);
-
-    const QPalette &pal = palette();
-    const bool dark = pal.color(QPalette::Base).lightness() < 128;
-
-    QRect body = rect();
-
-    // A lifted tile is slightly larger and has a shadow — it has to read
-    // as torn off the canvas rather than as one more in the row.
-    if (m_dragging) {
-        QColor shadow(0, 0, 0, 90);
-        QPainterPath shadowPath;
-        shadowPath.addRoundedRect(body.adjusted(2, 4, -2, 0), 9, 9);
-        painter.fillPath(shadowPath, shadow);
-        body = body.adjusted(0, -2, 0, -4);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    if (m_appear.value() < 1) {
+        painter.setOpacity(m_appear.value());
+        painter.translate(0, (1 - m_appear.value()) * 6);
     }
 
-    const QColor idle = dark ? blend(pal.color(QPalette::Base), Qt::white, 0.09)
-                             : blend(pal.color(QPalette::Base), Qt::black, 0.05);
+    const Look &l = Theme::now();
+    const QRectF body = QRectF(rect());
+    const qreal lit = m_light.value();
+    const QColor lamp = m_lastPlaying == Playing::ForMe ? l.own : l.accent;
+    const QColor onLamp = m_lastPlaying == Playing::ForMe ? l.ownInk : l.ink;
+    const bool art = !m_row && !m_image.isNull();
 
-    QColor background = idle;
-    if (m_playing) {
-        background = kAccentColor();
-    } else if (m_dragging) {
-        background = blend(idle, kAccentColor(), 0.65);
-    } else if (m_selected) {
-        background = blend(idle, kAccentColor(), 0.75);
-    } else if (m_hovered) {
-        background = blend(idle, kAccentColor(), 0.45);
+    // --- the ground ---
+    if (art) {
+        QPainterPath shape;
+        shape.addRoundedRect(body, kRadius, kRadius);
+        painter.save();
+        painter.setClipPath(shape);
+        painter.drawPixmap(0, 0, picture());
+        // The name is read over a picture nobody chose for the sake of its
+        // lower left corner.
+        QLinearGradient shade(body.topLeft(), body.topRight());
+        shade.setColorAt(0, QColor(0, 0, 0, 178));
+        shade.setColorAt(1, QColor(0, 0, 0, 70));
+        painter.fillRect(body, shade);
+        painter.fillRect(body, Theme::faded(QColor(255, 255, 255, 26), m_hover.value()));
+        painter.fillRect(body, Theme::faded(lamp, lit * 0.92));
+        painter.restore();
+    } else {
+        const QColor idle = Theme::mix(l.tile, l.hover, std::max(m_hover.value(), m_lift.value()));
+        Draw::round(painter, body, kRadius, Theme::mix(idle, lamp, lit));
+    }
+    if (m_ring.value() > 0 && lit < 1) {
+        Draw::outline(painter, body, kRadius, Theme::faded(l.mute, m_ring.value() * (1 - lit)), 2);
     }
 
-    QPainterPath shape;
-    shape.addRoundedRect(body, 8, 8);
+    const QColor plain = art ? QColor(Qt::white) : l.text;
+    const QColor ink = Theme::mix(plain, onLamp, lit);
+    const QColor soft = Theme::mix(art ? QColor(Qt::white) : l.mute, onLamp, lit);
+    const QColor paint = Theme::mix(art ? QColor(255, 255, 255, 225) : Theme::hue(m_item.hue), onLamp, lit);
+    const QColor rest = Theme::mix(paint, Theme::faded(onLamp, 0.36), lit);
+    const qreal tools = m_dragging ? 0 : m_hover.value();
+    const QString key = Draw::shortKey(m_item.key);
 
-    // In the square style the card is not filled: there the canvas itself
-    // serves as the background, and the state is shown by the outline
-    // around the picture.
-    if (!m_square) {
-        painter.fillPath(shape, background);
-    }
-
-    if (!m_square) {
-        if (m_hovered && !m_playing && !m_dragging) {
-            painter.setPen(QPen(blend(kAccentColor(), Qt::white, 0.25), 1));
-            painter.drawPath(shape);
-        }
-        if (m_editMode && !m_dragging) {
-            painter.setPen(QPen(blend(kAccentColor(), Qt::white, 0.45), 1, Qt::DashLine));
-            painter.drawPath(shape);
-        }
-    }
-
-    // Whatever is playing gets a bright strip on the left — visible out
-    // of the corner of your eye.
-    if (m_playing) {
-        QPainterPath bar;
-        bar.addRoundedRect(QRectF(body.left(), body.top(), 4, body.height()), 2, 2);
-        painter.fillPath(bar, QColor(0xFF, 0xC4, 0x4D));
-    }
-
-    const QColor textColor = (m_playing || m_selected || m_dragging)
-        ? QColor(Qt::white)
-        : pal.color(QPalette::Text);
-
-    // --- the square style --------------------------------------------------
-    //
-    // Built like the pads on things such as Voicemod: the picture as a
-    // block of its own on top, the name under it, and the key lower still.
-    // The name used to lie ON TOP OF the picture, and the two fought over
-    // one place: the caption got in the way of seeing the image, and the
-    // image got in the way of reading the caption.
-    //
-    // The card under all this is not filled: the canvas serves as the
-    // background, and the state is shown by the outline around the
-    // picture. That way the tile looks like the picture itself rather than
-    // a button with a picture inside it.
-    if (m_square) {
-        const int side = qMin(body.width() - 20, body.height() - 42);
-        const QRect art((body.width() - side) / 2, body.top() + 6, side, side);
-
-        QPainterPath artShape;
-        artShape.addRoundedRect(art, 10, 10);
-
+    // --- the words ---
+    if (m_row) {
+        int left = 14;
         if (!m_image.isNull()) {
+            QPainterPath shape;
+            shape.addRoundedRect(QRectF(7, 6, 30, 30), 4, 4);
             painter.save();
-            painter.setClipPath(artShape);
-            // Filled with cropping: pictures come in any proportions,
-            // and the space for them is square.
-            const QPixmap scaled = m_image.scaled(art.size(), Qt::KeepAspectRatioByExpanding,
-                                                  Qt::SmoothTransformation);
-            painter.drawPixmap(art.center() - QPoint(scaled.width() / 2, scaled.height() / 2),
-                               scaled);
+            painter.setClipPath(shape);
+            painter.drawPixmap(7, 6, picture());
             painter.restore();
-        } else {
-            // No picture — a fill and a large first letter. An empty
-            // rectangle would read as one that failed to load.
-            painter.fillPath(artShape, idle);
-
-            QFont huge = font();
-            huge.setPointSizeF(huge.pointSizeF() * 2.2);
-            huge.setBold(true);
-            painter.setFont(huge);
-
-            QColor letter = pal.color(QPalette::Text);
-            letter.setAlphaF(0.35f);
-            painter.setPen(letter);
-            painter.drawText(art, Qt::AlignCenter, m_title.left(1).toUpper());
+            left = 46;
         }
-
-        // The state is an outline around the picture rather than a fill
-        // of the whole tile.
-        QColor ring;
-        if (m_playing)       ring = kAccentColor();
-        else if (m_dragging) ring = blend(kAccentColor(), Qt::white, 0.3);
-        else if (m_selected) ring = kAccentColor();
-        else if (m_hovered)  ring = blend(kAccentColor(), pal.color(QPalette::Base), 0.45);
-
-        if (ring.isValid()) {
-            painter.setPen(QPen(ring, m_playing ? 3 : 2));
-            painter.setBrush(Qt::NoBrush);
-            painter.drawRoundedRect(art.adjusted(1, 1, -1, -1), 9, 9);
+        const QFont font = Theme::title(18);
+        painter.setFont(font);
+        painter.setPen(ink);
+        const QRect name(left, 0, waveRect().left() - 14 - left, height());
+        painter.drawText(name, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
+                         QFontMetrics(font).elidedText(m_item.title, Qt::ElideRight, name.width()));
+        paintTime(painter, QRect(width() - 72, 0, 60, height()), soft, lamp);
+        if (!key.isEmpty()) {
+            Draw::keyCap(painter, width() - 76, (height() - 23) / 2, key, soft);
         }
-
-        // The cue point's flag sits in a corner of the picture, like a
-        // marker.
-        if (m_hasCue) {
-            painter.setPen(QColor(0xFF, 0xC4, 0x4D));
-            painter.drawText(art.adjusted(6, 4, 0, 0), Qt::AlignLeft | Qt::AlignTop,
-                             QStringLiteral("⚑"));
+    } else {
+        const int cap = key.isEmpty() ? 0 : Draw::keyCapWidth(key) + 8;
+        Draw::text(painter, QRect(13, 8, width() - 13 - 11 - cap, 44), m_item.title,
+                   Theme::title(18), ink, 2);
+        if (cap) {
+            Draw::keyCap(painter, width() - 11, 10, key, soft);
         }
-
-        // --- the name ---
-        QFont nameFont = font();
-        nameFont.setPointSizeF(nameFont.pointSizeF() * 0.9);
-        painter.setFont(nameFont);
-        painter.setPen(pal.color(QPalette::Text));
-
-        const QRect nameRect(body.left() + 3, art.bottom() + 5, body.width() - 6, 16);
-        painter.drawText(nameRect, Qt::AlignHCenter | Qt::AlignVCenter,
-                         QFontMetrics(nameFont).elidedText(m_title, Qt::ElideRight,
-                                                           nameRect.width()));
-
-        // --- the key ---
-        //
-        // When there is none, we invite you to assign one — as in
-        // Voicemod. An empty line in that place would look merely empty,
-        // whereas this way it is visible that it can be pressed.
-        QFont keyFont = font();
-        keyFont.setPointSizeF(keyFont.pointSizeF() * 0.8);
-        painter.setFont(keyFont);
-
-        QColor keyColor = m_shortcut.isEmpty() ? pal.color(QPalette::Text)
-                                               : kAccentColor();
-        keyColor.setAlphaF(m_shortcut.isEmpty() ? 0.45f : 0.95f);
-        painter.setPen(keyColor);
-
-        painter.drawText(QRect(body.left() + 3, nameRect.bottom() + 1, body.width() - 6, 14),
-                         Qt::AlignHCenter | Qt::AlignVCenter,
-                         m_shortcut.isEmpty() ? tr("key") : m_shortcut);
-        return;
+        paintTime(painter, QRect(width() - 80 - 11, height() - 32, 80, 25), soft, lamp);
     }
 
-    // --- the text ----------------------------------------------------------
-    //
-    // Two lines, not one. The name and the markers used to share a single
-    // line and fight over it: with three markers to the right of "Ship
-    // siren" what was left was "Ship sir…". Now the name takes the full
-    // width and the markers move below it, crowding nobody. The tile's
-    // height is unchanged — 44 pixels is plenty for two lines.
+    paintWave(painter, paint, rest);
 
-    QFont badgeFont = font();
-    badgeFont.setPointSizeF(badgeFont.pointSizeF() * 0.85);
-    const QFontMetrics badgeMetrics(badgeFont);
-
-    const int titleHeight = QFontMetrics(font()).height();
-    const int badgeHeight = badgeMetrics.height();
-    const int spacing     = 1;
-    const int block       = titleHeight + spacing + badgeHeight;
-    const int top         = body.top() + (body.height() - block) / 2;
-
-    QRect titleRect(body.left() + 12, top, body.width() - 20, titleHeight);
-    const QRect badgeRect(body.left() + 12, top + titleHeight + spacing,
-                          body.width() - 22, badgeHeight);
-
-    // --- the name ---
-    painter.setFont(font());
-    if (m_hasCue) {
-        painter.setPen(QColor(0xFF, 0xC4, 0x4D));
-        painter.drawText(titleRect, Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("⚑"));
-        titleRect.adjust(16, 0, 0, 0);
-    }
-
-    painter.setPen(textColor);
-    painter.drawText(titleRect, Qt::AlignLeft | Qt::AlignVCenter,
-                     QFontMetrics(font()).elidedText(m_title, Qt::ElideRight,
-                                                     titleRect.width()));
-
-    // --- the markers ---
-    // The key on the left, the volume and the duration on the right.
-    painter.setFont(badgeFont);
-    int used = 0;
-
-    if (!m_duration.isEmpty()) {
-        QColor color = textColor;
-        color.setAlphaF(0.65f);
-        painter.setPen(color);
-        painter.drawText(badgeRect, Qt::AlignRight | Qt::AlignVCenter, m_duration);
-        used += badgeMetrics.horizontalAdvance(m_duration) + 8;
-    }
-
-    // A sound's own volume is written only when it differs from the usual
-    // — otherwise "100 %" would stand on every tile.
-    if (m_gain != 100) {
-        const QString gainText = QStringLiteral("%1%").arg(m_gain);
-        QColor color = (m_gain > 100) ? QColor(0xF3, 0x9C, 0x12) : textColor;
-        color.setAlphaF(0.85f);
-        painter.setPen(color);
-        painter.drawText(badgeRect.adjusted(0, 0, -used, 0),
-                         Qt::AlignRight | Qt::AlignVCenter, gainText);
-    }
-
-    // The key goes by the left edge, under the name, rather than into the
-    // heap on the right.
-    //
-    // It answers a different question from the volume and the duration:
-    // those describe the sound itself, while the key says what starts it.
-    // Set apart at opposite edges, the line reads as two short glances
-    // instead of one long one.
-    if (!m_shortcut.isEmpty()) {
-        QColor color = textColor;
-        color.setAlphaF(0.65f);
-        painter.setPen(color);
-        painter.drawText(badgeRect, Qt::AlignLeft | Qt::AlignVCenter, m_shortcut);
+    // --- the two buttons, while the mouse is here ---
+    if (tools > 0) {
+        painter.setOpacity(painter.opacity() * tools);
+        const QRect both = toolRect(Tool::Listen).united(toolRect(Tool::Menu)).adjusted(-7, 0, 0, 0);
+        const QColor under = art ? Theme::mix(QColor(0, 0, 0, 150), lamp, lit)
+                                 : Theme::mix(l.hover, lamp, lit);
+        Draw::round(painter, both, 6, under);
+        for (const Tool tool : {Tool::Listen, Tool::Menu}) {
+            const QRect where = toolRect(tool);
+            if (m_overTool == tool) {
+                Draw::round(painter, where, 6, art ? QColor(255, 255, 255, 50)
+                                                   : Theme::faded(ink, 0.14));
+            }
+            const Icon icon = tool == Tool::Menu ? Icon::Dots
+                            : m_playing == Playing::ForMe ? Icon::Stop : Icon::Ear;
+            Icons::paint(painter, icon, QRectF(where.center().x() - 9, where.center().y() - 9, 20, 20), ink);
+        }
     }
 }
 
