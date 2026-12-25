@@ -1,0 +1,53 @@
+# Maintainer: Lukider <https://github.com/Lukider228>
+pkgname=pipecast-git
+pkgver=0.1.0.r1.g0000000
+pkgrel=1
+pkgdesc='Soundboard and system audio relay for PipeWire (development version)'
+arch=('x86_64' 'aarch64')
+url='https://github.com/Lukider228/pipecast'
+license=('GPL-3.0-or-later')
+depends=(
+  'ffmpeg'
+  'gcc-libs'
+  'glibc'
+  'hicolor-icon-theme'
+  'kconfig'
+  'kcoreaddons'
+  'ki18n'
+  'libpipewire'
+  'libpulse'       # pactl: the list of microphones
+  'pipewire'
+  'pipewire-audio' # pw-loopback: the virtual microphone
+  'qt6-base'
+  'qt6-svg'
+  'ttf-fira-sans'  # the typeface the interface is drawn for
+)
+makedepends=('cmake' 'extra-cmake-modules' 'git' 'ninja' 'qt6-tools')
+optdepends=(
+  'espeak-ng: speech, a robot in many languages'
+  'easyeffects: noise suppression for your own voice'
+)
+provides=('pipecast')
+conflicts=('pipecast')
+install=pipecast.install
+source=("$pkgname::git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$pkgname"
+  printf '%s.r%s.g%s' "$(sed -n 's/^ *VERSION \([0-9.]*\)$/\1/p' CMakeLists.txt | head -1)" \
+    "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+build() {
+  cmake -S "$pkgname" -B build -G Ninja -Wno-dev \
+    -DCMAKE_BUILD_TYPE=None \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DKDE_INSTALL_LIBEXECDIR=lib \
+    -DPIPECAST_KEY_SERVICE=ON
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}

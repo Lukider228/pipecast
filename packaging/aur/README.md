@@ -1,0 +1,27 @@
+# Packages for Arch
+
+| Folder | What it builds | Needs |
+|---|---|---|
+| `pipecast-git` | Whatever is on `main` right now | Nothing, it can be published as it is |
+| `pipecast` | A release | The tag `v0.1.0` on GitHub |
+
+## Publishing to the AUR
+
+An account on <https://aur.archlinux.org> with an SSH key in its profile, and
+then once per package:
+
+```bash
+git clone ssh://aur@aur.archlinux.org/pipecast-git.git
+cp packaging/aur/pipecast-git/{PKGBUILD,.SRCINFO,pipecast.install} pipecast-git/
+cd pipecast-git && git add -A && git commit -m "Pipecast in the AUR" && git push
+```
+
+## A new release
+
+1. The version stands in `CMakeLists.txt`, in `data/io.github.pipecast.metainfo.xml`
+   and in `pipecast/PKGBUILD`.
+2. `git tag v0.1.0 && git push origin v0.1.0`, and a release on GitHub from it:
+   that is where the running program looks for updates.
+3. In `packaging/aur/pipecast`: `updpkgsums && makepkg --printsrcinfo > .SRCINFO`.
+
+After every change of a `PKGBUILD`, `.SRCINFO` has to be made anew.

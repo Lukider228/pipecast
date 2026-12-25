@@ -19,6 +19,8 @@
     <p>Highlights:</p>
     <ul>
       <li>Global hotkeys that keep typing — a key bound to a sound still types</li>
+      <li>One sound at a time, or as many on top of each other as you like</li>
+      <li>A catalog to find new sounds in, and an interface with twelve themes</li>
       <li>Named start points, so a long track begins where you want it</li>
       <li>Separate volumes for the microphone and for yourself</li>
       <li>Per-application relay of system audio</li>
@@ -34,7 +36,6 @@
 
   <launchable type="desktop-id">io.github.pipecast.desktop</launchable>
 
-  <!-- The repository address. Fix it when the project moves to a home of its own. -->
   <url type="homepage">https://github.com/Lukider228/pipecast</url>
   <url type="bugtracker">https://github.com/Lukider228/pipecast/issues</url>
 
@@ -55,9 +56,25 @@
     <keyword translate="no">soundpad</keyword>
   </keywords>
 
-  <!-- There are deliberately no screenshots: other people's sounds and
-       conversations must not be shown, and staged ones look fake. They will
-       appear once there is something to show without anyone else's content. -->
+  <!-- Taken by tests/pictures.cpp over sounds made up for it: nobody's own
+       sounds and conversations are shown. -->
+  <screenshots>
+    <screenshot type="default">
+      <caption>Sounds on tiles, and everything about the selected one beside them</caption>
+      <caption xml:lang="ru">Звуки плитками, рядом всё о выбранном</caption>
+      <image>https://raw.githubusercontent.com/Lukider228/pipecast/main/data/screenshots/main.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Twelve themes, an accent and an icon of any colour</caption>
+      <caption xml:lang="ru">Двенадцать тем, акцент и иконка любого цвета</caption>
+      <image>https://raw.githubusercontent.com/Lukider228/pipecast/main/data/screenshots/settings.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The ×6 button</caption>
+      <caption xml:lang="ru">Кнопка ×6</caption>
+      <image>https://raw.githubusercontent.com/Lukider228/pipecast/main/data/screenshots/overdrive.png</image>
+    </screenshot>
+  </screenshots>
 
   <supports>
     <control>keyboard</control>
@@ -71,7 +88,7 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
-    <release version="0.1.0" date="2026-08-23">
+    <release version="0.1.0" date="2026-12-26">
       <description>
         <p>First public release.</p>
         <p xml:lang="ru">Первый публичный выпуск.</p>

@@ -1,0 +1,16 @@
+post_install() {
+  cat <<'EOF'
+==> The virtual microphone: start Pipecast, it offers to set it up. No root and
+    no restart of PipeWire are needed.
+==> Global keys that keep typing in the window you are in:
+      sudo systemctl enable --now pipecast-hotkeyd@$(id -u)
+EOF
+}
+
+post_upgrade() {
+  # The old program would go on running until the next restart of the computer.
+  for unit in $(systemctl list-units --plain --no-legend 'pipecast-hotkeyd@*' 2>/dev/null | cut -d' ' -f1); do
+    systemctl daemon-reload
+    systemctl try-restart "$unit"
+  done
+}

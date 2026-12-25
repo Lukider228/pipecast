@@ -7,10 +7,22 @@ microphone in Discord in the middle of a conversation.
 
 *Читать по-русски: [README.ru.md](README.ru.md).*
 
+![The window with several sounds playing at once](data/screenshots/main.png)
+
 The program has two halves. The first is an ordinary soundboard: tiles of
-sounds, categories, cue points, hotkeys. The second is a relay: it sends
+sounds, categories, marks, hotkeys. The second is a relay: it sends
 whatever is playing on the computer into the microphone, and lets you choose
-which applications go on the air and which do not.
+which programs go on the air and which do not.
+
+- **The microphone does not drop out**, whatever happens to the program.
+- **Global keys that keep typing**: a key with a sound on it still types.
+- **One sound at a time, or on top of each other**, the same one included.
+- **A catalog** to find new sounds in and hear them before adding.
+- **Speech**: type a phrase, and it is said into the microphone.
+- **The relay**: music or a game into the conversation, without an echo.
+- **Marks**, so a long track begins where it should.
+- Twelve themes, an accent and an icon of any colour. Nothing in the
+  background: about 0.2 % of one core while nothing plays.
 
 ## Why the microphone does not drop out
 
@@ -40,11 +52,31 @@ silently until the people on the other end mentioned it.
 
 ## Installing
 
-Dependencies on Arch and its derivatives:
+### Arch and its derivatives
+
+As a package, so that `pacman` knows about it and can remove it:
 
 ```bash
-sudo pacman -S --needed cmake extra-cmake-modules qt6-base qt6-tools kf6-kconfig kf6-kcoreaddons kf6-ki18n kf6-kwidgetsaddons kf6-kiconthemes kf6-knotifications pipewire ffmpeg
+git clone https://github.com/Lukider228/pipecast.git
+cd pipecast/packaging/aur/pipecast-git
+makepkg -si
 ```
+
+Start Pipecast from the menu: it says that there is no virtual microphone yet
+and offers to set it up. No root is needed for that, and PipeWire is not
+restarted. The [global keys](#hotkeys) are switched on apart.
+
+### Without a package
+
+What is needed for the build, by the names Arch has for it:
+
+```bash
+sudo pacman -S --needed base-devel cmake extra-cmake-modules qt6-base qt6-svg qt6-tools kconfig kcoreaddons ki18n libpipewire pipewire-audio libpulse ffmpeg ttf-fira-sans
+```
+
+Qt 6.7 or newer and a compiler with C++20. The last one is the font the
+interface is drawn for: everything works without it, only the letters come from
+the system's own.
 
 Build and install into `~/.local`, no root needed:
 
@@ -52,7 +84,7 @@ Build and install into `~/.local`, no root needed:
 ./scripts/install.sh
 ```
 
-Then the virtual microphone, once:
+Then the virtual microphone, once; the program offers it as well:
 
 ```bash
 ./scripts/install-virtual-mic.sh
@@ -70,41 +102,69 @@ To check that everything came up: `./scripts/install-virtual-mic.sh
 
 ## Using it
 
-The sounds folder is set in the settings. Subfolders become tabs — and it
-works both ways: create a folder in a file manager and a tab appears; rename
-a tab in the program and the folder is renamed. Files can simply be copied
-into the folder behind the program's back, and it picks them up.
+The sounds folder is set in the settings. The folders inside it become
+categories, and it works both ways: create a folder in a file manager and a
+category appears; rename a category in the program and the folder is renamed.
+Files can simply be copied there behind the program's back, and it picks them
+up; or drop them on the window.
 
 The format is determined from the contents rather than the extension, so
 files with no extension are read too.
 
-**Double click** plays a sound, **right click** previews it in your own
-headphones without sending it to the other end. Below the list are the
-selected sound's volume, a waveform with cue points, and the playback
-buttons.
+A **click** shows the sound at the bottom, a **double click** plays it. The
+headphones on a tile play it to you alone. The right button, or the three
+dots, open everything else: volume, key, name, category, picture. A deleted
+sound goes to the trash and comes back with one press. In a wide window all of
+that stands in a panel at the right.
 
-**Cue points** are there so a long track does not have to be scrubbed every
-time. A right click on the waveform places a named marker, and another click
-on it makes it the default start — from then on the sound always begins
-there.
+**One at a time or overlapping** is chosen in the settings. Overlapping means
+the same sound too: pressed three times, it is heard three times, and its tile
+says ×3. What is sounding is listed at the bottom of a wide window, and any of
+it can be stopped apart.
 
-**Editing mode** (the pencil on the toolbar) switches the tiles into a state
-where they are dragged and renamed rather than fired. The order is saved. It
-is a separate mode so that a click that slips does not rearrange sounds
-during ordinary use.
+The **timeline** draws the real loudness of the recording: where it is loud
+and where there is next to nothing. Click on it or drag along it while the
+sound plays.
 
-The "To them" and "To me" volumes are linked by default — that way your own
-volume tells you how loud it turned out at their end. The ⛓ button breaks
-the link.
+**Marks** are there so a long track does not have to be scrubbed every time. A
+click on the strip under the wave puts one, and the first becomes the
+beginning at once: from then on the sound always starts there. Marks are moved
+with the mouse; their name and the rest are under the right button.
 
-The red ☢ button multiplies the volume by six, and everything that does not
-fit is clipped by the limiter. The result is not "louder", it is dirty
-overdrive. It is not kept between runs — that sort of thing gets switched on
-and forgotten.
+Both sounds and categories can be **dragged**, and the order is saved. A sound
+dropped on a category moves into it.
+
+The **search** does not have to be opened: just start typing. It looks in every
+category and understands words typed in the wrong keyboard layout.
+
+The **overall volume** stands at the foot of the sidebar on every page. It is
+one for everybody, so your own tells you how loud it turned out at their end.
+The link icon divides it in two: "they hear" and "I hear".
+
+The **colour of a category** is chosen by pressing its coloured square.
+
+**Themes** are in **Settings → Look**, together with the accent and the colour
+of the icon. The two are apart: a green window may have a pink icon.
+
+![Twelve themes, the accent and the colour of the icon](data/screenshots/settings.png)
+
+The **×6** button multiplies the volume by six, and everything that does not fit
+is clipped by the limiter. The result is not "louder", it is dirty overdrive.
+It is not kept between runs — that sort of thing gets switched on and
+forgotten. While it is on, nobody will overlook it:
+
+![The window with the ×6 button pressed](data/screenshots/overdrive.png)
 
 ### Hotkeys
 
-Global keys go through `pipecast-hotkeyd`, a small service of its own:
+Global keys go through `pipecast-hotkeyd`, a small service of its own. The
+package brings it along, and it is switched on for you like this:
+
+```bash
+sudo systemctl enable --now pipecast-hotkeyd@$(id -u)
+```
+
+Without a package:
 
 ```bash
 sudo ./scripts/install-hotkeyd.sh
@@ -123,12 +183,13 @@ one file you can read in one sitting
 you assigned yourself, and it only talks to the user it was installed for.
 
 Without the service the program works as before, just without pass-through
-keys. Everything is assigned in **Settings → Keys**; individual sounds get
-their keys from the tile menu in editing mode.
+keys. A sound gets its key from its menu or in **Settings → Keys**: press the
+one you want. If it belonged to another sound, the program says to which, and
+lets you take it back.
 
 ## The relay
 
-The program's second half, on the button in the toolbar.
+The program's second half, on the **On air** page.
 
 It sends the audio of applications into the microphone by splitting their
 streams: an application keeps playing to the speakers while a copy goes to
@@ -136,11 +197,12 @@ the broadcast bus at the same time. That is the only way anyone can be
 excluded — in the monitor of the system output everything is already mixed,
 and Discord cannot be subtracted back out of it.
 
-Excluding Discord is essential, or the people you are talking to will hear
-their own echo. Nothing goes on the air until you switch it on by hand, so a
-freshly started program never starts broadcasting without your knowledge.
+The page lists what is playing now, and every program has one switch: while it
+is on, they hear it. Discord must stay off, or the people you are talking to
+would hear themselves; its row says so. After Pipecast starts everything is
+off, whatever was on the last time, so it never begins broadcasting by itself.
 
-The broadcast volume has a control of its own and depends on neither the
+The volume of the programs has a control of its own and depends on neither the
 system volume nor the application's. "The same as in the speakers" cannot be
 reproduced technically: PipeWire applies an application's volume at the
 sink's input, while the links are taken from the output — that is, before
@@ -164,34 +226,46 @@ a quarter of a second of delay between the press and the sound.
 The graph of the audio system is mirrored through libpipewire's registry:
 the system reports a node, a port or a link appearing or disappearing, and
 nothing runs when nothing happens. There are no background timers, no
-polling and no spawned processes — at idle the program takes about 0.3 % of
-one core. The links for the broadcast are created through the library
+polling and no spawned processes — at idle the program takes about 0.2 % of
+one core, and a little over one with a sound playing and the window open. The
+links for the broadcast are created through the library
 directly rather than by running `pw-link`.
 
 The tile grid is written by hand rather than on `QListView`: in icon mode
 that one can neither drag a tile along with the cursor nor part to make room
-for it.
+for it. The rest of the interface is drawn by the program as well, so it looks
+the same on any desktop. The animations follow Plasma's setting: switched off there,
+they are off here.
+
+The waves on the tiles and the loudness of the recordings are worked out once
+per file, in the background, and kept in `~/.cache/pipecast`. Loudness is
+measured the way broadcasters do it, ITU-R BS.1770: a new sound gets the one
+its neighbours have been set to.
 
 The interface is written in English; Russian lives as a translation in
 `translations/pipecast_ru.ts` and is built into the binary. The language is
-chosen in **Settings → Appearance**, and by default follows the desktop.
+chosen in **Settings → Program**, and by default follows the desktop.
 
 ## What is missing and what has not been checked
 
 The application was written for one particular system, and it shows:
 
-- The default sounds folder is hard-wired to my own path.
+- The catalog reads the ordinary pages of the Myinstants site: in December 2026
+  the site closed its entrance for programs. Should the pages be redone, the
+  search will break; the program notices that, says so and opens the site in a
+  browser.
 - `pactl` is still called for one thing: listing the input sources when the
   settings are opened or the microphone is reinstalled
   (`src/audio/VirtualMic.cpp`). Until it is gone the program cannot be
   packaged as a Flatpak: the tool does not exist in the sandbox.
 - Only Russian is translated. Other languages need someone who speaks them.
-- Tested on one machine, on Arch with KDE Plasma on Wayland.
+- Tested on one machine, on Arch with KDE Plasma on Wayland. If it behaves
+  otherwise on yours, [say so](https://github.com/Lukider228/pipecast/issues).
 
 ## Tests
 
 ```bash
-cmake -B build-tests -DPIPECAST_TESTS=ON && cmake --build build-tests && ctest --test-dir build-tests
+cmake -B build-tests -DPIPECAST_TESTS=ON && cmake --build build-tests && ctest --test-dir build-tests -j4
 ```
 
 They play sounds, but into a PipeWire of their own with no hardware behind it
@@ -222,5 +296,5 @@ g++ -std=c++20 -O2 -Isrc $(pkg-config --cflags --libs libpipewire-0.3 libavforma
 
 ## Licence
 
-GPL-3.0. The project is unofficial and has nothing to do with PipeWire,
-despite the name.
+[GPL-3.0 or later](LICENSE). The project is unofficial and has nothing to do
+with PipeWire, despite the name.

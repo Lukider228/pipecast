@@ -1,6 +1,6 @@
 # Architecture
 
-A map of Pipecast as of 2026-12-25. It answers
+A map of Pipecast as of 2026-12-26. It answers
 three questions: what runs, who owns what, and where to go to change a given
 thing. The *why* behind individual lines lives in the comments next to them.
 
@@ -29,6 +29,9 @@ flowchart LR
 | `pipecast-virtualmic` | user, systemd | `systemd/` (a `pw-loopback`) | The device vanishes from Discord. systemd restarts it. |
 | `pipecast-micbridge` | user, systemd | `systemd/` (a `pw-loopback`) | The other end hears sounds but not the voice. |
 | `pipecast-hotkeyd` | root, systemd | `src/hotkeyd/main.cpp` | Global keys stop. Everything inside the window works. |
+
+A package installs `pipecast-hotkeyd@.service`, switched on per user;
+`scripts/install-hotkeyd.sh` installs the same unit with the user written in.
 
 This split is the main design decision of the project: closing, crashing or
 rebuilding the window must never take the microphone away.
@@ -60,22 +63,29 @@ and the one link between sibling modules is `BroadcastRouter` → `Settings`.
 
 | Folder | Class | Owns |
 |---|---|---|
-| `ui/` | `MainWindow` | Layout, **and** playback state, speech bar, transport, cue point and category actions |
-| | `SoundGrid`, `SoundTile` | Tile layout, dragging, both tile styles |
-| | `CategoryBar`, `WaveformWidget`, `VolumePanel` | One control each; they emit signals and store nothing |
-| | `BroadcastPage`, `SourceCard` | The relay page |
-| | `CatalogWindow` | The catalog window and its own preview |
-| | `SettingsDialog`, `ShortcutsPage` | Settings; key capture |
+| `ui/` | `MainWindow` | Layout, and introducing the parts to one another; what is shown in the timeline |
+| | `Sidebar`, `MasterVolume` | The categories, their order, names and colours; the four places; the overall volume at the foot |
+| | `SoundGrid`, `SoundTile` | Tile layout, dragging, both styles |
+| | `SoundPanel` | Everything about the selected sound, beside the grid in a wide window; the bar gives its volume up to it |
+| | `Timeline`, `PlayerBar` | The wave with its marks; the buttons, the name, the own volume, the list of what is sounding |
+| | `HazardTape`, `Glow`, `Blast` | What the window does under the overdrive; the colours come from `Theme::setNuclear` |
+| | `CatalogPage`, `SpeechPage`, `AirPage` | One place each |
+| | `SettingsPage`, `ColourPicker` | The settings, over the whole window but the bar; choosing a colour |
+| | `VoiceWay` | The way of the voice, drawn, and where it is broken |
+| | `Controls` | Everything one presses: button, switch, slider, list, key, toast |
+| | `Theme`, `Icons`, `Motion`, `PageStack` | Colours and fonts; icons and the program's mark; animation; the change of pages |
 | | `TrayIcon` | The icon and its menu; the green dot while on air |
-| | `Theme`, `HelpButton`, `TimeFormat`, `ClickableSlider` | Shared pieces |
+| `playback/` | `Player` | What is sounding, how many times over, who hears it, repeat, pause, the end of a sound |
 | `audio/` | `AudioEngine` | Two output streams, 32 voices each, mixing |
 | | `DecodeManager`, `Decoder`, `AudioData` | Decoding, cache, memory budget, waveform peaks |
 | | `BroadcastRouter` | Who is allowed on the air |
 | | `BroadcastMixer`, `PipeWireGraph` | The filter node; the live mirror of the PipeWire graph |
 | | `VirtualMic` | Status, source choice and installation of the microphone |
 | | `Speech` | Finds a synthesiser and produces a WAV |
+| | `WaveCache`, `LoudnessMeter` | The small wave and the loudness of every file, kept on disk |
 | `core/` | `SoundLibrary`, `Sound` | Files on disk plus per-sound settings |
 | | `Settings` | Typed access to `pipecastrc` |
+| | `Search` | Whether a name answers a query, in either keyboard layout |
 | | `SingleInstance` | A second start asks the first copy for its window |
 | `input/` | `HotkeyClient`, `KeyNames` | The socket to `hotkeyd`; key names |
 | `net/` | `SoundCatalog` | The Myinstants client |
@@ -84,8 +94,8 @@ and the one link between sibling modules is `BroadcastRouter` → `Settings`.
 
 `main.cpp` creates `Settings`, `SoundLibrary`, `DecodeManager`, `VirtualMic`,
 `AudioEngine` and the one `PipeWireGraph`, which the relay and the microphone
-status share. `MainWindow` creates the rest: `BroadcastRouter`, `Speech`,
-`HotkeyClient` and, on first use, `CatalogWindow`.
+status share. `MainWindow` creates the rest: `Player`, `WaveCache`,
+`BroadcastRouter`, `Speech` and `HotkeyClient`.
 
 ## Threads
 
@@ -96,6 +106,7 @@ status share. `MainWindow` creates the rest: `BroadcastRouter`, `Speech`,
 | Realtime, mixer | `BroadcastMixer` process callback | The same |
 | `pipecast-graph` | Registry events, queued to the interface thread | Touch widgets |
 | One per decoding file | `Decoder::run` | Reallocate a published buffer |
+| One, lowest priority | `WaveCache`, while files are being measured | Outlive its queue |
 
 Three contracts hold this together:
 
@@ -108,36 +119,53 @@ Three contracts hold this together:
 
 ## Main paths
 
-**A tile is pressed.** `SoundGrid::activated` → `MainWindow::playSound` →
+**A tile is pressed twice.** `SoundGrid::activated` → `Player::play` →
 `DecodeManager::acquire` (cache, or a new decoding thread) →
 `AudioEngine::play` → both outputs.
 
 **A global key is pressed.** `hotkeyd` reads `/dev/input` → sends `DOWN` for a
 watched code only → `HotkeyClient::activated` →
-`MainWindow::onShortcutActivated` → the same `playSound`.
+`MainWindow::onShortcutActivated` → the same `Player::play`.
 
 **A phrase is typed.** `Speech::say` starts the synthesiser → WAV in the
-runtime directory → `DecodeManager` → `AudioEngine`. No separate audio path.
+runtime directory, a file of its own for every phrase → `Player::playPhrase`. No
+separate audio path. With overlapping allowed, a phrase asked for while another
+one is being made waits its turn instead of taking its place.
+
+**The colour of the icon changes.** `Theme::setIconColour` →
+`QApplication::setWindowIcon` for the title bar and the tray →
+`Icons::publish` writes `~/.local/share/icons/hicolor/*/apps/pipecast.*` for the
+task bar, which shows the icon of the installed program, and tells Plasma to read
+its icons again.
 
 **An application starts playing.** `PipeWireGraph::changed` →
-`BroadcastRouter::rebuild` → link it if allowed → `appsChanged` →
-`BroadcastPage` updates its card.
+`BroadcastRouter::rebuild` → link it if it is on the air (`setOnAir`, one switch
+per program) → `appsChanged` →
+`AirPage` updates its row.
 
 **A catalog sound is added.** `SoundCatalog::download` writes into the sounds
-folder → `SoundLibrary::rescan` → `libraryChanged` → new tile.
+folder → `SoundLibrary::rescan` → `libraryChanged` → new tile. The hits come
+from the site's ordinary pages, `SoundCatalog::parse`: its interface for programs
+was closed in December 2026. A page nothing can be recognised in is reported by
+`SoundCatalog::changed`.
+
+**A new sound arrives.** `SoundLibrary::takeNewcomers` → `WaveCache` measures
+it → `MainWindow::levelNewcomers` gives it the loudness its neighbours have
+been set to by hand.
 
 ## Where state lives
 
 | What | Where | Keyed by |
 |---|---|---|
-| Volumes, scheme, language, window, relay permissions | `~/.config/pipecastrc` | — |
+| Volumes, theme, accent, colour of the icon, language, window, order and colours of categories, relay permissions | `~/.config/pipecastrc` | — |
 | Global keys | `~/.config/pipecastrc` | `sound:<path>` |
 | Cue points, own volume, order, picture | `~/.config/pipecast/sounds.json` | `<path>` |
 | Microphone source | `~/.config/pipecast/micsource` | — |
 | The sounds and categories themselves | The sounds folder; subfolder = category | `<path>` |
 | Decoded audio | Memory, `DecodeManager` | `<path>` |
+| Waves and loudness | `~/.cache/pipecast/waves` | `<path>`, size and time of the file |
 
-**The path is the identity of a sound, and it is stored in three places.**
+**The path is the identity of a sound, and it is stored in several places.**
 Whoever remembers a path listens to `SoundLibrary::pathsMoved`; whoever moves
 a file goes through the library, which sends it. `Sound *` and indexes are
 valid only until the next `libraryChanged`.
@@ -146,12 +174,14 @@ valid only until the next `libraryChanged`.
 
 | Where | Interval | Runs while |
 |---|---|---|
-| `MainWindow::m_tick` | 60 ms | Something plays or the waveform is growing |
+| `Player::m_tick` | 16 ms, or 60 ms with the window hidden | Something plays |
+| `Timeline`, growing wave | 60 ms | The shown file is still being decoded |
+| `Motion`, `QPropertyAnimation` | Every frame | Something on the screen is moving |
 | `BroadcastRouter::m_meterTick` | 60 ms | The relay is on the air and its page is visible |
-| `OnAirLamp` | 40 ms | The same |
-| `CatalogWindow::m_previewTick` | 60 ms | A catalog preview plays |
 | `HotkeyClient::m_retry` | 300 ms, at most 10 times | The socket has just appeared |
 | `SoundLibrary::m_rescanTimer` | 400 ms, once | After the folder changed |
+| `SoundLibrary::m_saveTimer`, `Settings::m_storeTimer` | 400 and 300 ms, once | After the last change |
+| `Toast` | A few seconds, once | A message is shown |
 | `hotkeyd` rescan | 2 s | Always, by design |
 
 ## Where to go to change something
@@ -159,34 +189,43 @@ valid only until the next `libraryChanged`.
 | Task | Start here |
 |---|---|
 | How a tile looks | `ui/SoundTile.cpp` |
+| What a button, a switch or a slider looks like everywhere | `ui/Controls.cpp` |
 | Tile layout or dragging | `ui/SoundGrid.cpp` |
-| Colours | `ui/Theme.cpp` |
-| A new setting | `core/Settings` + a page in `ui/SettingsDialog.cpp` |
-| A new global action | `kActions` in `ui/ShortcutsPage.cpp` + `MainWindow::onShortcutActivated` |
+| Colours, a new theme | `allLooks()` in `ui/Theme.cpp`; the tests `everyThemeCanBeRead` and `themesDifferFromOneAnother` check it |
+| A new setting | `core/Settings` + a `SettingRow` on one of the pages in `ui/SettingsPage.cpp` |
+| A new global action | `kActions` in `ui/SettingsPage.cpp` + `MainWindow::onShortcutActivated` |
 | A new voice engine | `audio/Speech.cpp`: `buildVoiceList`, `binaryForVoice`, `say` |
 | Another sound catalog | `net/SoundCatalog` |
 | Any interface string | English in the code, then the `update_translations` target |
 
 ## Tests
 
-`tests/regressions.cpp`: every test is a defect that really was in the
-program. `tests/with-private-pipewire.sh` gives them a PipeWire of their own,
-so nothing reaches the real microphone. The build has AddressSanitizer on.
+Four suites that run side by side, `ctest -j4`. Most tests are defects that
+really were in the program.
 
-## What stands before a release
+| Suite | Covers |
+|---|---|
+| `tests/library.cpp` | Files, settings, search, loudness; no window |
+| `tests/window.cpp` | What one does with the mouse and the keys, and what comes of it |
+| `tests/playback.cpp` | What is heard at either end, and that the program goes back to sleep |
+| `tests/monkey.cpp` | Presses everything in no order at all; `MONKEY_SEED`, `MONKEY_SECONDS` |
 
-- There is no `LICENSE` file, although GPL-3.0 is declared.
-- The default sounds folder is `/data/soundpad`, one person's path, and there
-  is no first-run screen: a new user gets an empty window.
-- `scripts/build-without-cmake.sh` names files that no longer exist and cannot
-  build the program, although `install.sh` falls back to it.
-- The update check has nothing to ask until the repository exists.
+`tests/with-private-pipewire.sh` gives them a PipeWire, a trash and settings of
+their own, so nothing reaches the real microphone. The key service and the
+catalog are played by stand-ins from `tests/support.h`. The build has
+AddressSanitizer on. `tests/pictures.cpp` is not a test but a camera: it
+photographs every page.
+
+## Packaging
+
+`packaging/aur/` holds the recipes for Arch. They configure with
+`PIPECAST_KEY_SERVICE=ON`, which adds the key service and its unit to what
+`cmake --install` puts in place. The virtual microphone is not part of a package:
+its two services belong to a user, and the program sets them up when asked.
+
+## What is still open
+
+- There is no first-run screen: a new user gets a folder in their Music and an
+  empty window that says what to do with it.
+- The catalog depends on the layout of somebody else's pages.
 - `pactl` in `VirtualMic::inputSources` and `defaultSource` rules out Flatpak.
-
-## Before the interface is redone
-
-`audio/`, `core/`, `input/`, `net/` and `hotkeyd` do not know about the
-interface and can stay. The obstacle is `MainWindow`, where the layout is
-mixed with playback state. Worth moving out first is a playback controller:
-`m_playing`, the preview and speech voices, pause, repeat, live volume and the
-tick. After that a new interface is only an interface.
