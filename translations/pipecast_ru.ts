@@ -1496,7 +1496,7 @@ The sound will not be interrupted: PipeWire is not restarted.</source>
         <location line="+4"/>
         <location line="+78"/>
         <source>Listen alone</source>
-        <translation>Послушать одному</translation>
+        <translation>Послушать самому</translation>
     </message>
     <message>
         <location line="-76"/>
