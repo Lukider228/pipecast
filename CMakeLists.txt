@@ -50,9 +50,7 @@ pkg_check_modules(FFMPEG   REQUIRED IMPORTED_TARGET
 
 qt_standard_project_setup()
 
-add_executable(pipecast
-    src/main.cpp
-
+set(PIPECAST_SOURCES
     src/audio/Decoder.cpp
     src/audio/DecodeManager.cpp
     src/audio/AudioEngine.cpp
@@ -63,10 +61,12 @@ add_executable(pipecast
     src/audio/Speech.cpp
 
     src/core/Settings.cpp
+    src/core/SingleInstance.cpp
     src/core/Sound.cpp
     src/core/SoundLibrary.cpp
 
     src/net/SoundCatalog.cpp
+    src/net/UpdateChecker.cpp
 
     src/input/HotkeyClient.cpp
     src/input/KeyNames.cpp
@@ -82,17 +82,22 @@ add_executable(pipecast
     src/ui/SettingsDialog.cpp
     src/ui/ShortcutsPage.cpp
     src/ui/WaveformWidget.cpp
+    src/ui/TrayIcon.cpp
     src/ui/VolumePanel.cpp
 )
+add_executable(pipecast src/main.cpp ${PIPECAST_SOURCES})
+
+# One place for the version: the project() line at the top.
+add_compile_definitions(PIPECAST_VERSION="${PROJECT_VERSION}")
 
 # The pass-through key service. A binary of its own, and deliberately
 # without Qt: it runs as root and reads /dev/input, so it must contain
-# nothing beyond libc and three hundred lines you can read in full.
+# nothing beyond libc and few enough lines to be read in full.
 add_executable(pipecast-hotkeyd src/hotkeyd/main.cpp)
 
 target_include_directories(pipecast PRIVATE src)
 
-target_link_libraries(pipecast PRIVATE
+set(PIPECAST_LIBRARIES
     Qt6::Core
     Qt6::Gui
     Qt6::Network
@@ -108,6 +113,7 @@ target_link_libraries(pipecast PRIVATE
     PkgConfig::PIPEWIRE
     PkgConfig::FFMPEG
 )
+target_link_libraries(pipecast PRIVATE ${PIPECAST_LIBRARIES})
 
 # The interface translation.
 #
@@ -160,6 +166,26 @@ add_custom_target(update_translations
     COMMENT "lupdate: gathering the strings from src/ into translations/"
     VERBATIM
 )
+
+# Tests: cmake -B build-tests -DPIPECAST_TESTS=ON, build, then ctest.
+# Off by default: whoever installs the program should not have to build them.
+option(PIPECAST_TESTS "Build the regression tests" OFF)
+if(PIPECAST_TESTS)
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Test)
+    enable_testing()
+    add_executable(regressions tests/regressions.cpp ${PIPECAST_SOURCES})
+    target_include_directories(regressions PRIVATE src)
+    target_link_libraries(regressions PRIVATE ${PIPECAST_LIBRARIES} Qt6::Test)
+    # The defects behind these tests were found by the sanitizer, and some of
+    # them do not show without it.
+    target_compile_options(regressions PRIVATE -fsanitize=address -D_GLIBCXX_ASSERTIONS)
+    target_link_options(regressions PRIVATE -fsanitize=address)
+    add_test(NAME regressions
+        COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/tests/with-private-pipewire.sh"
+                "$<TARGET_FILE:regressions>")
+    set_tests_properties(regressions PROPERTIES
+        TIMEOUT 120 ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+endif()
 
 install(TARGETS pipecast ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 install(FILES data/io.github.pipecast.desktop

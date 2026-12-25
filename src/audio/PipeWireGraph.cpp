@@ -310,6 +310,18 @@ quint32 PipeWireGraph::findNode(const QString &nodeName) const
     return 0;
 }
 
+bool PipeWireGraph::hasLinksFrom(quint32 nodeId) const
+{
+    const std::lock_guard lock(m_mutex);
+    for (const auto &[from, to] : m_linkSet) {
+        if (const auto port = m_ports.constFind(from);
+            port != m_ports.constEnd() && port->nodeId == nodeId) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool PipeWireGraph::isLinked(quint32 outputPort, quint32 inputPort) const
 {
     const std::lock_guard lock(m_mutex);

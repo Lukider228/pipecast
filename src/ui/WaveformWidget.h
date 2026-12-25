@@ -5,6 +5,8 @@
 
 #include <QWidget>
 
+#include <optional>
+
 namespace sp {
 
 /// A waveform with seeking and cue points.
@@ -23,7 +25,11 @@ class WaveformWidget : public QWidget {
 public:
     explicit WaveformWidget(QWidget *parent = nullptr);
 
-    /// Which sound is being shown. The widget owns neither of them.
+    /// Which sound is being shown.
+    ///
+    /// The widget keeps a copy. It used to keep the pointer, and the library
+    /// throws all its sounds away on every rescan: a file copied into the
+    /// folder was enough for the next repaint to read freed memory.
     void setSound(const Sound *sound);
     void setAudioData(const AudioDataPtr &data);
 
@@ -74,7 +80,7 @@ private:
     QRect waveRect() const;
     QRect rulerRect() const;
 
-    const Sound *m_sound = nullptr;
+    std::optional<Sound> m_sound;
     AudioDataPtr m_data;
 
     qint64 m_playFrames = -1;

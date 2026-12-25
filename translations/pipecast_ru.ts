@@ -138,7 +138,7 @@
 <context>
     <name>QObject</name>
     <message>
-        <location filename="../src/main.cpp" line="+143"/>
+        <location filename="../src/main.cpp" line="+168"/>
         <source>Audio unavailable</source>
         <translation>Звук недоступен</translation>
     </message>
@@ -154,7 +154,7 @@ Check that PipeWire is running: systemctl --user status pipewire</source>
 Проверь, что PipeWire работает: systemctl --user status pipewire</translation>
     </message>
     <message>
-        <location filename="../src/audio/VirtualMic.cpp" line="+103"/>
+        <location filename="../src/audio/VirtualMic.cpp" line="+108"/>
         <source>Could not write %1</source>
         <translation>Не удалось записать %1</translation>
     </message>
@@ -164,7 +164,7 @@ Check that PipeWire is running: systemctl --user status pipewire</source>
         <translation>systemctl вернул код %1</translation>
     </message>
     <message>
-        <location line="+69"/>
+        <location line="+45"/>
         <source>The virtual microphone is working</source>
         <translation>Виртуальный микрофон работает</translation>
     </message>
@@ -333,7 +333,7 @@ Check that PipeWire is running: systemctl --user status pipewire</source>
 <context>
     <name>main</name>
     <message>
-        <location filename="../src/main.cpp" line="-53"/>
+        <location filename="../src/main.cpp" line="-63"/>
         <source>Pipecast is already running — a second copy is not needed.</source>
         <translation>Pipecast уже запущен — вторая копия не нужна.</translation>
     </message>
@@ -357,7 +357,7 @@ The virtual microphone runs as its own service and stays in place when the progr
 <context>
     <name>sp::BroadcastPage</name>
     <message>
-        <location filename="../src/ui/BroadcastPage.cpp" line="+239"/>
+        <location filename="../src/ui/BroadcastPage.cpp" line="+249"/>
         <source>This is a control of its own, not a meter of the system volume.
 
 The signal is taken from the application&apos;s output — that is, before the mixer&apos;s volume is applied to it. So neither the application&apos;s volume nor the speakers&apos; affects the broadcast, and the level is set here.</source>
@@ -561,7 +561,7 @@ The catalog hands back no more than 1800 entries at a time and does not say how 
 <context>
     <name>sp::CategoryBar</name>
     <message>
-        <location filename="../src/ui/CategoryBar.cpp" line="+179"/>
+        <location filename="../src/ui/CategoryBar.cpp" line="+147"/>
         <source>Rename folder…</source>
         <translation>Переименовать папку…</translation>
     </message>
@@ -589,12 +589,12 @@ The catalog hands back no more than 1800 entries at a time and does not say how 
 <context>
     <name>sp::MainWindow</name>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="+101"/>
+        <location filename="../src/ui/MainWindow.cpp" line="+106"/>
         <source>Pipecast</source>
         <translation>Pipecast</translation>
     </message>
     <message>
-        <location line="+33"/>
+        <location line="+34"/>
         <source>Search the sounds…</source>
         <translation>Поиск по звукам…</translation>
     </message>
@@ -779,17 +779,17 @@ A search through the open Myinstants catalog. What you find is previewed in your
         <translation>Картинки (*.png *.jpg *.jpeg *.webp *.gif *.bmp);;Все файлы (*)</translation>
     </message>
     <message>
-        <location line="+36"/>
+        <location line="+48"/>
         <source>Previewing &quot;%1&quot; — to you only</source>
         <translation>Прослушивание «%1» — только тебе</translation>
     </message>
     <message>
-        <location line="+24"/>
+        <location line="+23"/>
         <source>Volume of &quot;%1&quot;: %2 %</source>
         <translation>Громкость «%1»: %2 %</translation>
     </message>
     <message>
-        <location line="+131"/>
+        <location line="+127"/>
         <source>☢ The red button is armed — volume ×%1</source>
         <translation>☢ Красная кнопка активирована — громкость ×%1</translation>
     </message>
@@ -799,12 +799,12 @@ A search through the open Myinstants catalog. What you find is previewed in your
         <translation>Красная кнопка выключена</translation>
     </message>
     <message>
-        <location line="+194"/>
+        <location line="+211"/>
         <source>All</source>
         <translation>Все</translation>
     </message>
     <message>
-        <location line="+167"/>
+        <location line="+205"/>
         <source>Editing mode: drag the tiles with the mouse, double-click to rename, right-click for the menu</source>
         <translation>Режим редактирования: тащи плитки мышью, двойной щелчок — переименовать, правая кнопка — меню</translation>
     </message>
@@ -819,13 +819,13 @@ A search through the open Myinstants catalog. What you find is previewed in your
         <translation>Новое имя (файл на диске тоже переименуется):</translation>
     </message>
     <message>
-        <location line="+10"/>
-        <location line="+98"/>
+        <location line="+9"/>
+        <location line="+106"/>
         <source>It was not renamed</source>
         <translation>Не переименовалось</translation>
     </message>
     <message>
-        <location line="-78"/>
+        <location line="-94"/>
         <source>Nowhere to move it</source>
         <translation>Некуда переносить</translation>
     </message>
@@ -845,20 +845,20 @@ A search through the open Myinstants catalog. What you find is previewed in your
         <translation>В какую категорию:</translation>
     </message>
     <message>
-        <location line="+10"/>
         <location line="+18"/>
+        <location line="+20"/>
         <location line="+7"/>
         <location line="+5"/>
         <source>It did not work</source>
         <translation>Не получилось</translation>
     </message>
     <message>
-        <location line="-29"/>
+        <location line="-31"/>
         <source>A file with that name is already in &quot;%1&quot;.</source>
         <translation>Файл с таким именем уже есть в «%1».</translation>
     </message>
     <message>
-        <location line="+8"/>
+        <location line="+10"/>
         <source>New category</source>
         <translation>Новая категория</translation>
     </message>
@@ -898,7 +898,7 @@ A search through the open Myinstants catalog. What you find is previewed in your
         <translation>Новое имя (папка на диске тоже переименуется):</translation>
     </message>
     <message>
-        <location line="+60"/>
+        <location line="+66"/>
         <location line="+30"/>
         <source>Cue point</source>
         <translation>Точка старта</translation>
@@ -919,7 +919,12 @@ A search through the open Myinstants catalog. What you find is previewed in your
         <translation>Новое имя:</translation>
     </message>
     <message>
-        <location line="+205"/>
+        <location line="+67"/>
+        <source>&quot;%1&quot; could not be read — the file is damaged or is not audio</source>
+        <translation>«%1» не удалось прочитать — файл повреждён или это не звук</translation>
+    </message>
+    <message>
+        <location line="+151"/>
         <source>The &quot;Pipecast Microphone&quot; device is in place. Choose it in Discord or in a game.</source>
         <translation>Устройство «Pipecast Microphone» на месте. Выбери его в Discord или в игре.</translation>
     </message>
@@ -929,7 +934,56 @@ A search through the open Myinstants catalog. What you find is previewed in your
         <translation>Настройки → Микрофон → «Починить виртуальный микрофон».</translation>
     </message>
     <message>
-        <location line="+90"/>
+        <location line="+45"/>
+        <location line="+4"/>
+        <location line="+5"/>
+        <location line="+7"/>
+        <location line="+5"/>
+        <source>Pipecast updates</source>
+        <translation>Обновления Pipecast</translation>
+    </message>
+    <message>
+        <location line="-20"/>
+        <source>Version %1 is the latest one.</source>
+        <translation>Версия %1 — самая новая.</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Nothing has been released yet. This is version %1.</source>
+        <translation>Пока ничего не выпущено. Это версия %1.</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Could not find out whether there is a new version: %1</source>
+        <translation>Не удалось узнать, есть ли новая версия: %1</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Version %1 is out. This is version %2.</source>
+        <translation>Вышла версия %1. У тебя — %2.</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>It will arrive together with the system updates.</source>
+        <translation>Она придёт вместе с обновлениями системы.</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Open the download page?</source>
+        <translation>Открыть страницу загрузки?</translation>
+    </message>
+    <message>
+        <location line="+78"/>
+        <source>Pipecast is still running</source>
+        <translation>Pipecast продолжает работать</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The keys and the relay go on working. To end the program, choose &quot;Quit&quot; in the menu of the icon in the tray.</source>
+        <translation>Клавиши и ретранслятор работают дальше. Чтобы завершить программу, выбери «Выход» в меню значка в трее.</translation>
+    </message>
+    <message>
+        <location line="+76"/>
         <source>Not a single file could be added</source>
         <translation>Не удалось добавить ни одного файла</translation>
     </message>
@@ -939,7 +993,7 @@ A search through the open Myinstants catalog. What you find is previewed in your
         <translation>Добавлено звуков: %1</translation>
     </message>
     <message>
-        <location line="-1150"/>
+        <location line="-1364"/>
         <source>↻</source>
         <translation>↻</translation>
     </message>
@@ -981,23 +1035,23 @@ A search through the open Myinstants catalog. What you find is previewed in your
     </message>
     <message>
         <location line="+2"/>
-        <location line="+80"/>
+        <location line="+99"/>
         <source>Appearance</source>
         <translation>Оформление</translation>
     </message>
     <message>
-        <location line="-79"/>
+        <location line="-98"/>
         <source>Microphone</source>
         <translation>Микрофон</translation>
     </message>
     <message>
         <location line="+23"/>
-        <location line="+257"/>
+        <location line="+276"/>
         <source>Sounds folder</source>
         <translation>Папка со звуками</translation>
     </message>
     <message>
-        <location line="-250"/>
+        <location line="-269"/>
         <source>Choose…</source>
         <translation>Выбрать…</translation>
     </message>
@@ -1036,7 +1090,30 @@ Files can simply be copied into this folder — they appear by themselves, there
         <translation>Проигрывать звук себе в наушники параллельно с отправкой собеседнику.</translation>
     </message>
     <message>
-        <location line="+26"/>
+        <location line="+10"/>
+        <source>When the window is closed</source>
+        <translation>Когда окно закрыто</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Keep running in the tray</source>
+        <translation>Продолжать работать в трее</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>The keys go on playing sounds, and the relay stays on air if it was on — the icon then carries a green dot.
+
+A click on the icon brings the window back. To end the program, choose &quot;Quit&quot; in its menu.
+
+On a desktop without a tray, closing the window always ends the program.</source>
+        <translation>Клавиши продолжают играть звуки, а ретранслятор остаётся в эфире, если был включён, — тогда на значке горит зелёная точка.
+
+Щелчок по значку возвращает окно. Чтобы завершить программу, выбери «Выход» в его меню.
+
+На рабочем столе без трея закрытие окна всегда завершает программу.</translation>
+    </message>
+    <message>
+        <location line="+25"/>
         <source>Colour</source>
         <translation>Цвет</translation>
     </message>
@@ -1380,7 +1457,7 @@ Ten seconds, then the window closes by itself.</source>
 <context>
     <name>sp::SoundGrid</name>
     <message>
-        <location filename="../src/ui/SoundGrid.cpp" line="+368"/>
+        <location filename="../src/ui/SoundGrid.cpp" line="+396"/>
         <source>Hotkey…</source>
         <translation>Горячая клавиша…</translation>
     </message>
@@ -1388,6 +1465,11 @@ Ten seconds, then the window closes by itself.</source>
         <location line="+1"/>
         <source>Picture…</source>
         <translation>Картинка…</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Remove picture</source>
+        <translation>Убрать картинку</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -1403,12 +1485,12 @@ Ten seconds, then the window closes by itself.</source>
 <context>
     <name>sp::SoundLibrary</name>
     <message>
-        <location filename="../src/core/SoundLibrary.cpp" line="+244"/>
+        <location filename="../src/core/SoundLibrary.cpp" line="+256"/>
         <source>Main folder</source>
         <translation>Основная папка</translation>
     </message>
     <message>
-        <location line="+73"/>
+        <location line="+69"/>
         <source>A file name cannot contain a slash.</source>
         <translation>В имени файла не может быть косой черты.</translation>
     </message>
@@ -1423,7 +1505,7 @@ Ten seconds, then the window closes by itself.</source>
         <translation>Не удалось переименовать файл.</translation>
     </message>
     <message>
-        <location line="+31"/>
+        <location line="+28"/>
         <source>A folder name cannot contain a slash.</source>
         <translation>В имени папки не может быть косой черты.</translation>
     </message>
@@ -1449,7 +1531,7 @@ Ten seconds, then the window closes by itself.</source>
 <context>
     <name>sp::Speech</name>
     <message>
-        <location filename="../src/audio/Speech.cpp" line="+44"/>
+        <location filename="../src/audio/Speech.cpp" line="+49"/>
         <source>%1 crashed. %2</source>
         <translation>%1 упал. %2</translation>
     </message>
@@ -1484,7 +1566,7 @@ Ten seconds, then the window closes by itself.</source>
         <translation>%1 (живой голос)</translation>
     </message>
     <message>
-        <location line="+111"/>
+        <location line="+113"/>
         <source>RHVoice is installed but has no voices — the language package does not contain any. Install one:
 sudo pacman -S rhvoice-voice-elena
 (there are also anna, irina, aleksandr, pavel, artemiy, marianna)</source>
@@ -1526,9 +1608,65 @@ sudo pacman -S rhvoice rhvoice-language-russian</translation>
     </message>
 </context>
 <context>
+    <name>sp::TrayIcon</name>
+    <message>
+        <location filename="../src/ui/TrayIcon.cpp" line="+64"/>
+        <source>Open Pipecast</source>
+        <translation>Открыть Pipecast</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Stop everything</source>
+        <translation>Остановить всё</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Relay on air</source>
+        <translation>Ретранслятор в эфире</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Sound catalog</source>
+        <translation>Каталог звуков</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Settings</source>
+        <translation>Настройки</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Check for updates</source>
+        <translation>Проверить обновления</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Quit</source>
+        <translation>Выход</translation>
+    </message>
+    <message>
+        <location line="+30"/>
+        <source>Pipecast — the relay is on air</source>
+        <translation>Pipecast — ретранслятор в эфире</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Pipecast</source>
+        <translation>Pipecast</translation>
+    </message>
+</context>
+<context>
+    <name>sp::UpdateChecker</name>
+    <message>
+        <location filename="../src/net/UpdateChecker.cpp" line="+80"/>
+        <source>the answer makes no sense</source>
+        <translation>ответ не удалось разобрать</translation>
+    </message>
+</context>
+<context>
     <name>sp::VirtualMic</name>
     <message>
-        <location filename="../src/audio/VirtualMic.cpp" line="+34"/>
+        <location filename="../src/audio/VirtualMic.cpp" line="+36"/>
         <source>The microphone could not be determined: PipeWire is not answering.</source>
         <translation>Не удалось определить микрофон: PipeWire не отвечает.</translation>
     </message>
@@ -1602,17 +1740,22 @@ Multiplies the volume by %1. Everything that does not fit is clipped by the limi
 <context>
     <name>sp::WaveformWidget</name>
     <message>
-        <location filename="../src/ui/WaveformWidget.cpp" line="+130"/>
+        <location filename="../src/ui/WaveformWidget.cpp" line="+137"/>
         <source>Loading…</source>
         <translation>Загружаю…</translation>
     </message>
     <message>
-        <location line="+0"/>
+        <location line="-2"/>
         <source>Choose a sound</source>
         <translation>Выбери звук</translation>
     </message>
     <message>
-        <location line="+177"/>
+        <location line="+1"/>
+        <source>This file could not be read</source>
+        <translation>Этот файл не удалось прочитать</translation>
+    </message>
+    <message>
+        <location line="+178"/>
         <source>%1 — %2</source>
         <translation>%1 — %2</translation>
     </message>

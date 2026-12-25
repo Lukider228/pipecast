@@ -148,6 +148,25 @@ QWidget *SettingsDialog::buildSoundsPage()
 
     layout->addWidget(playGroup);
 
+    // --- the tray ----------------------------------------------------------
+    auto *trayGroup = new QGroupBox(tr("When the window is closed"), page);
+    auto *trayLayout = new QHBoxLayout(trayGroup);
+
+    auto *trayBox = new QCheckBox(tr("Keep running in the tray"), trayGroup);
+    trayBox->setChecked(m_settings->keepInTray());
+    connect(trayBox, &QCheckBox::toggled, this, [this](bool on) {
+        m_settings->setKeepInTray(on);
+    });
+    trayLayout->addWidget(trayBox, 1);
+    trayLayout->addWidget(helpButton(
+        tr("The keys go on playing sounds, and the relay stays on air if it was "
+           "on — the icon then carries a green dot.\n\n"
+           "A click on the icon brings the window back. To end the program, "
+           "choose \"Quit\" in its menu.\n\n"
+           "On a desktop without a tray, closing the window always ends the "
+           "program."), trayGroup));
+    layout->addWidget(trayGroup);
+
     layout->addStretch(1);
     return page;
 }

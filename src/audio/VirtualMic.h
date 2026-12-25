@@ -6,13 +6,14 @@
 
 namespace sp {
 
+class PipeWireGraph;
+
 /// Keeping an eye on the virtual microphone.
 ///
-/// The devices themselves are created by PipeWire from the config in
-/// ~/.config/pipewire/pipewire.conf.d/99-pipecast.conf — the application
-/// neither creates nor removes them. This class only watches whether
-/// everything is in place, and can install the config if it is not there
-/// yet.
+/// The devices themselves are created by two systemd services — the
+/// application neither creates nor removes them. This class only watches
+/// whether everything is in place, and can install the services if they are
+/// not there yet.
 ///
 /// The separation matters: as long as Pipecast creates nothing on the fly,
 /// it has nothing to break either. The microphone in Discord cannot
@@ -27,12 +28,19 @@ public:
         NoPassthrough,   ///< the microphone is there, but no live voice goes into it
         Missing,         ///< there is no virtual microphone at all
         NoPipeWire,      ///< the audio server could not be queried
+        Unknown,         ///< the graph has not finished listing itself yet
     };
     Q_ENUM(Status)
 
-    explicit VirtualMic(QObject *parent = nullptr);
+    /// `graph` has to outlive this object. The status follows it by itself.
+    explicit VirtualMic(PipeWireGraph *graph, QObject *parent = nullptr);
 
-    /// Query the current state. A cheap operation.
+    /// Work the status out from the mirror of the graph.
+    ///
+    /// This used to run `pactl` and `pw-link` and wait for both on the
+    /// interface thread — on every change of the graph, that is, every time
+    /// any application started or stopped a sound. Everything they were
+    /// asked is already known here.
     Status check();
     Status lastStatus() const { return m_status; }
 
@@ -85,10 +93,8 @@ Q_SIGNALS:
     void statusChanged(Status status);
 
 private:
-    static QStringList sourceNames();
-    static bool passthroughLinked();
-
-    Status m_status = Status::Missing;
+    PipeWireGraph *m_graph = nullptr;
+    Status         m_status = Status::Unknown;
 };
 
 } // namespace sp

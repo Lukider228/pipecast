@@ -39,15 +39,16 @@ public:
     void setLive(bool live)
     {
         m_live = live;
-        if (live) {
-            m_timer->start();
-        } else {
-            m_timer->stop();
-        }
+        updatePulse();
         update();
     }
 
 protected:
+    // No pulse for an empty room: the page may be closed, and the whole
+    // window may be in the tray.
+    void showEvent(QShowEvent *) override { updatePulse(); }
+    void hideEvent(QHideEvent *) override { m_timer->stop(); }
+
     void paintEvent(QPaintEvent *) override
     {
         QPainter painter(this);
@@ -65,6 +66,15 @@ protected:
     }
 
 private:
+    void updatePulse()
+    {
+        if (m_live && isVisible()) {
+            m_timer->start();
+        } else {
+            m_timer->stop();
+        }
+    }
+
     QTimer *m_timer = nullptr;
     bool    m_live = false;
     double  m_phase = 0.0;

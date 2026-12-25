@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QProcess>
 #include <QStandardPaths>
 
@@ -37,21 +38,25 @@ Speech::Speech(QObject *parent)
     // The message has to name the cause rather than shrug: "it did not
     // manage" gives neither me nor the user a single thing to go on.
     connect(m_process, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+        if (m_cancelling) {
+            return;
+        }
+
         const QString stderrText =
             QString::fromUtf8(m_process->readAllStandardError()).trimmed();
 
         if (status == QProcess::CrashExit) {
-            Q_EMIT failed(tr("%1 crashed. %2").arg(m_engineName, stderrText));
+            Q_EMIT failed(tr("%1 crashed. %2").arg(m_speaking, stderrText));
             return;
         }
         if (code != 0) {
             Q_EMIT failed(tr("%1 finished with code %2. %3")
-                              .arg(m_engineName).arg(code).arg(stderrText));
+                              .arg(m_speaking).arg(code).arg(stderrText));
             return;
         }
         if (!QFile::exists(m_outputPath)) {
             Q_EMIT failed(tr("%1 ran, but the file %2 never appeared.")
-                              .arg(m_engineName, m_outputPath));
+                              .arg(m_speaking, m_outputPath));
             return;
         }
         Q_EMIT ready(m_outputPath);
@@ -59,7 +64,7 @@ Speech::Speech(QObject *parent)
 
     connect(m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) {
-            Q_EMIT failed(tr("Could not start %1 (%2).").arg(m_engineName, m_engine));
+            Q_EMIT failed(tr("Could not start %1 (%2).").arg(m_speaking, m_process->program()));
         }
     });
 }
@@ -158,14 +163,16 @@ static QString binaryForVoice(const Speech::Voice &voice)
 
 void Speech::detectEngine()
 {
-    // From best to worst. RHVoice and piper sound human; espeak-ng is a
-    // robot, but it is almost everywhere and needs no installing.
+    // From best to worst. RHVoice sounds human; espeak-ng is a robot, but
+    // it is almost everywhere and needs no installing.
+    //
+    // This is only for the hints in the interface. Which program speaks a
+    // phrase is decided by the chosen voice, see binaryForVoice().
     struct Candidate {
         const char *binary;
         const char *name;
     };
     static const Candidate candidates[] = {
-        {"piper",        "Piper"},
         {"RHVoice-test", "RHVoice"},
         {"espeak-ng",    "eSpeak NG"},
         {"espeak",       "eSpeak"},
@@ -243,8 +250,12 @@ QString Speech::upgradeHint() const
 void Speech::cancel()
 {
     if (m_process->state() != QProcess::NotRunning) {
+        // Killed on purpose. Without the flag the press of "stop" was
+        // answered with "espeak-ng crashed".
+        m_cancelling = true;
         m_process->kill();
         m_process->waitForFinished(300);
+        m_cancelling = false;
     }
 }
 
@@ -269,18 +280,21 @@ void Speech::say(const QString &text)
         return;
     }
 
-    if (m_process->state() != QProcess::NotRunning) {
-        // The previous phrase is still being synthesised. Cut it off: the
-        // person has changed their mind and written something new.
-        m_process->kill();
-        m_process->waitForFinished(300);
-    }
+    // The previous phrase may still be being synthesised. Cut it off: the
+    // person has changed their mind and written something new.
+    cancel();
+
+    // The errors name this program, not the best one installed: with espeak
+    // present, a SAM that could not start used to be reported as espeak.
+    m_speaking = QFileInfo(binary).fileName();
 
     QFile::remove(m_outputPath);
 
     QStringList args;
 
     if (voice.engine == QLatin1String("rhvoice")) {
+        // RHVoice reads the text from standard input. Its rate is given as
+        // a percentage of normal rather than in words per minute.
         args << QStringLiteral("-p") << voice.variant
              << QStringLiteral("-r") << QString::number(m_rate * 100 / 175)
              << QStringLiteral("-o") << m_outputPath;
@@ -317,6 +331,10 @@ void Speech::say(const QString &text)
     }
 
     if (voice.engine == QLatin1String("espeak")) {
+        // The language is guessed roughly from the presence of Cyrillic.
+        // Precise detection would be overkill here — the phrases are short
+        // and written in one language, and a mistake is audible at once and
+        // fixed by rewriting.
         const bool cyr = std::any_of(trimmed.begin(), trimmed.end(), [](QChar c) {
             return c.script() == QChar::Script_Cyrillic;
         });
@@ -325,53 +343,18 @@ void Speech::say(const QString &text)
             language += QLatin1Char('+') + voice.variant;
         }
 
-        const QString binary = QStandardPaths::findExecutable(QStringLiteral("espeak-ng"));
         args << QStringLiteral("-v") << language
              << QStringLiteral("-s") << QString::number(std::clamp(m_rate + voice.rateShift, 80, 300))
              << QStringLiteral("-p") << QString::number(voice.pitch)
+             // The gap between words. In Russian espeak runs words together
+             // into mush, and three units of gap buy more intelligibility
+             // than another twenty words per minute of slowing down.
              << QStringLiteral("-g") << QStringLiteral("3")
              << QStringLiteral("-w") << m_outputPath
              << trimmed;
-        m_process->start(binary.isEmpty() ? m_engine : binary, args);
-        return;
-    }
-
-    if (m_engineName == QLatin1String("RHVoice")) {
-        // RHVoice reads the text from standard input. Its rate is given
-        // as a percentage of normal rather than in words per minute.
-        args << QStringLiteral("-r") << QString::number(m_rate * 100 / 175)
-             << QStringLiteral("-o") << m_outputPath;
         m_process->start(binary, args);
-        m_process->write(trimmed.toUtf8());
-        m_process->closeWriteChannel();
         return;
     }
-
-    if (m_engineName == QLatin1String("Piper")) {
-        args << QStringLiteral("--output_file") << m_outputPath;
-        m_process->start(binary, args);
-        m_process->write(trimmed.toUtf8());
-        m_process->closeWriteChannel();
-        return;
-    }
-
-    // eSpeak: the language is guessed roughly from the presence of
-    // Cyrillic. Precise detection would be overkill here — the phrases are
-    // short and written in one language, and a mistake is audible at once
-    // and fixed by rewriting.
-    const bool cyrillic = std::any_of(trimmed.begin(), trimmed.end(), [](QChar c) {
-        return c.script() == QChar::Script_Cyrillic;
-    });
-
-    args << QStringLiteral("-v") << (cyrillic ? QStringLiteral("ru") : QStringLiteral("en"))
-         << QStringLiteral("-s") << QString::number(m_rate)
-         // The gap between words. In Russian espeak runs words together
-         // into mush, and three units of gap buy more intelligibility than
-         // another twenty words per minute of slowing down.
-         << QStringLiteral("-g") << QStringLiteral("3")
-         << QStringLiteral("-w") << m_outputPath
-         << trimmed;
-    m_process->start(binary, args);
 }
 
 } // namespace sp

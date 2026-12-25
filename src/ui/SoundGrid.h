@@ -7,6 +7,8 @@
 
 class QPropertyAnimation;
 
+#include <functional>
+
 namespace sp {
 
 class SoundTile;
@@ -97,6 +99,14 @@ public:
     void setEditMode(bool on);
     bool isEditMode() const { return m_editMode; }
 
+    /// A tile was let go outside the grid. Returns whether somebody took it
+    /// there; if not, it goes back into its place like after any other drag.
+    std::function<bool(const QString &path, const QPoint &globalPos)> onDroppedOutside;
+
+    /// The files of these sounds were moved: what is selected and what is
+    /// playing are still the same sounds.
+    void followMoves(const QHash<QString, QString> &moved);
+
 Q_SIGNALS:
     /// A double click (or a single one on the play button in normal mode).
     void activated(const QString &path);
@@ -112,6 +122,11 @@ Q_SIGNALS:
     void shortcutRequested(const QString &path);
     /// "Picture…" in the tile menu.
     void imageRequested(const QString &path);
+    /// "Remove picture" in the tile menu; only offered when there is one.
+    void imageRemoveRequested(const QString &path);
+    /// A tile is being dragged and the cursor is here, in global
+    /// coordinates. It may well be outside the grid.
+    void dragMoved(const QPoint &globalPos);
     /// The user finished dragging and the order changed.
     void orderChanged(const QStringList &paths);
 
@@ -131,7 +146,7 @@ private:
 
     void beginDrag(SoundTile *tile, const QPoint &grabOffset);
     void updateDrag(const QPoint &canvasPos);
-    void endDrag();
+    void endDrag(const QPoint &globalPos);
 
     QWidget          *m_canvas = nullptr;
     Style m_style = Style::Rows;

@@ -135,6 +135,16 @@ public:
     QString colorScheme() const;
     void setColorScheme(const QString &id);
 
+    /// Whether closing the window leaves the program in the tray, with the
+    /// keys and the relay working.
+    bool keepInTray() const;
+    void setKeepInTray(bool keep);
+
+    /// Whether the person has been told, once, that closing the window does
+    /// not end the program.
+    bool trayNoticeShown() const;
+    void setTrayNoticeShown(bool shown);
+
     /// The interface language: "en", "ru", or an empty string for "as in
     /// the system". Empty by default: the program should open in the
     /// system's language rather than ask about it on first start.

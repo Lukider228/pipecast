@@ -5,11 +5,8 @@
 #include <QAction>
 #include <QButtonGroup>
 #include <QContextMenuEvent>
-#include <QDragEnterEvent>
-#include <QDropEvent>
 #include <QHBoxLayout>
 #include <QMenu>
-#include <QMimeData>
 #include <QPainter>
 #include <QScrollBar>
 #include <QToolButton>
@@ -20,57 +17,32 @@
 namespace sp {
 namespace {
 
-/// A category tab. A class of its own is needed solely to accept dragged
-/// sounds — in every other respect it is an ordinary button.
+/// A category tab. A class of its own is needed to show that a dragged
+/// sound would land on it — in every other respect it is an ordinary button.
 class CategoryTab : public QToolButton {
 public:
-    CategoryTab(const QString &category, bool acceptsDrops, QWidget *parent)
+    CategoryTab(const QString &category, QWidget *parent)
         : QToolButton(parent)
         , m_category(category)
     {
         setCheckable(true);
         setCursor(Qt::PointingHandCursor);
-        setAcceptDrops(acceptsDrops);
         setFocusPolicy(Qt::NoFocus);
     }
 
     const QString &category() const { return m_category; }
 
-    std::function<void(const QStringList &)> onDrop;
-    std::function<void(const QPoint &)>      onContextMenu;
-
-protected:
-    void dragEnterEvent(QDragEnterEvent *event) override
+    void setDropTarget(bool on)
     {
-        if (event->mimeData()->hasFormat(QLatin1String(CategoryBar::kMimeType))) {
-            event->acceptProposedAction();
-            m_hovered = true;
+        if (m_dropTarget != on) {
+            m_dropTarget = on;
             update();
         }
     }
 
-    void dragLeaveEvent(QDragLeaveEvent *) override
-    {
-        m_hovered = false;
-        update();
-    }
+    std::function<void(const QPoint &)> onContextMenu;
 
-    void dropEvent(QDropEvent *event) override
-    {
-        m_hovered = false;
-        update();
-
-        const QByteArray data =
-            event->mimeData()->data(QLatin1String(CategoryBar::kMimeType));
-        const QStringList paths =
-            QString::fromUtf8(data).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-
-        if (!paths.isEmpty() && onDrop) {
-            onDrop(paths);
-        }
-        event->acceptProposedAction();
-    }
-
+protected:
     void contextMenuEvent(QContextMenuEvent *event) override
     {
         if (onContextMenu) {
@@ -82,7 +54,7 @@ protected:
     void paintEvent(QPaintEvent *event) override
     {
         QToolButton::paintEvent(event);
-        if (m_hovered) {
+        if (m_dropTarget) {
             // Highlighting the drop target: without it there is no
             // telling exactly where the sound will land when there are
             // many tabs.
@@ -94,7 +66,7 @@ protected:
 
 private:
     QString m_category;
-    bool    m_hovered = false;
+    bool    m_dropTarget = false;
 };
 
 } // namespace
@@ -162,12 +134,8 @@ void CategoryBar::applyStyle()
 
 QToolButton *CategoryBar::addTab(const QString &label, const QString &category, int count)
 {
-    auto *tab = new CategoryTab(category, !category.isNull(), m_content);
+    auto *tab = new CategoryTab(category, m_content);
     tab->setText(count > 0 ? QStringLiteral("%1  %2").arg(label).arg(count) : label);
-
-    tab->onDrop = [this, category](const QStringList &paths) {
-        Q_EMIT soundsDropped(category, paths);
-    };
 
     // Only real subfolders get a menu: "All" is not a folder, and the
     // root one cannot be renamed or moved, as it is always first.
@@ -256,8 +224,8 @@ void CategoryBar::setCategories(const QString &root, const QStringList &categori
         }
     }
 
-    // "All" goes last and accepts no drops: "drop into all" means
-    // nothing.
+    // "All" goes last and is no place to drop a sound: "drop into all"
+    // means nothing.
     int total = 0;
     for (auto it = counts.begin(); it != counts.end(); ++it) {
         total += it.value();
@@ -307,6 +275,32 @@ void CategoryBar::setCurrentCategory(const QString &category)
             ensureWidgetVisible(tab);
             return;
         }
+    }
+}
+
+QString CategoryBar::highlightDropTarget(const QPoint &globalPos)
+{
+    // A tab scrolled out of the strip is still a widget with a geometry, so
+    // the strip itself is checked first.
+    const bool inside = viewport()->rect().contains(viewport()->mapFromGlobal(globalPos));
+
+    QString target;
+    for (QAbstractButton *button : m_group->buttons()) {
+        auto *tab = static_cast<CategoryTab *>(button);
+        const bool hit = inside && !tab->category().isNull()
+                      && tab->rect().contains(tab->mapFromGlobal(globalPos));
+        tab->setDropTarget(hit);
+        if (hit) {
+            target = tab->category();
+        }
+    }
+    return target;
+}
+
+void CategoryBar::clearDropTarget()
+{
+    for (QAbstractButton *button : m_group->buttons()) {
+        static_cast<CategoryTab *>(button)->setDropTarget(false);
     }
 }
 

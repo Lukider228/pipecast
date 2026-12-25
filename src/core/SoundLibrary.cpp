@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMimeDatabase>
+#include <QSaveFile>
 #include <QStandardPaths>
 
 #include <algorithm>
@@ -110,17 +111,14 @@ void SoundLibrary::save() const
 
     // Written through a temporary file: if the process dies mid-write,
     // the old settings stay intact instead of turning into a stump.
-    const QString path = settingsFilePath();
-    QFile tmp(path + QStringLiteral(".tmp"));
-    if (!tmp.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    // QSaveFile replaces the old file in one step; removing it first and
+    // renaming after left an instant with no settings at all.
+    QSaveFile file(settingsFilePath());
+    if (!file.open(QIODevice::WriteOnly)) {
         return;
     }
-    tmp.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-    tmp.flush();
-    tmp.close();
-
-    QFile::remove(path);
-    QFile::rename(path + QStringLiteral(".tmp"), path);
+    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    file.commit();
 }
 
 void SoundLibrary::setRootPath(const QString &path)
@@ -139,10 +137,19 @@ void SoundLibrary::setRootPath(const QString &path)
 
 void SoundLibrary::rescan()
 {
+    rescanMoved({});
+}
+
+void SoundLibrary::rescanMoved(const QHash<QString, QString> &moved)
+{
     // Remember the current state so that rescanning does not throw away
-    // cue points that were only just placed.
+    // cue points that were only just placed. What has been moved is already
+    // written down under its new path; putting it back under the old one
+    // would leave a ghost for the next file of that name to inherit.
     for (const Sound &sound : m_sounds) {
-        m_savedSettings.insert(sound.path(), sound.toJson());
+        if (!moved.contains(sound.path())) {
+            m_savedSettings.insert(sound.path(), sound.toJson());
+        }
     }
 
     m_sounds.clear();
@@ -185,6 +192,11 @@ void SoundLibrary::rescan()
         }
         return a.title().localeAwareCompare(b.title()) < 0;
     });
+
+    if (!moved.isEmpty()) {
+        save();
+        Q_EMIT pathsMoved(moved);
+    }
     Q_EMIT libraryChanged();
 }
 
@@ -292,8 +304,7 @@ void SoundLibrary::setCategoryOrder(const QStringList &order)
     Q_EMIT libraryChanged();
 }
 
-bool SoundLibrary::renameSound(int soundIndex, const QString &newTitle, QString *error,
-                               QString *newPath)
+bool SoundLibrary::renameSound(int soundIndex, const QString &newTitle, QString *error)
 {
     auto fail = [error](const QString &message) {
         if (error) {
@@ -308,9 +319,6 @@ bool SoundLibrary::renameSound(int soundIndex, const QString &newTitle, QString 
         return false;
     }
     if (trimmed == sound->title()) {
-        if (newPath) {
-            *newPath = sound->path();
-        }
         return true;
     }
     if (trimmed.contains(QLatin1Char('/'))) {
@@ -335,14 +343,11 @@ bool SoundLibrary::renameSound(int soundIndex, const QString &newTitle, QString 
     // The settings are keyed by path, and the path has just changed.
     QJsonObject settings = sound->toJson();
     settings.remove(QStringLiteral("title"));
-    m_savedSettings.remove(sound->path());
+    const QString oldPath = sound->path();
+    m_savedSettings.remove(oldPath);
     m_savedSettings.insert(target, settings);
 
-    if (newPath) {
-        *newPath = target;
-    }
-
-    rescan();
+    rescanMoved({{oldPath, target}});
     return true;
 }
 
@@ -377,13 +382,19 @@ bool SoundLibrary::renameCategory(const QString &oldName, const QString &newName
     }
 
     // Move the settings of every sound in this category over to the new
-    // paths.
+    // paths. The live state goes first: m_savedSettings is only as fresh as
+    // the last scan, and cue points placed since then used to be lost here.
+    for (const Sound &sound : m_sounds) {
+        m_savedSettings.insert(sound.path(), sound.toJson());
+    }
+    QHash<QString, QString> movedPaths;
     const QStringList keys = m_savedSettings.keys();
     for (const QString &key : keys) {
         if (key.startsWith(oldPath + QLatin1Char('/'))) {
             QString moved = key;
             moved.replace(0, oldPath.size(), newPath);
             m_savedSettings.insert(moved, m_savedSettings.take(key));
+            movedPaths.insert(key, moved);
         }
     }
 
@@ -394,7 +405,7 @@ bool SoundLibrary::renameCategory(const QString &oldName, const QString &newName
         m_categoryOrder[position] = trimmed;
     }
 
-    rescan();
+    rescanMoved(movedPaths);
     return true;
 }
 
@@ -530,14 +541,15 @@ bool SoundLibrary::moveToCategory(int soundIndex, const QString &category)
         return false;
     }
 
-    m_savedSettings.remove(sound->path());
+    const QString oldPath = sound->path();
+    m_savedSettings.remove(oldPath);
     QJsonObject moved = settings;
     // The new category has an order of its own — let it go to the end
     // rather than into someone else's place with its old number.
     moved.remove(QStringLiteral("order"));
     m_savedSettings.insert(target, moved);
 
-    rescan();
+    rescanMoved({{oldPath, target}});
     return true;
 }
 

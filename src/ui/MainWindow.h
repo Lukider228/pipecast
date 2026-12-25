@@ -2,7 +2,10 @@
 
 #include "audio/AudioData.h"
 
+#include <QHash>
+#include <QList>
 #include <QMainWindow>
+#include <QStringList>
 
 class QLabel;
 class QLineEdit;
@@ -20,9 +23,12 @@ class CatalogWindow;
 class CategoryBar;
 class DecodeManager;
 class HotkeyClient;
+class PipeWireGraph;
 class Settings;
 class Sound;
 class Speech;
+class TrayIcon;
+class UpdateChecker;
 class SoundGrid;
 class SoundLibrary;
 class VirtualMic;
@@ -35,15 +41,23 @@ class MainWindow : public QMainWindow {
 
 public:
     MainWindow(Settings *settings, SoundLibrary *library, AudioEngine *engine,
-               DecodeManager *decoder, VirtualMic *virtualMic,
+               DecodeManager *decoder, VirtualMic *virtualMic, PipeWireGraph *graph,
                QWidget *parent = nullptr);
     ~MainWindow() override;
+
+    /// Bring the window up, wherever it is: in the tray, minimised, or behind
+    /// others.
+    void reveal();
+    /// End the program, as opposed to closing the window.
+    void quit();
 
 protected:
     /// Catches the arrows in the speech bar: QLineEdit itself knows
     /// nothing about the history.
     bool eventFilter(QObject *watched, QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dropEvent(QDropEvent *event) override;
 
@@ -60,6 +74,8 @@ private Q_SLOTS:
     void renameSound(const QString &path);
     void speakTyped();
     void moveSoundToCategory(const QString &path);
+    void onPathsMoved(const QHash<QString, QString> &moved);
+    void onLibraryChanged();
 
     void createCategory();
     void onCategoryRenameRequested(const QString &category);
@@ -77,6 +93,10 @@ private:
     void connectSignals();
     void restoreState();
     void registerShortcuts();
+    void buildTray();
+    void checkForUpdates();
+    /// Whether anyone can see the relay page right now.
+    void updateWatching();
     /// Reread the pass-through key bindings and hand them to the service.
     void applyHotkeyBindings();
     /// Start the main tick if it is stopped. The tick is only needed
@@ -84,21 +104,23 @@ private:
     void ensureTicking();
     /// The readable name of this sound's key, for the caption on the tile.
     QString shortcutLabelFor(const QString &soundPath) const;
-    /// Move a sound's key over to a new path after a rename.
-    void remapSoundBinding(const QString &oldPath, const QString &newPath);
-
     /// Rebuild the grid's contents from the current category and search.
     void refreshGrid();
     void updateCategoryBar();
 
-    /// Show the sound selected in the grid in the waveform.
-    void showSound(int soundIndex);
-
-    int currentSoundIndex() const;
+    /// Show the sound selected in the grid in the waveform. An empty path
+    /// puts the waveform away.
+    void showSound(const QString &path);
 
     /// Start a sound from the given position. −1 means from its own cue
     /// point.
-    void playSound(int soundIndex, qint64 positionMs = -1);
+    void playSound(const QString &path, qint64 positionMs = -1);
+
+    /// Put a sound's file into another category. Says why if it cannot.
+    bool moveSoundTo(const QString &path, const QString &target);
+
+    /// Whether the relay is open rather than the soundboard.
+    bool relayOpen() const;
 
     void applyVolumes();
     void openSettings();
@@ -110,11 +132,16 @@ private:
     AudioEngine     *m_engine     = nullptr;
     DecodeManager   *m_decoder    = nullptr;
     VirtualMic      *m_virtualMic = nullptr;
+    PipeWireGraph   *m_graph      = nullptr;
     /// Global keys. There is one mechanism: our own pipecast-hotkeyd
     /// service. The xdg portal was deliberately removed from here — it
     /// takes the key for itself, which makes typing with it impossible,
     /// and individual sounds cannot be bound through it.
     HotkeyClient    *m_hotkeys    = nullptr;
+    TrayIcon        *m_tray       = nullptr;
+    UpdateChecker   *m_updates    = nullptr;
+    /// The window is closing for good rather than into the tray.
+    bool             m_quitting   = false;
 
     QStackedWidget *m_pages        = nullptr;
     BroadcastPage  *m_broadcast    = nullptr;
@@ -153,8 +180,6 @@ private:
     /// back with the down arrow: otherwise a phrase typed but not yet
     /// spoken would vanish at one accidental press.
     QString     m_speechDraft;
-    /// The voice of a synthesised phrase — it is what stops it.
-    quint64     m_speechVoice = 0;
     QTimer         *m_tick         = nullptr;
 
     /// In editing mode tiles are dragged and renamed rather than
@@ -162,35 +187,55 @@ private:
     bool m_editMode = false;
 
     /// What is currently shown in the waveform.
-    int          m_shownSound = -1;
+    ///
+    /// By path, here and below. An index means a different sound after every
+    /// rescan, and a rescan happens whenever anything changes in the folder.
+    QString      m_shownPath;
     AudioDataPtr m_shownData;
 
-    /// What is currently playing.
-    quint64 m_currentVoice = 0;
-    int     m_currentSound = -1;
-    bool    m_paused       = false;
+    /// Something we started and have to notice the end of: the engine has no
+    /// way of reporting it.
+    struct Voice {
+        quint64      id = 0;
+        QString      path;
+        AudioDataPtr data;
+        bool         paused = false;
 
-    /// What is currently being previewed "to me only". Kept apart from
-    /// m_currentVoice: the preview goes past the microphone and does not
-    /// occupy the transport, so these two voices can sound at the same
-    /// time.
-    quint64 m_previewVoice = 0;
-    int     m_previewSound = -1;
+        /// Whether the realtime thread has picked the voice up yet.
+        ///
+        /// Between play() and the engine's first quantum there is no
+        /// position yet, and the interface's timer took that for "the sound
+        /// has finished" — silencing it right after it started. That is
+        /// where "pressed it and there is no sound" on roughly every sixth
+        /// press came from.
+        bool         started = false;
+        /// When it was started — it is how we decide that it never started
+        /// at all.
+        qint64       startedAt = 0;
+    };
+
+    /// Start a voice and set the tick going, so that its end is noticed.
+    Voice startVoice(const QString &path, const AudioDataPtr &data, qint64 startFrame,
+                     float gain, bool toMeOnly = false);
+    bool  hasEnded(Voice &voice) const;
+
+    /// The sounds started from the tiles and by keys, in order of starting.
+    /// With "One sound at a time" off there may be several. The last one is
+    /// what the transport shows and controls; when it ends, the transport
+    /// goes back to the one before.
+    QList<Voice> m_playing;
+
+    /// What is currently being previewed "to me only", and the synthesised
+    /// phrase. Kept apart from m_playing: neither occupies the transport.
+    Voice m_previewVoice;
+    Voice m_speechVoice;
+
+    /// Bring the play button, the tiles and the status bar in line with
+    /// m_playing.
+    void updateTransport();
 
     /// Pick a sound's new volume up in whatever is already sounding.
-    void applyLiveGain(int soundIndex, float gain);
-
-    /// Whether the realtime thread has picked the voice up yet.
-    ///
-    /// Between play() and the engine's first quantum there is no position
-    /// yet, and the interface's timer took that for "the sound has
-    /// finished" — silencing it right after it started. That is where
-    /// "pressed it and there is no sound" on roughly every sixth press
-    /// came from.
-    bool    m_voiceStarted = false;
-    /// When the voice was started — it is how we decide that it never
-    /// started at all.
-    qint64  m_voiceStartedAt = 0;
+    void applyLiveGain(const QString &path, float gain);
 
     /// Whether the waveform has already been drawn in its finished form.
     ///

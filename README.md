@@ -118,7 +118,7 @@ anywhere in the system. That has already cost three keys once.
 
 The service reads `/dev/input`, which is access to everything you type, so
 it is a separate program: no Qt, no network, no dependency beyond libc,
-about three hundred lines you can read in one sitting
+one file you can read in one sitting
 (`src/hotkeyd/main.cpp`). The only key codes it ever gives out are the ones
 you assigned yourself, and it only talks to the user it was installed for.
 
@@ -181,13 +181,22 @@ chosen in **Settings → Appearance**, and by default follows the desktop.
 The application was written for one particular system, and it shows:
 
 - The default sounds folder is hard-wired to my own path.
-- `pactl` and `pw-link` are still called in one place — checking the state
-  of the virtual microphone and listing the input sources
-  (`src/audio/VirtualMic.cpp`). They run on a user's action rather than in a
-  loop, but until they are gone the program cannot be packaged as a Flatpak:
-  those tools do not exist in the sandbox.
+- `pactl` is still called for one thing: listing the input sources when the
+  settings are opened or the microphone is reinstalled
+  (`src/audio/VirtualMic.cpp`). Until it is gone the program cannot be
+  packaged as a Flatpak: the tool does not exist in the sandbox.
 - Only Russian is translated. Other languages need someone who speaks them.
 - Tested on one machine, on Arch with KDE Plasma on Wayland.
+
+## Tests
+
+```bash
+cmake -B build-tests -DPIPECAST_TESTS=ON && cmake --build build-tests && ctest --test-dir build-tests
+```
+
+They play sounds, but into a PipeWire of their own with no hardware behind it
+(`tests/with-private-pipewire.sh`). Your speakers and your microphone are not
+touched.
 
 ## Diagnostics
 

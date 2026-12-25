@@ -16,15 +16,12 @@ namespace sp {
 /// "All" last. That one is needed rarely, for searching everything at
 /// once, and should not be what opens by default.
 ///
-/// A sound can be dragged onto a tab — the file moves into that folder.
+/// In editing mode a tile can be dragged onto a tab — the file moves into
+/// that folder.
 class CategoryBar : public QScrollArea {
     Q_OBJECT
 
 public:
-    /// The MIME type for dragging sounds around inside the application.
-    /// The data is file paths, one per line.
-    static constexpr const char *kMimeType = "application/x-pipecast-sound";
-
     explicit CategoryBar(QWidget *parent = nullptr);
 
     /// Set the list of tabs. `counts` is how many sounds are in each, and
@@ -39,15 +36,19 @@ public:
     QString currentCategory() const { return m_current; }
     void setCurrentCategory(const QString &category);
 
+    /// The tab a dragged sound would land on at this point, highlighted
+    /// while it is there. Null means none: either there is no tab under the
+    /// point, or it is "All", which is not a place.
+    ///
+    /// The grid drags its tile by hand rather than through QDrag, so the
+    /// tabs are asked where the cursor is instead of being sent events.
+    QString highlightDropTarget(const QPoint &globalPos);
+    void clearDropTarget();
+
     QSize sizeHint() const override;
 
 Q_SIGNALS:
     void categoryChanged(const QString &category);
-
-    /// Sounds with the paths `paths` were dragged onto the tab
-    /// `category`. An empty category means "All" — nothing can be dropped
-    /// there, and no signal arrives for it.
-    void soundsDropped(const QString &category, const QStringList &paths);
 
     /// A right click on a tab: the category's menu items.
     void renameRequested(const QString &category);

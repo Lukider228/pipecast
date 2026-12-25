@@ -49,6 +49,10 @@ public:
     Sound *soundAt(int index);
     const Sound *soundAt(int index) const;
 
+    /// A sound by its file path, or null. The pointer lives until the next
+    /// libraryChanged(); what has to be remembered longer is the path.
+    Sound *find(const QString &path) { return soundAt(indexOfPath(path)); }
+
     /// A sound's index by its file path, or −1.
     int indexOfPath(const QString &path) const;
 
@@ -68,11 +72,7 @@ public:
     /// Rename a sound. The file on disk is renamed as well — the library
     /// and the folder must not drift apart.
     /// Returns false if the name is already taken.
-    /// `newPath` is filled in with where the file ended up: on success
-    /// rescan() recreates the Sound objects, and the old pointer must not
-    /// be touched any more.
-    bool renameSound(int soundIndex, const QString &newTitle, QString *error = nullptr,
-                     QString *newPath = nullptr);
+    bool renameSound(int soundIndex, const QString &newTitle, QString *error = nullptr);
 
     /// Rename a category, that is, a subfolder on disk.
     /// The root one cannot be renamed.
@@ -87,13 +87,23 @@ public:
     void save() const;
 
 Q_SIGNALS:
+    /// Files have been moved by us: old path → new path. Arrives before
+    /// libraryChanged(), when the library already knows the new paths.
+    ///
+    /// A path is what a sound is known by everywhere — its settings, its
+    /// key, what is selected and what is playing. Whoever remembers one has
+    /// to listen here. Following a rename used to be up to the caller, and
+    /// of the three ways to move a file only one did it: the other two lost
+    /// the key.
+    void pathsMoved(const QHash<QString, QString> &moved);
     /// The list has changed wholesale — the interface has to rebuild its
-    /// model.
+    /// model. Every Sound pointer and index from before is void.
     void libraryChanged();
-    /// One sound has changed (cue points, volume, duration).
-    void soundChanged(int index);
 
 private:
+    /// Rescan after moving files. The settings under the new paths have to
+    /// be in m_savedSettings already.
+    void rescanMoved(const QHash<QString, QString> &moved);
     void load();
     void scanDirectory(const QString &dir, const QString &category);
     void applySavedSettings();

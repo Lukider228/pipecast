@@ -298,6 +298,30 @@ void Settings::setColorScheme(const QString &id)
     m_config->sync();
 }
 
+bool Settings::keepInTray() const
+{
+    return KConfigGroup(m_config, kGroup).readEntry("KeepInTray", true);
+}
+
+void Settings::setKeepInTray(bool keep)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("KeepInTray", keep);
+    m_config->sync();
+}
+
+bool Settings::trayNoticeShown() const
+{
+    return KConfigGroup(m_config, kGroup).readEntry("TrayNoticeShown", false);
+}
+
+void Settings::setTrayNoticeShown(bool shown)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("TrayNoticeShown", shown);
+    m_config->sync();
+}
+
 QString Settings::language() const
 {
     return KConfigGroup(m_config, kGroup).readEntry("Language", QString());

@@ -32,8 +32,13 @@ WaveformWidget::WaveformWidget(QWidget *parent)
 
 void WaveformWidget::setSound(const Sound *sound)
 {
-    m_sound = sound;
-    m_playFrames = -1;
+    // The same sound with, say, one more cue point: playback goes on, so
+    // its cursor stays where it is.
+    const bool same = sound && m_sound && sound->path() == m_sound->path();
+    if (!same) {
+        m_playFrames = -1;
+    }
+    m_sound = sound ? std::optional<Sound>(*sound) : std::nullopt;
     m_hoverCue = -1;
     update();
 }
@@ -127,7 +132,9 @@ void WaveformWidget::paintEvent(QPaintEvent *)
     if (!m_data || m_data->peakCount() == 0) {
         painter.setPen(pal.color(QPalette::Disabled, QPalette::Text));
         painter.drawText(rect(), Qt::AlignCenter,
-                         m_sound ? tr("Loading…") : tr("Choose a sound"));
+                         !m_sound ? tr("Choose a sound")
+                         : m_data && m_data->isFailed() ? tr("This file could not be read")
+                                                        : tr("Loading…"));
         return;
     }
 

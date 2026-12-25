@@ -112,6 +112,15 @@ void AudioEngine::setMicOutputEnabled(bool enabled)
         return;
     }
 
+    if (enabled) {
+        // Whatever was sounding when the microphone went away is still
+        // sitting in its slots. It must not carry on from the middle the
+        // moment the microphone is back.
+        Command cmd;
+        cmd.type = Command::StopAll;
+        m_streams[0].commands.push(cmd);
+    }
+
     pw_thread_loop_lock(m_loop);
     if (enabled) {
         m_micEnabled.store(connectStreamLocked(m_streams[0], nullptr), std::memory_order_relaxed);
@@ -239,6 +248,12 @@ void AudioEngine::post(const Command &cmd, Destination destination)
         if (destination == ToMonitorOnly && i == int(Output::Mic)) {
             continue;
         }
+        // Nobody drains the queue of a disconnected microphone. Every sound
+        // pressed meanwhile used to wait there and go off at once, on the
+        // air, when the microphone came back.
+        if (!isServed(i)) {
+            continue;
+        }
         m_streams[i].commands.push(cmd);
     }
 }
@@ -329,7 +344,11 @@ int64_t AudioEngine::position(uint64_t id) const
 {
     // Both outputs publish the position; take the first one that knows
     // about the voice.
-    for (const auto &s : m_streams) {
+    for (int i = 0; i < kOutputCount; ++i) {
+        if (!isServed(i)) {
+            continue; // its positions are frozen where they were cut off
+        }
+        const Stream &s = m_streams[i];
         for (int v = 0; v < kMaxVoices; ++v) {
             if (s.pubId[v].load(std::memory_order_acquire) == id) {
                 return s.pubPos[v].load(std::memory_order_relaxed);
@@ -341,8 +360,8 @@ int64_t AudioEngine::position(uint64_t id) const
 
 bool AudioEngine::isPlaying() const
 {
-    for (const auto &s : m_streams) {
-        if (s.activeVoices.load(std::memory_order_relaxed) > 0) {
+    for (int i = 0; i < kOutputCount; ++i) {
+        if (isServed(i) && m_streams[i].activeVoices.load(std::memory_order_relaxed) > 0) {
             return true;
         }
     }

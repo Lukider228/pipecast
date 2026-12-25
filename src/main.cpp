@@ -1,7 +1,9 @@
 #include "audio/AudioEngine.h"
 #include "audio/DecodeManager.h"
+#include "audio/PipeWireGraph.h"
 #include "audio/VirtualMic.h"
 #include "core/Settings.h"
+#include "core/SingleInstance.h"
 #include "core/SoundLibrary.h"
 #include "ui/MainWindow.h"
 #include "ui/Theme.h"
@@ -57,6 +59,9 @@ void installTranslations(QApplication &app, const QString &code)
 int main(int argc, char **argv)
 {
     QApplication app(argc, argv);
+    // Closing the window may mean going into the tray. MainWindow decides, and
+    // says so itself when it is the end.
+    QApplication::setQuitOnLastWindowClosed(false);
 
     // Settings come before everything else because the language lives in
     // them, and the language has to be in place before the first window —
@@ -80,7 +85,17 @@ int main(int argc, char **argv)
     QLockFile lock(runtimeDir + QStringLiteral("/pipecast.lock"));
     lock.setStaleLockTime(0);
 
+    const QString instanceSocket = runtimeDir + QStringLiteral("/pipecast.sock");
+
     if (!lock.tryLock(100)) {
+        // The usual case: the window is in the tray, and this is someone who
+        // wants it back.
+        if (sp::SingleInstance::askToShow(instanceSocket)) {
+            return 0;
+        }
+
+        // The copy that is running did not answer. Now it has to be explained.
+        //
         // Say it in the terminal as well: a Pipecast started from a
         // console should explain the refusal where it is being read, not
         // only in a window.
@@ -105,7 +120,7 @@ int main(int argc, char **argv)
 
     KAboutData about(QStringLiteral("pipecast"),
                      QStringLiteral("Pipecast"),
-                     QStringLiteral("0.1.0"),
+                     QStringLiteral(PIPECAST_VERSION),
                      QCoreApplication::translate(
                          "main",
                          "Sounds into your microphone, and system audio on the air.\n"
@@ -127,17 +142,27 @@ int main(int argc, char **argv)
 
     sp::DecodeManager decoder(size_t(settings.memoryBudgetMb()) * 1024 * 1024);
 
-    sp::VirtualMic virtualMic;
-    const bool micPresent = virtualMic.check() == sp::VirtualMic::Status::Ready
-                         || virtualMic.lastStatus() == sp::VirtualMic::Status::NoPassthrough;
+    // One mirror of the audio graph for the whole application: the relay
+    // and the microphone status both live off it. If it does not start, the
+    // status says "PipeWire could not be queried" for as long as that is
+    // true.
+    sp::PipeWireGraph graph;
+    graph.start();
+    sp::VirtualMic virtualMic(&graph);
 
+    // The microphone output is connected by MainWindow once the graph has
+    // reported that the device is there — a few milliseconds from now.
     sp::AudioEngine engine;
     std::string engineError;
-    const bool engineOk = engine.start(micPresent, &engineError);
+    const bool engineOk = engine.start(false, &engineError);
 
-
-    sp::MainWindow window(&settings, &library, &engine, &decoder, &virtualMic);
+    sp::MainWindow window(&settings, &library, &engine, &decoder, &virtualMic, &graph);
     window.show();
+
+    sp::SingleInstance instance;
+    QObject::connect(&instance, &sp::SingleInstance::showRequested,
+                     &window, &sp::MainWindow::reveal);
+    instance.listen(instanceSocket);
 
     if (!engineOk) {
         QMessageBox::critical(&window, QObject::tr("Audio unavailable"),
@@ -151,8 +176,8 @@ int main(int argc, char **argv)
     // There used to be a four-second timer: it ran pactl and asked whether
     // the microphone was still alive. But the state of the microphone is
     // the state of the audio graph, and PipeWireGraph already watches the
-    // graph and reports changes on its own. MainWindow recomputes the
-    // status from its signal, and does it more precisely: not four seconds
+    // graph and reports changes on its own. VirtualMic works the status out
+    // from its signal, and does it more precisely: not four seconds
     // after the breakage, but at the same instant.
 
     // Hotkeys are registered after the window is shown: the portal may

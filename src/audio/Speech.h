@@ -83,6 +83,10 @@ private:
 
     QProcess *m_process = nullptr;
     QString   m_engine;      ///< the path to the executable
+    /// The synthesis is being stopped by us, so it did not fail.
+    bool      m_cancelling = false;
+    /// The program speaking the current phrase, for error messages.
+    QString   m_speaking;
     QString   m_engineName;  ///< the human-readable name
     QString   m_outputPath;
     /// RHVoice is there but has no voices — we say so separately, or a

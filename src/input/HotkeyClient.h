@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QFileSystemWatcher>
 #include <QHash>
 #include <QObject>
 #include <QString>
@@ -75,8 +76,16 @@ private:
     void sendWatchList();
     void handleLine(const QString &line);
 
+    /// Ask the file system to report when the socket appears, and try to
+    /// connect if it is there already.
+    void awaitService();
+
     QLocalSocket *m_socket = nullptr;
     QTimer       *m_retry  = nullptr;
+    /// Attempts left in the current burst, see kRetryMs.
+    int           m_attemptsLeft = 0;
+    /// Watches /run and /run/pipecast while there is no connection.
+    QFileSystemWatcher m_watcher;
 
     /// Action → combination, as the user set it.
     QHash<QString, QString> m_bindings;

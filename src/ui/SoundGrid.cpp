@@ -149,6 +149,13 @@ void SoundGrid::setItems(const QList<GridItem> &items)
     // reset the hover state and get in the way of the animations.
     while (m_tiles.size() > items.size()) {
         SoundTile *tile = m_tiles.takeLast();
+        // The folder can change while a tile is in the hand.
+        if (tile == m_dragTile) {
+            m_dragTile = nullptr;
+        }
+        if (tile == m_pressTile) {
+            m_pressTile = nullptr;
+        }
         if (QPropertyAnimation *animation = m_animations.take(tile)) {
             animation->stop();
             animation->deleteLater();
@@ -230,6 +237,12 @@ void SoundGrid::updateGain(const QString &path, int percent)
     }
 }
 
+void SoundGrid::followMoves(const QHash<QString, QString> &moved)
+{
+    m_selected = moved.value(m_selected, m_selected);
+    m_playing  = moved.value(m_playing, m_playing);
+}
+
 void SoundGrid::setPlayingPath(const QString &path)
 {
     if (m_playing == path) {
@@ -300,14 +313,16 @@ void SoundGrid::updateDrag(const QPoint &canvasPos)
 
     // Auto-scrolling when the drag reaches an edge.
     const int viewY = canvasPos.y() - verticalScrollBar()->value();
-    if (viewY < 40) {
+    // Beyond the top edge the category tabs begin, and going there is a
+    // different intention.
+    if (viewY >= 0 && viewY < 40) {
         verticalScrollBar()->setValue(verticalScrollBar()->value() - 8);
     } else if (viewY > viewport()->height() - 40) {
         verticalScrollBar()->setValue(verticalScrollBar()->value() + 8);
     }
 }
 
-void SoundGrid::endDrag()
+void SoundGrid::endDrag(const QPoint &globalPos)
 {
     if (!m_dragTile) {
         return;
@@ -316,6 +331,15 @@ void SoundGrid::endDrag()
     SoundTile *tile = m_dragTile;
     m_dragTile = nullptr;
     tile->setDragging(false);
+
+    const bool outside = !viewport()->rect().contains(viewport()->mapFromGlobal(globalPos));
+    if (outside && onDroppedOutside && onDroppedOutside(tile->path(), globalPos)) {
+        // The sound has left for another category and the grid has been
+        // rebuilt already; the order it passed through on the way out means
+        // nothing.
+        m_orderDirty = false;
+        return;
+    }
 
     // The tile travels to its cell rather than teleporting.
     const QPoint target = slotPosition(m_dragIndex);
@@ -364,21 +388,31 @@ bool SoundGrid::eventFilter(QObject *watched, QEvent *event)
             // many sounds in a row, and aiming for the bottom of the menu
             // every time is torture. Renaming and moving are done one at a
             // time and rarely.
+            // By value: while the menu is open the folder may change, and the
+            // tile under the cursor become another sound or go altogether.
+            const QString path = tile->path();
+
             QMenu menu;
             QAction *key    = menu.addAction(tr("Hotkey…"));
             QAction *image  = menu.addAction(tr("Picture…"));
+            QAction *noImage = tile->hasImage() ? menu.addAction(tr("Remove picture")) : nullptr;
             menu.addSeparator();
             QAction *rename = menu.addAction(tr("Rename…"));
             QAction *move   = menu.addAction(tr("Move to category…"));
             QAction *chosen = menu.exec(mouse->globalPosition().toPoint());
+            if (!chosen) {
+                return true;
+            }
             if (chosen == rename) {
-                Q_EMIT renameRequested(tile->path());
+                Q_EMIT renameRequested(path);
             } else if (chosen == move) {
-                Q_EMIT moveToCategoryRequested(tile->path());
+                Q_EMIT moveToCategoryRequested(path);
             } else if (chosen == key) {
-                Q_EMIT shortcutRequested(tile->path());
+                Q_EMIT shortcutRequested(path);
             } else if (chosen == image) {
-                Q_EMIT imageRequested(tile->path());
+                Q_EMIT imageRequested(path);
+            } else if (chosen == noImage) {
+                Q_EMIT imageRemoveRequested(path);
             }
             return true;
         }
@@ -409,6 +443,7 @@ bool SoundGrid::eventFilter(QObject *watched, QEvent *event)
 
         if (m_dragTile) {
             updateDrag(canvasPos);
+            Q_EMIT dragMoved(mouse->globalPosition().toPoint());
             return true;
         }
 
@@ -427,7 +462,7 @@ bool SoundGrid::eventFilter(QObject *watched, QEvent *event)
 
     case QEvent::MouseButtonRelease: {
         if (m_dragTile) {
-            endDrag();
+            endDrag(static_cast<QMouseEvent *>(event)->globalPosition().toPoint());
             m_pressTile = nullptr;
             return true;
         }

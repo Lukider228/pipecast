@@ -6,6 +6,7 @@
 #include <QSet>
 #include <QString>
 
+#include <atomic>
 #include <mutex>
 
 struct pw_thread_loop;
@@ -69,6 +70,10 @@ public:
     void stop();
     bool isRunning() const { return m_loop != nullptr; }
 
+    /// Whether the initial enumeration has finished. Until then "there is
+    /// no such node" only means "it has not been listed yet".
+    bool isReady() const { return m_ready.load(std::memory_order_acquire); }
+
     /// A snapshot of the nodes. By copy, not by reference: the graph
     /// lives on someone else's thread.
     QHash<quint32, Node> nodes() const;
@@ -82,6 +87,9 @@ public:
     quint32 findNode(const QString &nodeName) const;
 
     bool isLinked(quint32 outputPort, quint32 inputPort) const;
+
+    /// Whether at least one link leaves this node.
+    bool hasLinksFrom(quint32 nodeId) const;
 
     /// Connect and disconnect. Both go through the library, synchronously
     /// from the caller's point of view but without waiting for an
@@ -129,7 +137,7 @@ private:
     /// applications would be rebuilt eighty times in a row for nothing. We
     /// wait for the answer to the sync request and send exactly one
     /// signal.
-    bool m_ready       = false;
+    std::atomic<bool> m_ready{false};
     int  m_initialSeq  = 0;
 
     mutable std::mutex        m_mutex;

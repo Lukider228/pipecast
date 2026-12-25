@@ -21,9 +21,10 @@ constexpr const char *kMicSink   = "pipecast_mic_sink";
 
 } // namespace
 
-BroadcastRouter::BroadcastRouter(Settings *settings, QObject *parent)
+BroadcastRouter::BroadcastRouter(Settings *settings, PipeWireGraph *graph, QObject *parent)
     : QObject(parent)
     , m_settings(settings)
+    , m_graph(graph)
 {
     const QStringList saved = m_settings->broadcastAllowed();
     m_allowed = QSet<QString>(saved.begin(), saved.end());
@@ -45,14 +46,8 @@ BroadcastRouter::BroadcastRouter(Settings *settings, QObject *parent)
 
     // No timers. The graph itself reports when an application with audio
     // has appeared or gone, and only then do we do anything.
-    m_graph = new PipeWireGraph(this);
     connect(m_graph, &PipeWireGraph::changed, this, &BroadcastRouter::rebuild);
-    connect(m_graph, &PipeWireGraph::changed, this, &BroadcastRouter::graphChanged);
-
-    QString error;
-    if (!m_graph->start(&error)) {
-        Q_EMIT failed(error);
-    }
+    rebuild();
 }
 
 void BroadcastRouter::setWatching(bool on)
@@ -61,9 +56,20 @@ void BroadcastRouter::setWatching(bool on)
         return;
     }
     m_watching = on;
+    updateMeter();
     if (on) {
         // The list is already current — just hand it to the page.
         Q_EMIT appsChanged();
+    }
+}
+
+void BroadcastRouter::updateMeter()
+{
+    if (m_enabled && m_watching) {
+        m_mixer->takePeak(); // whatever piled up while nobody was looking
+        m_meterTick->start();
+    } else {
+        m_meterTick->stop();
     }
 }
 
@@ -106,11 +112,11 @@ void BroadcastRouter::setEnabled(bool on)
         // The level is set unconditionally: it may not have changed since
         // last time, and a "has it changed" check would skip it.
         m_mixer->setLevel(m_settings->broadcastLevel());
-        m_meterTick->start();
+        updateMeter();
         rebuild();
     } else {
         m_enabled = false;
-        m_meterTick->stop();
+        updateMeter();
         // We break the links ourselves: the node disappears right after,
         // but the order matters — first let other people's applications
         // go, then take ourselves away.

@@ -1,5 +1,7 @@
 #include "audio/VirtualMic.h"
 
+#include "audio/PipeWireGraph.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -34,9 +36,12 @@ QString run(const QString &program, const QStringList &args, int timeoutMs = 300
 
 } // namespace
 
-VirtualMic::VirtualMic(QObject *parent)
+VirtualMic::VirtualMic(PipeWireGraph *graph, QObject *parent)
     : QObject(parent)
+    , m_graph(graph)
 {
+    connect(m_graph, &PipeWireGraph::changed, this, &VirtualMic::check);
+    check();
 }
 
 QList<VirtualMic::SourceInfo> VirtualMic::inputSources()
@@ -128,36 +133,6 @@ bool VirtualMic::restartBridge(QString *error)
     return true;
 }
 
-QStringList VirtualMic::sourceNames()
-{
-    const QString output = run(QStringLiteral("pactl"),
-                               {QStringLiteral("list"), QStringLiteral("short"),
-                                QStringLiteral("sources")});
-    if (output.isEmpty()) {
-        return {};
-    }
-
-    QStringList names;
-    const QStringList lines = output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-    for (const QString &line : lines) {
-        const QStringList fields = line.split(QLatin1Char('\t'));
-        if (fields.size() >= 2) {
-            names.append(fields.at(1));
-        }
-    }
-    return names;
-}
-
-bool VirtualMic::passthroughLinked()
-{
-    // Passing the live voice through is a separate question from the
-    // device existing. The microphone can be in place and yet silent if
-    // EasyEffects did not come up: then the other end hears the sounds and
-    // does not hear you.
-    const QString output = run(QStringLiteral("pw-link"), {QStringLiteral("-l")});
-    return output.contains(QLatin1String(kPassthrough));
-}
-
 QString VirtualMic::defaultSource()
 {
     return run(QStringLiteral("pactl"), {QStringLiteral("get-default-source")}).trimmed();
@@ -165,14 +140,20 @@ QString VirtualMic::defaultSource()
 
 VirtualMic::Status VirtualMic::check()
 {
-    const QStringList sources = sourceNames();
-
     Status status;
-    if (sources.isEmpty()) {
+    if (!m_graph->isRunning()) {
         status = Status::NoPipeWire;
-    } else if (!sources.contains(QLatin1String(kMicSource))) {
+    } else if (!m_graph->isReady()) {
+        // Nothing has been listed yet. Announcing "the microphone is not
+        // installed" for the first instant of every start would be a lie.
+        status = Status::Unknown;
+    } else if (m_graph->findNode(QLatin1String(kMicSource)) == 0) {
         status = Status::Missing;
-    } else if (!passthroughLinked()) {
+    } else if (!m_graph->hasLinksFrom(m_graph->findNode(QLatin1String(kPassthrough)))) {
+        // Passing the live voice through is a separate question from the
+        // device existing. The microphone can be in place and yet silent if
+        // EasyEffects did not come up: then the other end hears the sounds
+        // and does not hear you.
         status = Status::NoPassthrough;
     } else {
         status = Status::Ready;
@@ -197,6 +178,8 @@ QString VirtualMic::describe(Status status)
         return QObject::tr("The virtual microphone is not installed");
     case Status::NoPipeWire:
         return QObject::tr("PipeWire could not be queried");
+    case Status::Unknown:
+        return {};
     }
     return {};
 }

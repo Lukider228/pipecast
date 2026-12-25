@@ -181,6 +181,14 @@ private:
     void endVoice(Stream &s, int slot);
     void post(const Command &cmd, Destination destination = ToBoth);
 
+    /// Whether anyone is processing this output. With the microphone
+    /// switched off its stream has no realtime thread behind it: commands
+    /// would pile up in the queue, and the positions would stay frozen.
+    bool isServed(int output) const
+    {
+        return output != int(Output::Mic) || m_micEnabled.load(std::memory_order_relaxed);
+    }
+
     static void onProcess(void *userdata);
     static void onStateChanged(void *userdata, enum pw_stream_state old,
                                enum pw_stream_state state, const char *error);

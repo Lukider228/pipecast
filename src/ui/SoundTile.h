@@ -20,7 +20,9 @@ public:
     void setData(const QString &path, const QString &title,
                  const QString &duration, bool hasCue);
 
-    const QString &path() const { return m_path; }
+    /// By value: tiles are reused, and a reference held through a dialog or a
+    /// rescan would turn into the path of another sound.
+    QString path() const { return m_path; }
     const QString &title() const { return m_title; }
 
     void setDuration(const QString &duration);
@@ -35,6 +37,7 @@ public:
     /// A custom picture. An empty path means the first letter of the name
     /// is drawn.
     void setImagePath(const QString &path);
+    bool hasImage() const { return !m_imagePath.isEmpty(); }
 
     /// Whether the point lands on the key line. In the square style it
     /// works as an invitation: press it and you are assigning a key,

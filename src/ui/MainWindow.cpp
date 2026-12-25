@@ -16,10 +16,13 @@
 #include "ui/ClickableSlider.h"
 #include "ui/SettingsDialog.h"
 #include "ui/SoundGrid.h"
+#include "net/UpdateChecker.h"
 #include "ui/TimeFormat.h"
+#include "ui/TrayIcon.h"
 #include "ui/VolumePanel.h"
 #include "ui/WaveformWidget.h"
 
+#include <QApplication>
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDateTime>
@@ -90,13 +93,15 @@ QToolButton *toolButton(const QString &icon, const QString &tip, QWidget *parent
 } // namespace
 
 MainWindow::MainWindow(Settings *settings, SoundLibrary *library, AudioEngine *engine,
-                       DecodeManager *decoder, VirtualMic *virtualMic, QWidget *parent)
+                       DecodeManager *decoder, VirtualMic *virtualMic,
+                       PipeWireGraph *graph, QWidget *parent)
     : QMainWindow(parent)
     , m_settings(settings)
     , m_library(library)
     , m_engine(engine)
     , m_decoder(decoder)
     , m_virtualMic(virtualMic)
+    , m_graph(graph)
 {
     setWindowTitle(tr("Pipecast"));
     setAcceptDrops(true);
@@ -109,6 +114,7 @@ MainWindow::MainWindow(Settings *settings, SoundLibrary *library, AudioEngine *e
     connectSignals();
     restoreState();
     registerShortcuts();
+    buildTray();
 }
 
 MainWindow::~MainWindow() = default;
@@ -233,7 +239,7 @@ void MainWindow::buildUi()
 
     m_pages->addWidget(padPage);
 
-    m_router = new BroadcastRouter(m_settings, this);
+    m_router = new BroadcastRouter(m_settings, m_graph, this);
     m_broadcast = new BroadcastPage(m_router, m_pages);
     m_pages->addWidget(m_broadcast);
 
@@ -260,9 +266,9 @@ void MainWindow::buildUi()
                               "sent a wall of text to be spoken"));
     connect(stopSpeech, &QToolButton::clicked, this, [this] {
         m_speech->cancel();
-        if (m_speechVoice != 0) {
-            m_engine->stopVoice(m_speechVoice);
-            m_speechVoice = 0;
+        if (m_speechVoice.id != 0) {
+            m_engine->stopVoice(m_speechVoice.id);
+            m_speechVoice = {};
         }
     });
 
@@ -399,7 +405,7 @@ void MainWindow::buildUi()
     connect(gainReset, &QToolButton::clicked, this, [this] { m_soundGain->setValue(100); });
 
     connect(m_soundGain, &QSlider::valueChanged, this, [this](int percent) {
-        Sound *sound = m_library->soundAt(m_shownSound);
+        Sound *sound = m_library->find(m_shownPath);
         if (!sound || int(sound->gain() * 100 + 0.5f) == percent) {
             return;
         }
@@ -407,7 +413,7 @@ void MainWindow::buildUi()
         m_library->save();
         m_grid->updateGain(sound->path(), percent);
         m_soundGainLabel->setText(QStringLiteral("%1 %").arg(percent));
-        applyLiveGain(m_shownSound, sound->gain());
+        applyLiveGain(m_shownPath, sound->gain());
     });
 
     gainLayout->addWidget(gainCaption);
@@ -490,19 +496,19 @@ void MainWindow::connectSignals()
 
     // --- the grid ----------------------------------------------------------
     connect(m_grid, &SoundGrid::selectionChanged, this, [this](const QString &path) {
-        showSound(m_library->indexOfPath(path));
+        showSound(path);
     });
     connect(m_grid, &SoundGrid::activated, this, [this](const QString &path) {
         if (m_editMode) {
             renameSound(path);
         } else {
-            playSound(m_library->indexOfPath(path));
+            playSound(path);
         }
     });
     connect(m_grid, &SoundGrid::renameRequested, this, &MainWindow::renameSound);
 
     connect(m_grid, &SoundGrid::imageRequested, this, [this](const QString &path) {
-        Sound *sound = m_library->soundAt(m_library->indexOfPath(path));
+        Sound *sound = m_library->find(path);
         if (!sound) {
             return;
         }
@@ -512,9 +518,9 @@ void MainWindow::connectSignals()
             sound->imagePath().isEmpty() ? QDir::homePath() : sound->imagePath(),
             tr("Pictures (*.png *.jpg *.jpeg *.webp *.gif *.bmp);;All files (*)"));
 
-        // An empty choice means cancel rather than "remove". Removing is
-        // done with the cross in the same menu, or an accidental "Cancel"
-        // would wipe the picture.
+        // An empty choice means cancel rather than "remove". Removing is a
+        // separate item in the same menu, or an accidental "Cancel" would
+        // wipe the picture.
         if (file.isEmpty()) {
             return;
         }
@@ -523,9 +529,24 @@ void MainWindow::connectSignals()
         m_library->save();
         m_grid->updateImage(path, file);
     });
+    connect(m_grid, &SoundGrid::imageRemoveRequested, this, [this](const QString &path) {
+        if (Sound *sound = m_library->find(path)) {
+            sound->setImagePath(QString());
+            m_library->save();
+            m_grid->updateImage(path, QString());
+        }
+    });
+
+    // Dragging a tile onto a category tab.
+    connect(m_grid, &SoundGrid::dragMoved, m_category, &CategoryBar::highlightDropTarget);
+    m_grid->onDroppedOutside = [this](const QString &path, const QPoint &globalPos) {
+        const QString target = m_category->highlightDropTarget(globalPos);
+        m_category->clearDropTarget();
+        return !target.isNull() && moveSoundTo(path, target);
+    };
 
     connect(m_grid, &SoundGrid::shortcutRequested, this, [this](const QString &path) {
-        Sound *sound = m_library->soundAt(m_library->indexOfPath(path));
+        Sound *sound = m_library->find(path);
         if (!sound) {
             return;
         }
@@ -536,22 +557,18 @@ void MainWindow::connectSignals()
 
     // A preview to yourself: the other end hears nothing at that moment.
     connect(m_grid, &SoundGrid::previewRequested, this, [this](const QString &path) {
-        Sound *sound = m_library->soundAt(m_library->indexOfPath(path));
+        Sound *sound = m_library->find(path);
         if (!sound) {
             return;
         }
         AudioDataPtr data = m_decoder->acquire(sound->path().toStdString());
-        m_previewVoice = m_engine->play(data, sound->startPositionMs() * kSampleRate / 1000,
-                                        m_volumes->isNuclear() ? 1.0f : sound->gain(),
-                                        AudioEngine::ToMonitorOnly);
-        m_previewSound = m_library->indexOfPath(path);
-        ensureTicking();
+        m_previewVoice = startVoice(path, data, sound->startPositionMs() * kSampleRate / 1000,
+                                    m_volumes->isNuclear() ? 1.0f : sound->gain(), true);
         statusBar()->showMessage(tr("Previewing \"%1\" — to you only").arg(sound->title()), 3000);
     });
 
     connect(m_grid, &SoundGrid::gainStepRequested, this, [this](const QString &path, int step) {
-        const int index = m_library->indexOfPath(path);
-        Sound *sound = m_library->soundAt(index);
+        Sound *sound = m_library->find(path);
         if (!sound) {
             return;
         }
@@ -564,8 +581,8 @@ void MainWindow::connectSignals()
         sound->setGain(percent / 100.0f);
         m_library->save();
         m_grid->updateGain(path, percent);
-        applyLiveGain(index, sound->gain());
-        if (index == m_shownSound) {
+        applyLiveGain(path, sound->gain());
+        if (path == m_shownPath) {
             QSignalBlocker blocker(m_soundGain);
             m_soundGain->setValue(percent);
             m_soundGainLabel->setText(QStringLiteral("%1 %").arg(percent));
@@ -607,7 +624,7 @@ void MainWindow::connectSignals()
         // than espeak. Without levelling, switching voices would change
         // the volume on the air, and the other end would get that out of
         // the blue.
-        m_speechVoice = m_engine->play(data, 0, m_speech->currentVoiceGain());
+        m_speechVoice = startVoice(wav, data, 0, m_speech->currentVoiceGain());
     });
     connect(m_speech, &Speech::failed, this, [this](const QString &reason) {
         statusBar()->showMessage(reason, 8000);
@@ -633,9 +650,7 @@ void MainWindow::connectSignals()
         animation->start(QAbstractAnimation::DeleteWhenStopped);
 
         m_pages->setCurrentIndex(broadcast ? 1 : 0);
-        // Frequent polling of the graph is only needed while someone is
-    // looking at the relay.
-        m_router->setWatching(broadcast);
+        updateWatching();
         // The search and editing mode belong to the soundboard — they
         // have no business in the relay.
         // The mode is a separate tool rather than a tab inside the
@@ -650,8 +665,8 @@ void MainWindow::connectSignals()
         // The playback panel is usually not needed in the relay, but if a
         // soundboard sound is still playing there would be nothing to stop
         // it with.
-        m_bottomBar->setVisible(!broadcast || m_currentVoice != 0);
-        m_waveformArea->setVisible(!broadcast && m_shownSound >= 0);
+        m_bottomBar->setVisible(!broadcast || !m_playing.isEmpty());
+        m_waveformArea->setVisible(!broadcast && !m_shownPath.isEmpty());
         if (broadcast && m_editButton->isChecked()) {
             m_editButton->setChecked(false);
         }
@@ -662,17 +677,15 @@ void MainWindow::connectSignals()
     });
 
     connect(m_playPause, &QToolButton::clicked, this, [this] {
-        if (m_currentVoice != 0) {
+        if (!m_playing.isEmpty()) {
             togglePause();
         } else {
             playSelected();
         }
     });
 
-    connect(m_library, &SoundLibrary::libraryChanged, this, [this] {
-        updateCategoryBar();
-        refreshGrid();
-    });
+    connect(m_library, &SoundLibrary::pathsMoved, this, &MainWindow::onPathsMoved);
+    connect(m_library, &SoundLibrary::libraryChanged, this, &MainWindow::onLibraryChanged);
 
     connect(m_waveform, &WaveformWidget::scrubbed, this, &MainWindow::onScrubbed);
     connect(m_waveform, &WaveformWidget::cueActivated, this, &MainWindow::onCueActivated);
@@ -709,15 +722,6 @@ void MainWindow::connectSignals()
     connect(m_tick, &QTimer::timeout, this, &MainWindow::onTick);
     connect(m_virtualMic, &VirtualMic::statusChanged,
             this, &MainWindow::onVirtualMicStatusChanged);
-
-    // The microphone's state depends on the audio graph, and that is
-    // already being watched. It used to be asked again on a timer, running
-    // pactl every two seconds — the very scheme we tore out of the relay,
-    // just in another place.
-    connect(m_router, &BroadcastRouter::graphChanged, this, [this] {
-        m_virtualMic->check();
-    });
-
 }
 
 void MainWindow::restoreState()
@@ -756,7 +760,7 @@ void MainWindow::restoreState()
     // --- the keys that save movements --------------------------------------
     auto *playShortcut = new QShortcut(QKeySequence(Qt::Key_Space), this);
     connect(playShortcut, &QShortcut::activated, this, [this] {
-        if (m_currentVoice != 0) {
+        if (!m_playing.isEmpty()) {
             togglePause();
         } else {
             playSelected();
@@ -838,22 +842,48 @@ void MainWindow::applyHotkeyBindings()
     }
 }
 
-void MainWindow::remapSoundBinding(const QString &oldPath, const QString &newPath)
+void MainWindow::onPathsMoved(const QHash<QString, QString> &moved)
 {
-    const QString prefix = QString::fromLatin1(kSoundActionPrefix);
+    m_shownPath = moved.value(m_shownPath, m_shownPath);
+    m_previewVoice.path = moved.value(m_previewVoice.path, m_previewVoice.path);
+    for (Voice &voice : m_playing) {
+        voice.path = moved.value(voice.path, voice.path);
+    }
+    m_grid->followMoves(moved);
 
+    // A key is bound to a path. Without moving it, the binding would be left
+    // hanging on a file that does not exist and would silently stop working.
+    const QString prefix = QString::fromLatin1(kSoundActionPrefix);
     QHash<QString, QString> bindings = m_settings->hotkeyBindings();
-    const QString combo = bindings.take(prefix + oldPath);
-    if (combo.isEmpty()) {
+    bool changed = false;
+    for (auto it = moved.constBegin(); it != moved.constEnd(); ++it) {
+        const QString combo = bindings.take(prefix + it.key());
+        if (!combo.isEmpty()) {
+            bindings.insert(prefix + it.value(), combo);
+            changed = true;
+        }
+    }
+    if (changed) {
+        m_settings->setHotkeyBindings(bindings);
+        applyHotkeyBindings();
+    }
+}
+
+void MainWindow::onLibraryChanged()
+{
+    updateCategoryBar();
+    refreshGrid();
+
+    if (m_shownPath.isEmpty()) {
         return;
     }
-
-    // A key is bound to a path, and renaming a sound renames the file.
-    // Without moving it, the binding would be left hanging on a path that
-    // does not exist and would silently stop working.
-    bindings.insert(prefix + newPath, combo);
-    m_settings->setHotkeyBindings(bindings);
-    applyHotkeyBindings();
+    if (const Sound *sound = m_library->find(m_shownPath)) {
+        m_waveform->setSound(sound);
+    } else {
+        // The file is gone: its waveform would be a picture of nothing.
+        m_grid->setSelectedPath(QString());
+        showSound(QString());
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -900,14 +930,21 @@ void MainWindow::updateCategoryBar()
                               m_library->categories(), counts, tr("All"));
 }
 
-void MainWindow::showSound(int soundIndex)
+bool MainWindow::relayOpen() const
 {
-    Sound *sound = m_library->soundAt(soundIndex);
+    return m_modeButton->isChecked();
+}
 
-    m_shownSound = soundIndex;
+void MainWindow::showSound(const QString &path)
+{
+    Sound *sound = m_library->find(path);
+
+    m_shownPath = sound ? path : QString();
     m_waveformFinal = false;
     m_waveform->setSound(sound);
-    m_waveformArea->setVisible(sound != nullptr);
+    // A key can start a sound while the relay is open, and the soundboard's
+    // strip has no business appearing there.
+    m_waveformArea->setVisible(sound != nullptr && !relayOpen());
 
     if (!sound) {
         m_shownData.reset();
@@ -930,27 +967,55 @@ void MainWindow::showSound(int soundIndex)
     ensureTicking();
 }
 
-int MainWindow::currentSoundIndex() const
-{
-    return m_library->indexOfPath(m_grid->selectedPath());
-}
-
 // ---------------------------------------------------------------------------
 // Playback
 // ---------------------------------------------------------------------------
 
-void MainWindow::playSound(int soundIndex, qint64 positionMs)
+MainWindow::Voice MainWindow::startVoice(const QString &path, const AudioDataPtr &data,
+                                         qint64 startFrame, float gain, bool toMeOnly)
 {
-    Sound *sound = m_library->soundAt(soundIndex);
+    Voice voice;
+    voice.id = m_engine->play(data, startFrame, gain,
+                              toMeOnly ? AudioEngine::ToMonitorOnly : AudioEngine::ToBoth);
+    voice.path = path;
+    voice.data = data;
+    voice.startedAt = QDateTime::currentMSecsSinceEpoch();
+    ensureTicking();
+    return voice;
+}
+
+bool MainWindow::hasEnded(Voice &voice) const
+{
+    if (m_engine->position(voice.id) >= 0) {
+        voice.started = true;
+        return false;
+    }
+    if (voice.started) {
+        return true;
+    }
+    // Not picked up by the realtime thread yet. This is not "it finished"
+    // but "it has not begun". We wait no longer than a second: if the voice
+    // has still not appeared by then, it really did fail to start.
+    return QDateTime::currentMSecsSinceEpoch() - voice.startedAt >= 1000;
+}
+
+void MainWindow::playSound(const QString &path, qint64 positionMs)
+{
+    Sound *sound = m_library->find(path);
     if (!sound) {
         return;
     }
 
-    if (m_settings->singleSoundMode() || m_currentSound == soundIndex) {
+    if (m_settings->singleSoundMode()) {
         m_engine->stopAll();
+        m_playing.clear();
+    } else if (!m_playing.isEmpty() && m_playing.last().path == path) {
+        // The same tile again means "from the start" rather than "on top of
+        // itself". The other sounds are not asked to stop.
+        m_engine->stopVoice(m_playing.takeLast().id);
     }
 
-    AudioDataPtr data = m_decoder->acquire(sound->path().toStdString());
+    AudioDataPtr data = m_decoder->acquire(path.toStdString());
 
     const qint64 startMs = (positionMs >= 0) ? positionMs : sound->startPositionMs();
 
@@ -959,27 +1024,37 @@ void MainWindow::playSound(int soundIndex, qint64 positionMs)
     // is the exact opposite — to put everything out at one extreme
     // level.
     const float gain = m_volumes->isNuclear() ? 1.0f : sound->gain();
-    m_currentVoice = m_engine->play(data, startMs * kSampleRate / 1000, gain);
-    m_currentSound = soundIndex;
-    m_paused = false;
-    m_voiceStarted = false;
-    m_voiceStartedAt = QDateTime::currentMSecsSinceEpoch();
+    m_playing.append(startVoice(path, data, startMs * kSampleRate / 1000, gain));
 
-    m_playPause->setIcon(QIcon::fromTheme(QStringLiteral("media-playback-pause")));
-    m_grid->setPlayingPath(sound->path());
-    ensureTicking();
-
-    if (m_shownSound != soundIndex) {
-        showSound(soundIndex);
+    if (m_shownPath != path) {
+        showSound(path);
     }
+    updateTransport();
 }
 
-void MainWindow::applyLiveGain(int soundIndex, float gain)
+void MainWindow::updateTransport()
 {
-    if (soundIndex < 0) {
+    const bool playing = !m_playing.isEmpty() && !m_playing.last().paused;
+    m_playPause->setIcon(QIcon::fromTheme(playing
+        ? QStringLiteral("media-playback-pause")
+        : QStringLiteral("media-playback-start")));
+
+    if (m_playing.isEmpty()) {
+        m_waveform->setPlayPosition(-1);
+        m_nowPlaying->clear();
+        m_grid->setPlayingPath(QString());
         return;
     }
 
+    const QString &path = m_playing.last().path;
+    m_grid->setPlayingPath(path);
+    if (path != m_shownPath) {
+        m_waveform->setPlayPosition(-1);
+    }
+}
+
+void MainWindow::applyLiveGain(const QString &path, float gain)
+{
     // In the nuclear mode a sound's own volume is out of play — there
     // everything sounds at one extreme level, and what is playing must not
     // be touched.
@@ -987,60 +1062,53 @@ void MainWindow::applyLiveGain(int soundIndex, float gain)
         return;
     }
 
-    if (m_previewSound == soundIndex && m_previewVoice != 0) {
-        m_engine->setVoiceGain(m_previewVoice, gain);
+    if (m_previewVoice.id != 0 && m_previewVoice.path == path) {
+        m_engine->setVoiceGain(m_previewVoice.id, gain);
     }
-    if (m_currentSound == soundIndex && m_currentVoice != 0) {
-        m_engine->setVoiceGain(m_currentVoice, gain);
+    for (const Voice &voice : std::as_const(m_playing)) {
+        if (voice.path == path) {
+            m_engine->setVoiceGain(voice.id, gain);
+        }
     }
 }
 
 void MainWindow::playSelected()
 {
-    const int index = currentSoundIndex();
-    if (index >= 0) {
-        playSound(index);
-    }
+    playSound(m_grid->selectedPath());
 }
 
 void MainWindow::stopAll()
 {
     m_engine->stopAll();
-    m_currentVoice = 0;
-    m_currentSound = -1;
-    m_previewVoice = 0;
-    m_previewSound = -1;
-    m_paused = false;
-
-    m_playPause->setIcon(QIcon::fromTheme(QStringLiteral("media-playback-start")));
-    m_waveform->setPlayPosition(-1);
-    m_nowPlaying->clear();
-    m_grid->setPlayingPath(QString());
+    m_playing.clear();
+    m_previewVoice = {};
+    m_speechVoice = {};
+    updateTransport();
 }
 
 void MainWindow::togglePause()
 {
-    if (m_currentVoice == 0) {
+    if (m_playing.isEmpty()) {
         return;
     }
-    m_paused = !m_paused;
-    m_engine->setPausedAll(m_paused);
-    m_playPause->setIcon(QIcon::fromTheme(m_paused
-        ? QStringLiteral("media-playback-start")
-        : QStringLiteral("media-playback-pause")));
+    const bool pause = !m_playing.last().paused;
+    for (Voice &voice : m_playing) {
+        m_engine->setPaused(voice.id, pause);
+        voice.paused = pause;
+    }
+    updateTransport();
 }
 
 void MainWindow::onScrubbed(qint64 positionMs, bool finished)
 {
-    const int shown = m_shownSound;
-    if (shown < 0) {
+    if (m_shownPath.isEmpty()) {
         return;
     }
 
-    if (m_currentVoice != 0 && m_currentSound == shown) {
+    if (!m_playing.isEmpty() && m_playing.last().path == m_shownPath) {
         // What is playing is sought continuously, right through the drag.
-        m_engine->seek(m_currentVoice, positionMs * kSampleRate / 1000);
-        if (m_paused) {
+        m_engine->seek(m_playing.last().id, positionMs * kSampleRate / 1000);
+        if (m_playing.last().paused) {
             togglePause();
         }
         return;
@@ -1048,7 +1116,7 @@ void MainWindow::onScrubbed(qint64 positionMs, bool finished)
 
     // What is stopped is started once, on release.
     if (finished) {
-        playSound(shown, positionMs);
+        playSound(m_shownPath, positionMs);
     }
 }
 
@@ -1118,17 +1186,8 @@ void MainWindow::renameSound(const QString &path)
     }
 
     QString error;
-    QString newPath;
-    if (!m_library->renameSound(index, name, &error, &newPath)) {
+    if (!m_library->renameSound(index, name, &error)) {
         QMessageBox::warning(this, tr("It was not renamed"), error);
-        return;
-    }
-
-    // The path is asked of the library rather than of sound:
-    // renameSound() does a rescan() inside, and the previous object has
-    // been destroyed by that point.
-    if (!newPath.isEmpty() && newPath != path) {
-        remapSoundBinding(path, newPath);
     }
 }
 
@@ -1152,14 +1211,24 @@ void MainWindow::moveSoundToCategory(const QString &path)
         return;
     }
 
-    const int index = m_library->indexOfPath(path);
+    moveSoundTo(path, target);
+}
+
+bool MainWindow::moveSoundTo(const QString &path, const QString &target)
+{
+    const Sound *sound = m_library->find(path);
     const QString category =
         (target == SoundLibrary::rootCategoryLabel()) ? QString() : target;
+    if (!sound || sound->category() == category) {
+        return false; // it is there already
+    }
 
-    if (!m_library->moveToCategory(index, category)) {
+    if (!m_library->moveToCategory(m_library->indexOfPath(path), category)) {
         QMessageBox::warning(this, tr("It did not work"),
             tr("A file with that name is already in \"%1\".").arg(target));
+        return false;
     }
+    return true;
 }
 
 void MainWindow::createCategory()
@@ -1210,11 +1279,17 @@ void MainWindow::onCategoryRenameRequested(const QString &category)
         return;
     }
 
+    // Asked beforehand: by the time the library has reported the change, the
+    // tab with the old name is gone and the bar has fallen back to the main
+    // folder.
+    const bool wasOpen = m_category->currentCategory() == category;
+
     QString error;
     if (m_library->renameCategory(category, name, &error)) {
-        if (m_category->currentCategory() == category) {
+        if (wasOpen) {
             m_category->setCurrentCategory(name.trimmed());
             m_settings->setLastCategory(name.trimmed());
+            refreshGrid();
         }
         m_settings->setCategoryOrder(m_library->categoryOrder());
     } else if (!error.isEmpty()) {
@@ -1247,16 +1322,16 @@ void MainWindow::onCategoryMoveRequested(const QString &category, int delta)
 
 void MainWindow::onCueActivated(int cueIndex)
 {
-    const Sound *sound = m_library->soundAt(m_shownSound);
+    const Sound *sound = m_library->find(m_shownPath);
     if (!sound || cueIndex < 0 || cueIndex >= sound->cuePoints().size()) {
         return;
     }
-    playSound(m_shownSound, sound->cuePoints().at(cueIndex).positionMs);
+    playSound(m_shownPath, sound->cuePoints().at(cueIndex).positionMs);
 }
 
 void MainWindow::onCueAddRequested(qint64 positionMs)
 {
-    Sound *sound = m_library->soundAt(m_shownSound);
+    Sound *sound = m_library->find(m_shownPath);
     if (!sound) {
         return;
     }
@@ -1278,7 +1353,7 @@ void MainWindow::onCueAddRequested(qint64 positionMs)
 
 void MainWindow::onCueRemoveRequested(int cueIndex)
 {
-    if (Sound *sound = m_library->soundAt(m_shownSound)) {
+    if (Sound *sound = m_library->find(m_shownPath)) {
         sound->removeCuePoint(cueIndex);
         refreshCurrentSound();
     }
@@ -1286,7 +1361,7 @@ void MainWindow::onCueRemoveRequested(int cueIndex)
 
 void MainWindow::onCueRenameRequested(int cueIndex)
 {
-    Sound *sound = m_library->soundAt(m_shownSound);
+    Sound *sound = m_library->find(m_shownPath);
     if (!sound || cueIndex < 0 || cueIndex >= sound->cuePoints().size()) {
         return;
     }
@@ -1303,7 +1378,7 @@ void MainWindow::onCueRenameRequested(int cueIndex)
 
 void MainWindow::onCueSetDefaultRequested(int cueIndex)
 {
-    if (Sound *sound = m_library->soundAt(m_shownSound)) {
+    if (Sound *sound = m_library->find(m_shownPath)) {
         sound->setDefaultCue(cueIndex);
         refreshCurrentSound();
     }
@@ -1313,7 +1388,7 @@ void MainWindow::refreshCurrentSound()
 {
     m_library->save();
     refreshGrid();
-    m_waveform->update();
+    m_waveform->setSound(m_library->find(m_shownPath));
 }
 
 // ---------------------------------------------------------------------------
@@ -1326,51 +1401,64 @@ void MainWindow::onTick()
 
     // The sound control panel appears and disappears along with playback
     // while we are in the relay.
-    if (m_modeButton->isChecked()) {
-        const bool needed = m_currentVoice != 0;
+    if (relayOpen()) {
+        const bool needed = !m_playing.isEmpty();
         if (m_bottomBar->isVisible() != needed) {
             m_bottomBar->setVisible(needed);
         }
     }
 
-    if (m_currentVoice != 0) {
-        const qint64 pos = m_engine->position(m_currentVoice);
+    if (m_previewVoice.id != 0 && hasEnded(m_previewVoice)) {
+        m_previewVoice = {};
+    }
+    if (m_speechVoice.id != 0 && hasEnded(m_speechVoice)) {
+        m_speechVoice = {};
+    }
 
-        if (pos >= 0) {
-            m_voiceStarted = true;
-        } else if (!m_voiceStarted) {
-            // The voice has not been picked up by the realtime thread
-            // yet. This is not "it finished" but "it has not begun":
-            // between the command and the engine's first quantum there
-            // simply is no position.
-            //
-            // We wait no longer than a second: if the voice has still not
-            // appeared by then, it really did fail to start.
-            if (QDateTime::currentMSecsSinceEpoch() - m_voiceStartedAt < 1000) {
-                return;
+    // Each sound ends on its own. It used to be "the latest one has ended,
+    // stop everything", which cut off whatever was still sounding under it.
+    if (!m_playing.isEmpty()) {
+        const quint64 shownInTransport = m_playing.last().id;
+        Voice ended;
+        for (qsizetype i = m_playing.size() - 1; i >= 0; --i) {
+            if (!hasEnded(m_playing[i])) {
+                continue;
+            }
+            const Voice voice = m_playing.takeAt(i);
+            if (voice.id == shownInTransport) {
+                ended = voice;
             }
         }
 
-        if (pos < 0) {
-            const int finished = m_currentSound;
-            stopAll();
-            // The repeat is started after stopAll: that resets the state,
-            // and a start before it would be lost.
-            if (m_loopButton->isChecked() && finished >= 0) {
-                playSound(finished);
-            }
-        } else {
-            if (m_currentSound == m_shownSound) {
-                m_waveform->setPlayPosition(pos);
-            }
-            if (const Sound *playing = m_library->soundAt(m_currentSound)) {
-                m_nowPlaying->setText(QStringLiteral("%1 — %2")
-                    .arg(playing->title(), formatDuration(pos * 1000 / kSampleRate)));
+        if (ended.id != 0) {
+            updateTransport();
+            if (ended.data && ended.data->isFailed()) {
+                // Not repeated even in a loop: it would fail again, sixteen
+                // times a second.
+                statusBar()->showMessage(tr("\"%1\" could not be read — the file is damaged "
+                                            "or is not audio")
+                                             .arg(QFileInfo(ended.path).fileName()), 8000);
+            } else if (m_loopButton->isChecked()) {
+                playSound(ended.path);
             }
         }
     }
 
-    Sound *sound = m_library->soundAt(m_shownSound);
+    if (!m_playing.isEmpty()) {
+        const Voice &voice = m_playing.last();
+        const qint64 pos = m_engine->position(voice.id);
+        if (pos >= 0) {
+            if (voice.path == m_shownPath) {
+                m_waveform->setPlayPosition(pos);
+            }
+            if (const Sound *playing = m_library->find(voice.path)) {
+                m_nowPlaying->setText(QStringLiteral("%1 — %2")
+                    .arg(playing->title(), formatPosition(pos * 1000 / kSampleRate)));
+            }
+        }
+    }
+
+    Sound *sound = m_library->find(m_shownPath);
     if (sound && m_shownData && m_shownData->isComplete()
         && sound->durationMs() != m_shownData->durationMs()) {
         // Compared with the current one rather than with zero: the file
@@ -1400,8 +1488,8 @@ void MainWindow::onTick()
 
     // Is there anything left worth waking up for?
     const bool waveformGrowing = m_shownData && !m_shownData->isComplete();
-    const bool anythingLive = m_currentVoice != 0 || m_previewVoice != 0
-                           || m_speechVoice != 0 || m_engine->isPlaying();
+    const bool anythingLive = !m_playing.isEmpty() || m_previewVoice.id != 0
+                           || m_speechVoice.id != 0 || m_engine->isPlaying();
 
     if (!waveformGrowing && !anythingLive) {
         // One last collection of the rubbish, and off to sleep. Voices
@@ -1463,10 +1551,7 @@ void MainWindow::onShortcutActivated(const QString &id)
 {
     const QString soundPrefix = QString::fromLatin1(kSoundActionPrefix);
     if (id.startsWith(soundPrefix)) {
-        const int index = m_library->indexOfPath(id.mid(soundPrefix.size()));
-        if (index >= 0) {
-            playSound(index);
-        }
+        playSound(id.mid(soundPrefix.size()));
         // The sound may have been deleted while the key stayed. We keep
         // quiet: complaining with a popup in the middle of a game is the
         // worst thing that could be done here.
@@ -1485,6 +1570,9 @@ void MainWindow::onShortcutActivated(const QString &id)
 void MainWindow::onVirtualMicStatusChanged()
 {
     const VirtualMic::Status status = m_virtualMic->lastStatus();
+    if (status == VirtualMic::Status::Unknown) {
+        return; // a few milliseconds at the start; the answer is on its way
+    }
 
     m_engine->setMicOutputEnabled(status == VirtualMic::Status::Ready
                                || status == VirtualMic::Status::NoPassthrough);
@@ -1510,6 +1598,72 @@ void MainWindow::applyVolumes()
                         m_volumes->isMonitorEnabled() ? m_volumes->monitorVolume() * boost : 0.0f);
 }
 
+void MainWindow::buildTray()
+{
+    m_tray = new TrayIcon(this);
+    connect(m_tray, &TrayIcon::openRequested, this, &MainWindow::reveal);
+    connect(m_tray, &TrayIcon::toggleRequested, this, [this] {
+        if (isVisible() && !isMinimized() && isActiveWindow()) {
+            close();
+        } else {
+            reveal();
+        }
+    });
+    connect(m_tray, &TrayIcon::stopRequested, this, &MainWindow::stopAll);
+    connect(m_tray, &TrayIcon::relayRequested, this, [this](bool on) {
+        m_router->setEnabled(on);
+        // Asked back rather than assumed: it may have refused.
+        m_tray->setOnAir(m_router->isEnabled());
+    });
+    connect(m_router, &BroadcastRouter::enabledChanged, m_tray, &TrayIcon::setOnAir);
+    connect(m_tray, &TrayIcon::catalogRequested, this, &MainWindow::openCatalog);
+    connect(m_tray, &TrayIcon::settingsRequested, this, &MainWindow::openSettings);
+    connect(m_tray, &TrayIcon::updateCheckRequested, this, &MainWindow::checkForUpdates);
+    connect(m_tray, &TrayIcon::quitRequested, this, &MainWindow::quit);
+}
+
+void MainWindow::checkForUpdates()
+{
+    if (!m_updates) {
+        m_updates = new UpdateChecker(this);
+
+        // Over the window if there is one to be over; a box on top of a
+        // hidden window would be hidden with it.
+        auto host = [this]() -> QWidget * { return isVisible() ? this : nullptr; };
+
+        connect(m_updates, &UpdateChecker::upToDate, this, [host] {
+            QMessageBox::information(host(), tr("Pipecast updates"),
+                tr("Version %1 is the latest one.").arg(UpdateChecker::currentVersion()));
+        });
+        connect(m_updates, &UpdateChecker::noReleases, this, [host] {
+            QMessageBox::information(host(), tr("Pipecast updates"),
+                tr("Nothing has been released yet. This is version %1.")
+                    .arg(UpdateChecker::currentVersion()));
+        });
+        connect(m_updates, &UpdateChecker::failed, this, [host](const QString &reason) {
+            QMessageBox::warning(host(), tr("Pipecast updates"),
+                tr("Could not find out whether there is a new version: %1").arg(reason));
+        });
+        connect(m_updates, &UpdateChecker::updateAvailable, this, [host](const QString &version) {
+            const QString news = tr("Version %1 is out. This is version %2.")
+                                     .arg(version, UpdateChecker::currentVersion());
+            if (UpdateChecker::installedByPackage()) {
+                QMessageBox::information(host(), tr("Pipecast updates"),
+                    news + QStringLiteral("\n\n")
+                    + tr("It will arrive together with the system updates."));
+                return;
+            }
+            const auto answer = QMessageBox::question(host(), tr("Pipecast updates"),
+                news + QStringLiteral("\n\n") + tr("Open the download page?"),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+            if (answer == QMessageBox::Yes) {
+                QDesktopServices::openUrl(UpdateChecker::releasePage());
+            }
+        });
+    }
+    m_updates->check();
+}
+
 void MainWindow::openCatalog()
 {
     // One window for the whole application: a second one just like it
@@ -1525,6 +1679,14 @@ void MainWindow::openCatalog()
 
 void MainWindow::openSettings()
 {
+    // The tray menu is not blocked by an open dialog, and could ask for a
+    // second one on top of it.
+    if (QWidget *open = QApplication::activeModalWidget()) {
+        open->raise();
+        open->activateWindow();
+        return;
+    }
+
     SettingsDialog dialog(m_settings, m_virtualMic, m_decoder, m_hotkeys, this);
 
     connect(&dialog, &SettingsDialog::soundFolderChanged, this, [this](const QString &path) {
@@ -1562,7 +1724,65 @@ void MainWindow::closeEvent(QCloseEvent *event)
 {
     m_library->save();
     m_settings->setWindowGeometry(saveGeometry());
+
+    if (!m_quitting && m_settings->keepInTray() && TrayIcon::isAvailable()) {
+        event->ignore();
+        hide();
+        // Said once. A program that stays when it was told to close has to
+        // explain itself, but not every time.
+        if (!m_settings->trayNoticeShown()) {
+            m_settings->setTrayNoticeShown(true);
+            m_tray->showNotice(tr("Pipecast is still running"),
+                tr("The keys and the relay go on working. To end the program, choose "
+                   "\"Quit\" in the menu of the icon in the tray."));
+        }
+        return;
+    }
+
     QMainWindow::closeEvent(event);
+    // Said outright: other windows, the catalog for one, may still be open.
+    quit();
+}
+
+void MainWindow::showEvent(QShowEvent *event)
+{
+    QMainWindow::showEvent(event);
+    updateWatching();
+}
+
+void MainWindow::hideEvent(QHideEvent *event)
+{
+    QMainWindow::hideEvent(event);
+    updateWatching();
+}
+
+void MainWindow::updateWatching()
+{
+    m_router->setWatching(relayOpen() && isVisible());
+}
+
+void MainWindow::reveal()
+{
+    show();
+    setWindowState(windowState() & ~Qt::WindowMinimized);
+    // A dialog that is open goes on top: the window under it does not answer.
+    QWidget *top = QApplication::activeModalWidget();
+    if (!top) {
+        top = this;
+    }
+    top->raise();
+    top->activateWindow();
+}
+
+void MainWindow::quit()
+{
+    if (m_quitting) {
+        return;
+    }
+    // First the flag: quit() begins by closing every window, and one that
+    // answers "I would rather go into the tray" cancels it.
+    m_quitting = true;
+    QCoreApplication::quit();
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent *event)

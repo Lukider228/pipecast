@@ -9,9 +9,15 @@
 namespace sp {
 
 namespace {
-/// The service restarts by itself, and the socket disappears for a second
-/// while it does. We wait quietly and reconnect instead of complaining.
-constexpr int kRetryMs = 3000;
+/// Between the socket appearing and the service answering on it there is a
+/// moment: it still has to change the owner and start listening. That moment
+/// is covered by a short burst of attempts.
+///
+/// A burst, not a loop. There used to be an attempt every three seconds for
+/// as long as the program ran — which, for everyone who never installed the
+/// service, meant for ever.
+constexpr int kRetryMs  = 300;
+constexpr int kAttempts = 10;
 } // namespace
 
 HotkeyClient::HotkeyClient(QObject *parent)
@@ -26,11 +32,24 @@ HotkeyClient::HotkeyClient(QObject *parent)
     connect(m_socket, &QLocalSocket::disconnected, this, [this] {
         m_ready = false;
         Q_EMIT disconnected();
-        m_retry->start();
+        // The service restarts by itself, and the socket disappears for a
+        // couple of seconds while it does. We wait for it quietly instead
+        // of complaining.
+        awaitService();
     });
     connect(m_retry, &QTimer::timeout, this, [this] {
+        if (m_ready || m_attemptsLeft <= 0 || !serviceInstalled()) {
+            m_retry->stop(); // the watcher will wake us if anything changes
+            return;
+        }
+        --m_attemptsLeft;
         if (m_socket->state() == QLocalSocket::UnconnectedState) {
             m_socket->connectToServer(socketPath());
+        }
+    });
+    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] {
+        if (!m_ready) {
+            awaitService();
         }
     });
 }
@@ -50,13 +69,39 @@ void HotkeyClient::start()
     if (m_socket->state() != QLocalSocket::UnconnectedState) {
         return;
     }
-    m_socket->connectToServer(socketPath());
-    m_retry->start();
+    awaitService();
+}
+
+void HotkeyClient::awaitService()
+{
+    // Both levels: the service's own directory comes and goes together with
+    // it, so at first there may be only the parent to watch. A path that is
+    // already watched, or does not exist, is simply not added.
+    const QString dir = QFileInfo(socketPath()).path();
+    for (const QString &path : {QFileInfo(dir).path(), dir}) {
+        if (QFileInfo(path).isDir() && !m_watcher.directories().contains(path)) {
+            m_watcher.addPath(path);
+        }
+    }
+
+    // Checked after the watch is in place: the other way round, a socket
+    // created in between would go unnoticed.
+    if (serviceInstalled()) {
+        m_attemptsLeft = kAttempts;
+        if (m_socket->state() == QLocalSocket::UnconnectedState) {
+            m_socket->connectToServer(socketPath());
+        }
+        m_retry->start();
+    }
 }
 
 void HotkeyClient::stop()
 {
     m_retry->stop();
+    m_attemptsLeft = 0;
+    if (!m_watcher.directories().isEmpty()) {
+        m_watcher.removePaths(m_watcher.directories());
+    }
     m_ready = false;
     m_socket->abort();
 }
@@ -131,6 +176,11 @@ void HotkeyClient::handleLine(const QString &line)
     if (line.startsWith(QLatin1String("HELLO"))) {
         m_ready = true;
         m_retry->stop();
+        // While the connection holds, its loss is reported by the socket
+        // itself, and other people's files in /run are none of our business.
+        if (!m_watcher.directories().isEmpty()) {
+            m_watcher.removePaths(m_watcher.directories());
+        }
         // The key list is sent again on every connection: the service may
         // have restarted and forgotten everything.
         sendWatchList();
@@ -199,8 +249,6 @@ void HotkeyClient::onSocketError()
         && m_socket->error() != QLocalSocket::ConnectionRefusedError) {
         Q_EMIT failed(m_socket->errorString());
     }
-
-    m_retry->start();
 }
 
 } // namespace sp
