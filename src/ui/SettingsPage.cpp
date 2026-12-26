@@ -338,7 +338,7 @@ public:
         for (const auto &sample : samples) {
             auto *tile = new SoundTile(this);
             tile->setAttribute(Qt::WA_TransparentForMouseEvents);
-            tile->setItem({QString::number(index), sample.title, 4000 + index * 3000, sample.key, {}, index});
+            tile->setItem({QString::number(index), sample.title, 4000 + index * 3000, sample.key, {}, -1});
             auto wave = std::make_shared<WaveThumb>();
             for (int bin = 0; bin < WaveThumb::kBins; ++bin) {
                 const double t = double(bin) / WaveThumb::kBins;

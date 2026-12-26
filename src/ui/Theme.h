@@ -48,7 +48,8 @@ struct Look {
     QColor air;    ///< programs on the air
     QColor airInk;
 
-    /// The categories, told apart by the colour of their waves.
+    /// What a category is marked with: a square beside its name, and nothing
+    /// larger. Chosen by hand, they know nothing of the look they come into.
     std::array<QColor, 8> hues;
 
     /// What is filled with the accent may pass from one colour into another, from
@@ -57,6 +58,10 @@ struct Look {
     QColor from{};
     QColor to{};
     bool   shines() const { return from.isValid(); }
+
+    /// The wave of a sound that is silent, wherever there is one: a quiet relative
+    /// of the accent. If the look does not name it, it is worked out.
+    QColor wave{};
 };
 
 namespace Theme {

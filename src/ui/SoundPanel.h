@@ -36,7 +36,6 @@ public:
         QString key;
         bool    onlyMe = false; ///< being listened to in the headphones
         QString imagePath;
-        int     hue = 0;
         WaveThumbPtr wave;
         bool operator==(const Shown &) const = default;
     };

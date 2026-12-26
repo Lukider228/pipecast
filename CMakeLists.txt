@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(pipecast
-    VERSION 1.0.0
+    VERSION 1.0.1
     DESCRIPTION "Soundboard and system audio relay for PipeWire"
     LANGUAGES CXX
 )

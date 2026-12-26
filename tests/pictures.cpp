@@ -212,6 +212,14 @@ private Q_SLOTS:
         app.player()->play(siren, 8200);
         QTest::qWait(450);
         shot("main");
+        for (QWidget *row : app.find<Sidebar>()->findChildren<QWidget *>()) {
+            if (!look.isEmpty() && row->isVisible() && row->accessibleName() == QCoreApplication::translate("sp::MainWindow", "All sounds")) {
+                App::press(row, {60, 15}); // where sounds of several categories stand together
+                QTest::qWait(400);
+                shot("all");
+                break;
+            }
+        }
         app.grid()->setStyle(SoundGrid::Style::Rows);
         QTest::qWait(450);
         shot("rows");

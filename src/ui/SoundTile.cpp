@@ -362,6 +362,15 @@ void SoundTile::paintTime(QPainter &painter, const QRect &where, const QColor &i
     painter.drawText(pill, Qt::AlignCenter, words);
 }
 
+/// The same square its category has in the sidebar. Returns the room it takes.
+int SoundTile::paintMark(QPainter &painter, int left, int middle, const QColor &onLamp, qreal lit)
+{
+    if (m_item.hue >= 0) {
+        Draw::round(painter, QRectF(left, middle - 5, 10, 10), 3, Theme::mix(Theme::hue(m_item.hue), onLamp, lit));
+    }
+    return markWidth();
+}
+
 void SoundTile::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
@@ -444,7 +453,7 @@ void SoundTile::paintEvent(QPaintEvent *)
     const QColor plain = Theme::mix(l.text, Qt::white, art);
     const QColor ink = Theme::mix(plain, onLamp, lit);
     const QColor soft = Theme::mix(Theme::mix(l.mute, Qt::white, art), onLamp, lit);
-    const QColor paint = Theme::mix(Theme::mix(Theme::hue(m_item.hue), QColor(255, 255, 255, 225), art), onLamp, lit);
+    const QColor paint = Theme::mix(Theme::mix(l.wave, QColor(255, 255, 255, 225), art), onLamp, lit);
     const QColor rest = Theme::mix(paint, Theme::faded(onLamp, 0.36), lit);
     const qreal tools = m_dragging ? 0 : m_hover.value();
     const QString key = Draw::shortKey(m_item.key);
@@ -464,6 +473,7 @@ void SoundTile::paintEvent(QPaintEvent *)
             painter.restore();
             left = 46;
         }
+        left += paintMark(painter, left, height() / 2, onLamp, lit);
         const QFont font = Theme::title(18);
         painter.setFont(font);
         painter.setPen(ink);
@@ -476,7 +486,8 @@ void SoundTile::paintEvent(QPaintEvent *)
         }
     } else {
         const int cap = key.isEmpty() ? 0 : Draw::keyCapWidth(key) + 8;
-        Draw::text(painter, QRect(13, 8, width() - 13 - 11 - cap, 44), m_item.title,
+        const int left = 13 + paintMark(painter, 13, 19, onLamp, lit);
+        Draw::text(painter, QRect(left, 8, width() - left - 11 - cap, 44), m_item.title,
                    Theme::title(18), ink, 2);
         if (cap) {
             paintCap(painter, key, soft);

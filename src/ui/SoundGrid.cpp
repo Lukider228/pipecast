@@ -115,7 +115,7 @@ void SoundGrid::measureNames()
     const QFontMetrics metrics(Theme::title(18));
     QList<int> widths;
     for (const SoundTile *tile : std::as_const(m_tiles)) {
-        widths.append(metrics.horizontalAdvance(tile->title()) + (tile->hasImage() ? 32 : 0) + 4);
+        widths.append(metrics.horizontalAdvance(tile->title()) + (tile->hasImage() ? 32 : 0) + tile->markWidth() + 4);
     }
     std::sort(widths.begin(), widths.end());
     m_usualName = widths.isEmpty() ? 200 : widths.at(widths.size() * 4 / 5);

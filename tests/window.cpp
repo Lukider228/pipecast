@@ -1482,8 +1482,9 @@ private Q_SLOTS:
         QTRY_VERIFY(!app.find<WaveCache>()->isBusy());
         QTest::qWait(450);
         SoundTile *tile = app.tile(app.file("long.wav"));
-        const QImage before = tile->grab().toImage();
         QWidget *row = categoryRow(app, SoundLibrary::rootCategoryLabel());
+        const QImage sound = tile->grab().toImage();
+        const QImage square = row->grab(QRect(0, 0, 36, row->height())).toImage();
         QTimer::singleShot(80, qApp, [] {
             auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
             QVERIFY(menu);
@@ -1493,7 +1494,8 @@ private Q_SLOTS:
         });
         App::press(row, {18, 17}); // the colour itself opens it
         QCOMPARE(app.settings.categoryHues().value(SoundLibrary::rootToken()), 3);
-        QVERIFY(tile->grab().toImage() != before);
+        QTRY_VERIFY(row->grab(QRect(0, 0, 36, row->height())).toImage() != square);
+        QCOMPARE(tile->grab().toImage(), sound); // that is the theme's business
         QCOMPARE(bar->currentCategory(), SoundLibrary::rootCategoryLabel());
     }
 
@@ -1755,9 +1757,11 @@ private Q_SLOTS:
                                          && Theme::contrast(end, l.well) >= 2.5),
                          qPrintable(QStringLiteral("%1: the light at %2").arg(name, end.name())));
             }
+            QVERIFY2(Theme::contrast(l.wave, l.tile) >= 3 && Theme::contrast(l.wave, l.well) >= 3,
+                     qPrintable(QStringLiteral("%1: the wave %2").arg(name, l.wave.name())));
             for (const QColor &hue : l.hues) {
                 QVERIFY2(Theme::contrast(hue, l.tile) >= 3 && Theme::contrast(hue, l.well) >= 3,
-                         qPrintable(QStringLiteral("%1: wave %2").arg(name, hue.name())));
+                         qPrintable(QStringLiteral("%1: mark %2").arg(name, hue.name())));
             }
         };
         QList<QColor> accents = ColourRow::offered();
@@ -1801,6 +1805,69 @@ private Q_SLOTS:
         prompt->dismiss();
     }
 
+    /// The wave had the colour of the category: half of the timeline violet, half
+    /// brown. A category is a mark beside a name, and no more than that.
+    void categoryColoursNoWaves()
+    {
+        const auto restore = qScopeGuard(&plainLook);
+        App app;
+        const QString one = app.file("Memes/one.wav");
+        app.window->resize(1300, 760);
+        const auto show = [&app](const QString &category) {
+            for (QWidget *row : app.find<Sidebar>()->findChildren<QWidget *>()) {
+                if (row->isVisible() && row->accessibleName() == category) {
+                    App::press(row, {60, 15});
+                }
+            }
+            QTest::qWait(350);
+        };
+        const auto paint = [&](int hue) {
+            app.settings.setCategoryHues({{QStringLiteral("Memes"), hue}});
+            Q_EMIT app.find<Sidebar>()->hueChosen(QStringLiteral("Memes"), hue);
+            QTest::qWait(350);
+            return seen(app);
+        };
+        const auto differ = [](const QImage &a, const QImage &b, const QRect &where) {
+            int count = 0;
+            for (int y = where.top(); y <= where.bottom(); ++y) {
+                for (int x = where.left(); x <= where.right(); ++x) {
+                    count += !alike(a.pixelColor(x, y), b.pixelColor(x, y));
+                }
+            }
+            return count;
+        };
+        const auto place = [&app](QWidget *w) { return QRect(w->mapTo(app.window.get(), QPoint(0, 0)), w->size()); };
+
+        show(QStringLiteral("Memes"));
+        QVERIFY(app.tile(one));
+        App::press(app.tile(one), {40, 15});
+        QTest::qWait(500);
+        QImage red = paint(2);
+        QImage green = paint(4);
+        // Among its own kind a sound has no mark either.
+        for (QWidget *w : std::initializer_list<QWidget *>{app.timeline(), app.tile(one), app.find<SoundPanel>()}) {
+            QCOMPARE(differ(red, green, place(w)), 0);
+        }
+        QVERIFY(differ(red, green, place(app.find<Sidebar>())) > 40);
+
+        // Side by side with others it has the square of its category, and nothing else.
+        show(QStringLiteral("All sounds"));
+        red = paint(2);
+        green = paint(4);
+        const QRect tile = place(app.tile(one));
+        const int mark = differ(red, green, tile);
+        QVERIFY2(mark > 40 && mark <= 100, qPrintable(QString::number(mark)));
+        QCOMPARE(differ(red, green, tile), differ(red, green, QRect(tile.left() + 12, tile.top() + 12, 14, 14)));
+
+        // It is a relative of whatever accent there is.
+        for (const char *accent : {"#FF6464", "#58B4FF"}) {
+            Theme::set(QStringLiteral("graphite"));
+            Theme::setAccent(QColor(QLatin1String(accent)));
+            const int far = std::abs(Theme::now().wave.hslHue() - Theme::now().accent.hslHue());
+            QVERIFY2(std::min(far, 360 - far) < 25, accent);
+        }
+    }
+
     /// What is filled with the accent of such a theme passes from one colour into
     /// another; in the others it is plain, and so is what one hears alone.
     void lightPassesAcrossTheAccent()
@@ -1808,7 +1875,7 @@ private Q_SLOTS:
         const auto restore = qScopeGuard(&plainLook);
         const auto ends = [](SoundTile::Playing playing) {
             SoundTile tile;
-            tile.setItem({QStringLiteral("x"), QStringLiteral(" "), 1000, {}, {}, 0});
+            tile.setItem({QStringLiteral("x"), QStringLiteral(" "), 1000, {}, {}});
             tile.resize(230, 86);
             tile.setPlaying(playing, 0);
             QTest::qWait(500); // it is alight

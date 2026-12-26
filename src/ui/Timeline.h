@@ -36,13 +36,12 @@ public:
     /// A library sound, with its marks. A copy is kept: the library throws all
     /// its sounds away at every rescan, and a pointer into it once made the
     /// next repaint read freed memory.
-    void setSound(const Sound &sound, const AudioDataPtr &data, const QColor &color);
+    void setSound(const Sound &sound, const AudioDataPtr &data);
     /// Something without marks: a phrase, a catalog preview.
-    void setRecording(const QString &id, const AudioDataPtr &data, const QColor &color);
+    void setRecording(const QString &id, const AudioDataPtr &data);
     void clear();
     /// The same sound, whose marks have changed.
     void updateSound(const Sound &sound);
-    void setWaveColor(const QColor &color);
 
     /// Negative: not playing.
     void setPosition(qint64 ms);
@@ -76,7 +75,7 @@ private:
     static constexpr int kLane = 18;
 
     int    waveHeight() const { return height() - kLane; }
-    void   show(const QString &id, const AudioDataPtr &data, const QColor &color);
+    void   show(const QString &id, const AudioDataPtr &data);
     bool   isLoading() const { return m_data && !m_data->isComplete(); }
     /// The outline of the whole recording, one value per device pixel.
     void   measure();
@@ -90,7 +89,6 @@ private:
     std::optional<Sound> m_sound;
     QString      m_id;
     AudioDataPtr m_data;
-    QColor       m_color;
     bool         m_private = false;
 
     std::vector<float> m_shape;

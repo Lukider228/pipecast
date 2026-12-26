@@ -93,7 +93,7 @@ const QList<Look> &allLooks()
          c("#E8B85C"), c("#1A1206"), c("#EAE2D2"), c("#0A0907"), c("#7FDB94"), c("#06200E"),
          {c("#DCC9A0"), c("#C3A6E0"), c("#E2796B"), c("#E8B23E"),
           c("#9CC08A"), c("#7FBFAE"), c("#E79BB4"), c("#D9925A")},
-         c("#F6D58A"), c("#C48A35")},
+         c("#F6D58A"), c("#C48A35"), c("#DCC9A0")},
         // After the soundboard this one grew up beside: black, aqua, violet.
         {"neon", QT_TRANSLATE_NOOP("Theme", "Neon"), true,
          c("#040606"), c("#131717"), c("#1E2424"), c("#2D3535"), c("#262C2C"),
@@ -101,7 +101,7 @@ const QList<Look> &allLooks()
          c("#02FEF5"), c("#040606"), c("#EDEFEF"), c("#040606"), c("#99F978"), c("#0A1F06"),
          {c("#58C7F3"), c("#C376FF"), c("#FF7D8F"), c("#F4E04D"),
           c("#8CEB7A"), c("#35D9CE"), c("#FF86D3"), c("#FFA75A")},
-         c("#02FEF5"), c("#A259FF")},
+         c("#02FEF5"), c("#A259FF"), c("#58C7F3")},
         // Where most of these sounds end up: its greys, its blue between blue and
         // purple, and for the categories the colours it gives to roles.
         {"blurple", QT_TRANSLATE_NOOP("Theme", "Blurple"), true,
@@ -147,7 +147,7 @@ const Look &nuclearLook()
         c("#FFF2E6"), c("#F2B3A4"), c("#120202"), c("#5A1712"), c("#7A241C"), c("#380A08"),
         c("#FFE11A"), c("#1A1200"), c("#FFE9DC"), c("#2A0605"), c("#7FDB94"), c("#06200E"),
         {c("#FF7A5C"), c("#FF9A3D"), c("#FF6A6A"), c("#FFB84D"),
-         c("#FF8A8A"), c("#FFA27A"), c("#FF7A9A"), c("#FFC266")}};
+         c("#FF8A8A"), c("#FFA27A"), c("#FF7A9A"), c("#FFC266")}, {}, {}, c("#FF7A5C")};
     return look;
 }
 
@@ -208,6 +208,14 @@ void compose()
             g_look.from = end(Qt::white, 0.42);
             g_look.to = end(Qt::black, 0.26);
         }
+        g_look.wave = QColor(); // not {}: to a colour that is white
+    }
+    if (!g_look.wave.isValid()) {
+        // Waves used to have the colour of their category: a brown one in a window
+        // of violet, and half the timeline looked as if it had come from another
+        // program.
+        const QColor middle = g_look.shines() ? mix(g_look.from, g_look.to, 0.5) : g_look.accent;
+        g_look.wave = visibleOn(visibleOn(mix(g_look.mute, middle, 0.55), g_look.tile, 3), g_look.well, 3);
     }
     g_ready = true;
 }

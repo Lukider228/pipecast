@@ -27,7 +27,6 @@ constexpr float kHeadroom = 0.90f;
 
 Timeline::Timeline(QWidget *parent)
     : QWidget(parent)
-    , m_color(Theme::hue(0))
 {
     setFixedHeight(kHeight);
     setMouseTracking(true);
@@ -44,12 +43,11 @@ Timeline::Timeline(QWidget *parent)
 // Contents
 // ---------------------------------------------------------------------------
 
-void Timeline::show(const QString &id, const AudioDataPtr &data, const QColor &color)
+void Timeline::show(const QString &id, const AudioDataPtr &data)
 {
     const bool other = id != m_id;
     m_id = id;
     m_data = data;
-    m_color = color;
     m_measured = 0;
     m_shape.clear();
     m_rest = {};
@@ -69,22 +67,22 @@ void Timeline::show(const QString &id, const AudioDataPtr &data, const QColor &c
     update();
 }
 
-void Timeline::setSound(const Sound &sound, const AudioDataPtr &data, const QColor &color)
+void Timeline::setSound(const Sound &sound, const AudioDataPtr &data)
 {
     m_sound = sound;
-    show(sound.path(), data, color);
+    show(sound.path(), data);
 }
 
-void Timeline::setRecording(const QString &id, const AudioDataPtr &data, const QColor &color)
+void Timeline::setRecording(const QString &id, const AudioDataPtr &data)
 {
     m_sound.reset();
-    show(id, data, color);
+    show(id, data);
 }
 
 void Timeline::clear()
 {
     m_sound.reset();
-    show({}, {}, m_color);
+    show({}, {});
 }
 
 void Timeline::updateSound(const Sound &sound)
@@ -93,15 +91,6 @@ void Timeline::updateSound(const Sound &sound)
         m_sound = sound;
         m_id = sound.path();
         m_hoverMark = -1;
-        update();
-    }
-}
-
-void Timeline::setWaveColor(const QColor &color)
-{
-    if (m_color != color) {
-        m_color = color;
-        m_rest = {};
         update();
     }
 }
@@ -343,7 +332,7 @@ const QPixmap &Timeline::wave(bool played)
 
     const Look &l = Theme::now();
     const QColor own = l.dark ? QColor(l.own) : l.mute;
-    painter.fillPath(outline, !played ? QBrush(m_color)
+    painter.fillPath(outline, !played ? QBrush(l.wave)
                               : m_private ? QBrush(own) : Theme::accentFill(QRectF(QPointF(0, 0), size)));
     painter.end();
     pixmap.setDevicePixelRatio(ratio);
@@ -406,8 +395,8 @@ void Timeline::paintEvent(QPaintEvent *event)
     };
     const qreal head = m_position >= 0 ? xFor(m_position) : -1;
     if (head >= 0) {
-        // What is still to come steps back. The accent and the colour of the
-        // category may be close relatives, and then only this tells them apart.
+        // What is still to come steps back. The two are close relatives, and it is
+        // this that tells them apart.
         lay(false, QRectF(head, 0, width() - head, waveBottom), 1 - 0.5 * m_live.value());
         lay(false, QRectF(0, 0, head, waveBottom), 1 - m_live.value());
         lay(true, QRectF(0, 0, head, waveBottom), m_live.value());

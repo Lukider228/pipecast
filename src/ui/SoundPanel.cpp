@@ -185,9 +185,8 @@ void SoundPanel::paintCover(QPainter &painter)
     if (!m_picture.isNull()) {
         Pictures::paint(painter, box, m_picture);
     } else {
-        // Without a picture it is shown by what it is: its own wave, in the
-        // colour of its category.
-        const QColor colour = Theme::hue(m_shown.hue);
+        // Without a picture it is shown by what it is: its own wave.
+        const QColor colour = l.wave;
         QLinearGradient ground(box.topLeft(), box.bottomRight());
         ground.setColorAt(0, Theme::mix(l.tile, colour, 0.34));
         ground.setColorAt(1, Theme::mix(l.tile, colour, 0.10));

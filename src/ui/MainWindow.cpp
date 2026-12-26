@@ -346,8 +346,6 @@ void MainWindow::connectParts()
         m_settings->setCategoryHues(m_hues);
         refreshCategories();
         refreshGrid();
-        m_inTimeline.clear(); // its wave has that colour too
-        refreshShown();
     });
     connect(m_sidebar, &Sidebar::openFolderRequested, this, [this](const QString &category) {
         QDesktopServices::openUrl(QUrl::fromLocalFile(folderOf(category)));
@@ -511,10 +509,6 @@ void MainWindow::connectParts()
     connectUpdates();
     connect(m_settingsPage, &SettingsPage::message, this, [this](const QString &text) { m_toast->say(text); });
     connect(m_settings, &Settings::hotkeysChanged, this, &MainWindow::applyKeys);
-    connect(Theme::notifier(), &Theme::Notifier::changed, this, [this] {
-        m_inTimeline.clear(); // the colour of a category is another one now
-        refreshShown();
-    });
     connect(m_virtualMic, &VirtualMic::statusChanged, this, &MainWindow::onVirtualMicStatusChanged);
 }
 
@@ -571,7 +565,6 @@ void MainWindow::refreshPanel()
         shown.key = keyOf(m_selected);
         shown.onlyMe = voice && voice->kind == Player::Kind::Private;
         shown.imagePath = pictureOf(*sound);
-        shown.hue = hueOf(sound->category());
         shown.wave = m_waves->get(m_selected);
     }
     m_panel->present(shown);
@@ -906,6 +899,8 @@ void MainWindow::refreshGrid(bool fresh)
     const QString category = m_sidebar->currentCategory();
     const QString query = m_search->text().trimmed();
 
+    // Which category it is from is worth a mark only where there are several.
+    const bool mixed = !query.isEmpty() || category.isNull();
     QList<GridItem> items;
     for (const Sound &sound : m_library->sounds()) {
         const QString own = sound.category().isEmpty() ? SoundLibrary::rootCategoryLabel()
@@ -916,7 +911,7 @@ void MainWindow::refreshGrid(bool fresh)
                                             : nameMatches(sound.title(), query);
         if (wanted) {
             items.append({sound.path(), sound.title(), sound.durationMs(), keyOf(sound.path()),
-                          pictureOf(sound), hueOf(sound.category())});
+                          pictureOf(sound), mixed ? hueOf(sound.category()) : -1});
         }
     }
     m_grid->setCanReorder(query.isEmpty() && !category.isNull());
@@ -1194,9 +1189,7 @@ void MainWindow::fillTimeline()
         const QString id = QStringLiteral("guest:%1:%2").arg(m_guest.file).arg(quintptr(m_guest.data.get()));
         if (m_inTimeline != id) {
             m_inTimeline = id;
-            m_timeline->setRecording(id, m_guest.data,
-                                     m_guest.source == PlayerBar::Source::Phrase
-                                         ? Theme::hue(4) : Theme::now().mute);
+            m_timeline->setRecording(id, m_guest.data);
         }
         return;
     }
@@ -1211,7 +1204,7 @@ void MainWindow::fillTimeline()
         m_inTimeline = m_selected;
         // Decoded in advance: by the time it is started the sound is in memory.
         const AudioDataPtr data = m_decoder->acquire(m_selected.toStdString());
-        m_timeline->setSound(*sound, data, Theme::hue(hueOf(sound->category())));
+        m_timeline->setSound(*sound, data);
     }
 }
 

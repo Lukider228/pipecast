@@ -181,7 +181,9 @@ The **overall volume** stands at the foot of the sidebar on every page. It is
 one for everybody, so your own tells you how loud it turned out at their end.
 The link icon divides it in two: "they hear" and "I hear".
 
-The **colour of a category** is chosen by pressing its coloured square.
+The **colour of a category** is chosen by pressing its coloured square. The same
+square marks every sound where categories stand side by side: in "All sounds" and in
+what a search has found.
 
 **Themes** are in **Settings → Look**, together with the accent and the colour
 of the icon. The two are apart: a green window may have a pink icon. The black

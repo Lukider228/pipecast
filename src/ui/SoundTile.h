@@ -18,7 +18,9 @@ struct GridItem {
     qint64  durationMs = 0;
     QString key;       ///< "Num 3", empty if none
     QString imagePath;
-    int     hue = 0;   ///< the colour of its category
+    /// The mark of its category, where sounds of several stand side by side. Among
+    /// their own kind they do without: -1.
+    int     hue = -1;
 };
 
 /// One sound.
@@ -42,6 +44,8 @@ public:
     QString title() const { return m_item.title; }
     QString key() const { return m_item.key; }
     bool    hasImage() const { return !m_item.imagePath.isEmpty(); }
+    /// The room the mark of the category takes before the name.
+    int  markWidth() const { return m_item.hue < 0 ? 0 : 17; }
 
     void setKey(const QString &key);
     void setDuration(qint64 ms);
@@ -100,6 +104,7 @@ private:
     int    barCount() const;
     void   rebuildBars();
     void   paintWave(QPainter &painter, const QColor &done, const QColor &left);
+    int    paintMark(QPainter &painter, int left, int middle, const QColor &onLamp, qreal lit);
     void   paintTime(QPainter &painter, const QRect &where, const QColor &ink, const QColor &lamp);
     void   paintCap(QPainter &painter, const QString &key, const QColor &ink);
     void   fetchPicture();
