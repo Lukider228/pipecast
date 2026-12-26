@@ -386,7 +386,7 @@ The virtual microphone runs as its own service and stays in place when the progr
         <location line="+16"/>
         <location line="+12"/>
         <source>Turning the page…</source>
-        <translation>Листаю…</translation>
+        <translation>Загрузка страницы…</translation>
     </message>
     <message>
         <location line="-16"/>
@@ -450,7 +450,7 @@ In a browser it is open: download a sound there and drop the file on this window
     <message>
         <location line="+18"/>
         <source>Searching…</source>
-        <translation>Ищу…</translation>
+        <translation>Поиск…</translation>
     </message>
     <message>
         <location line="+45"/>
@@ -470,12 +470,12 @@ In a browser it is open: download a sound there and drop the file on this window
     <message>
         <location line="+24"/>
         <source>Fetching &quot;%1&quot;…</source>
-        <translation>Загружаю «%1»…</translation>
+        <translation>Загрузка «%1»…</translation>
     </message>
     <message>
         <location line="+34"/>
         <source>Downloading &quot;%1&quot;…</source>
-        <translation>Скачиваю «%1»…</translation>
+        <translation>Скачивание «%1»…</translation>
     </message>
 </context>
 <context>
@@ -959,7 +959,7 @@ Choose another one in the settings</source>
     <message>
         <location line="+3"/>
         <source>Searching…</source>
-        <translation>Ищу…</translation>
+        <translation>Поиск…</translation>
     </message>
     <message>
         <location line="+19"/>
@@ -1058,7 +1058,7 @@ Choose another one in the settings</source>
     <message>
         <location line="+1"/>
         <source>Downloading…</source>
-        <translation>Скачиваю…</translation>
+        <translation>Скачивание…</translation>
     </message>
     <message>
         <location line="+109"/>
@@ -1401,7 +1401,7 @@ Choose another one in the settings</source>
     <message>
         <location line="+3"/>
         <source>Updating to %1</source>
-        <translation>Обновляю до %1</translation>
+        <translation>Обновление до %1</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1431,17 +1431,17 @@ Choose another one in the settings</source>
     <message>
         <location line="+4"/>
         <source>Fetching it</source>
-        <translation>Скачиваю</translation>
+        <translation>Скачивание</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Getting ready to build</source>
-        <translation>Готовлюсь собирать</translation>
+        <translation>Подготовка к сборке</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Building it: %1 %</source>
-        <translation>Собираю: %1 %</translation>
+        <translation>Сборка: %1 %</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -1456,7 +1456,7 @@ Choose another one in the settings</source>
     <message>
         <location line="+3"/>
         <source>Putting it in its place</source>
-        <translation>Устанавливаю</translation>
+        <translation>Установка</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -1579,7 +1579,7 @@ The sound will not be interrupted: PipeWire is not restarted.</source>
     <message>
         <location line="-168"/>
         <source>Checking…</source>
-        <translation>Ищу…</translation>
+        <translation>Поиск…</translation>
     </message>
 </context>
 <context>

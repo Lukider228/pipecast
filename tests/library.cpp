@@ -78,11 +78,16 @@ private Q_SLOTS:
             "(?<![а-яё])(ты|тебя|тебе|тобой|твой|твоя|твоё|твои|твоего|твоей|твоим|твоём|твою|нажми|выбери|введи|"
             "включи|проверь|укажи|поставь|скачай|брось|напиши|потяни|найди|попробуй|слышишь|печатай)(?![а-яё])"),
             QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+        static const QRegularExpression ofItself(QStringLiteral("^\\W*[а-яё]+([аеоуя]ю|лю|ню|рю|юсь|[жчшщ]у)(?![а-яё])"),
+            QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
         static const QRegularExpression translation(QStringLiteral("<translation>(.*?)</translation>"),
                                                     QRegularExpression::DotMatchesEverythingOption);
         for (auto it = translation.globalMatch(text); it.hasNext();) {
             const QString words = it.next().captured(1);
             QVERIFY2(!familiar.match(words).hasMatch(), qPrintable(words));
+            // What is going on is named, the program does not speak of itself:
+            // "a build", not "I am building".
+            QVERIFY2(!ofItself.match(words).hasMatch(), qPrintable(words));
         }
         // No long dashes in what the program says, in either language.
         static const QRegularExpression said(QStringLiteral("<(?:source|translation)>([^<]*[—–][^<]*)<"));
