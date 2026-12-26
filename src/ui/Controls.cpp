@@ -640,6 +640,35 @@ void Slider::paintEvent(QPaintEvent *)
 }
 
 // ---------------------------------------------------------------------------
+// Progress
+// ---------------------------------------------------------------------------
+
+Progress::Progress(const QString &name, QWidget *parent)
+    : QWidget(parent)
+{
+    setAccessibleName(name);
+    setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+}
+
+void Progress::setPercent(int percent)
+{
+    percent <= 0 ? m_done.jump(0) : m_done.to(std::min(percent, 100) / 100.0);
+}
+
+void Progress::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const QRectF track(0, height() / 2.0 - 3, width(), 6);
+    Draw::round(painter, track, 3, Theme::now().groove);
+    if (m_done.value() > 0) {
+        QRectF done = track;
+        done.setWidth(std::max(6.0, width() * m_done.value()));
+        Draw::round(painter, done, 3, Theme::accentFill(track));
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Choice
 // ---------------------------------------------------------------------------
 
@@ -926,6 +955,7 @@ void Toast::say(const QString &text, const QString &action, const std::function<
 void Toast::open(const QString &text, const QString &action, const std::function<void()> &act)
 {
     m_text = text;
+    setAccessibleName(text); // it is drawn, and a screen reader does not see that
     m_act = act;
     m_button->setText(action);
     m_button->setVisible(!action.isEmpty());

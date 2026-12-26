@@ -31,4 +31,11 @@ The address in a commit is there for everybody to see, hence the third line.
    that is where the running program looks for updates.
 3. In `packaging/aur/pipecast`: `updpkgsums && makepkg --printsrcinfo > .SRCINFO`.
 
-After every change of a `PKGBUILD`, `.SRCINFO` has to be made anew.
+After every change of a `PKGBUILD`, `.SRCINFO` has to be made anew. The recipe on
+`main` is what `paru` looks at: until its number is raised there, nobody who
+installed it that way hears of the new version.
+
+Those who press "Update" in the program get the archive of the tag, and out of it
+`scripts/update.sh`. It is started by the versions people have, so what it is
+called with and the words it answers with stay as they are; the tests
+`ownScriptKeepsTheBargain` and `packageIsHandedToPacman` see to that.

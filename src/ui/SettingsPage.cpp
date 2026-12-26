@@ -6,6 +6,7 @@
 #include "input/HotkeyClient.h"
 #include "input/KeyNames.h"
 #include "net/UpdateChecker.h"
+#include "net/Updater.h"
 #include "ui/ColourPicker.h"
 #include "ui/Controls.h"
 #include "ui/PageStack.h"
@@ -15,6 +16,7 @@
 
 #include <QBoxLayout>
 #include <QCoreApplication>
+#include <QDesktopServices>
 #include <QFileDialog>
 #include <QLabel>
 #include <QMessageBox>
@@ -24,6 +26,7 @@
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QTimer>
+#include <QUrl>
 
 #include <algorithm>
 #include <cmath>
@@ -543,6 +546,7 @@ void SettingsPage::arrange()
     m_nav->setVisible(!narrow);
     m_title->setVisible(!narrow);
     m_sectionChoice->setVisible(narrow);
+    m_progress->setFixedWidth(narrow ? 56 : 170); // the words beside it need the room more
     if (narrow) {
         m_edge = 0;
         m_sectionChoice->setGeometry(16, 12, width() - 32 - 48, 38);
@@ -785,16 +789,146 @@ QWidget *SettingsPage::programPage()
             Q_EMIT message(error);
         }
     });
-    m_updates = new Button(tr("Check for updates"));
-    m_updates->setHeight(38);
-    connect(m_updates, &QAbstractButton::clicked, this, &SettingsPage::updateCheckRequested);
+    m_progress = new Progress(tr("How much of the new version is built"));
+    m_aboutIt = new Button(QString());
+    m_update = new Button(tr("Check for updates"));
+    for (Button *button : {m_aboutIt, m_update}) {
+        button->setHeight(38);
+    }
+    m_progress->hide();
+    m_aboutIt->hide();
+    connect(m_update, &QAbstractButton::clicked, this, &SettingsPage::pressUpdate);
+    connect(m_aboutIt, &QAbstractButton::clicked, this, [this] {
+        QDesktopServices::openUrl(m_updater->stage() == Updater::Stage::Failed
+                                      ? QUrl::fromLocalFile(Updater::logPath()) : UpdateChecker::releasePage());
+    });
+    m_version = new SettingRow(tr("Version %1").arg(UpdateChecker::currentVersion()), {},
+                               {m_progress, m_aboutIt, m_update}, this);
     return sheetOf({new SettingRow(tr("Language"), {}, {language}, this),
                     new SettingRow(tr("Start together with the system"),
                                    tr("Without a window, in the tray. The keys work at once"), {m_autostart}, this),
                     new SettingRow(tr("Keep running when the window is closed"),
                                    tr("The keys go on working; the icon in the tray brings the window back"),
                                    {tray}, this),
-                    new SettingRow(tr("Version %1").arg(UpdateChecker::currentVersion()), {}, {m_updates}, this)});
+                    m_version});
+}
+
+void SettingsPage::followUpdates(UpdateChecker *checker, Updater *updater)
+{
+    m_checker = checker;
+    m_updater = updater;
+    connect(checker, &UpdateChecker::updateAvailable, this, &SettingsPage::refreshUpdate);
+    connect(checker, &UpdateChecker::upToDate, this, &SettingsPage::refreshUpdate);
+    connect(checker, &UpdateChecker::noReleases, this, &SettingsPage::refreshUpdate);
+    connect(checker, &UpdateChecker::failed, this, &SettingsPage::refreshUpdate);
+    connect(updater, &Updater::changed, this, &SettingsPage::refreshUpdate);
+}
+
+bool SettingsPage::showsUpdate() const { return m_version->isVisible(); }
+
+/// One line for everything there is about versions, from "is there a newer one"
+/// to "restart": what goes on is told where it has been set going.
+void SettingsPage::refreshUpdate()
+{
+    using Stage = Updater::Stage;
+    const Stage stage = m_updater->stage();
+    const bool found = stage == Stage::Resting && !m_checker->newer().isEmpty();
+    const bool asking = stage == Stage::Resting && m_checker->isRunning();
+    const bool alone = m_updater->kind() != Updater::Kind::Unknown;
+
+    QString title = tr("Version %1").arg(UpdateChecker::currentVersion());
+    QString note;
+    QString act = tr("Cancel");
+    QString about;
+    if (m_updater->isBusy()) {
+        title = tr("Updating to %1").arg(m_updater->version());
+    }
+    switch (stage) {
+    case Stage::Resting:
+        act = asking ? tr("Checking…") : tr("Check for updates");
+        if (found) {
+            title = tr("Version %1 is out").arg(m_checker->newer());
+            note = alone ? tr("This is %1").arg(UpdateChecker::currentVersion())
+                         : tr("Bring it up to date the way it was installed");
+            act = tr("Update");
+            about = tr("What is new");
+        }
+        break;
+    case Stage::Fetching:
+        note = tr("Fetching it");
+        break;
+    case Stage::Preparing:
+        note = tr("Getting ready to build");
+        break;
+    case Stage::Building:
+        note = tr("Building it: %1 %").arg(m_updater->percent());
+        break;
+    case Stage::Password:
+        note = m_updater->wanted().isEmpty()
+                   ? tr("The system asks for your password")
+                   : tr("The system asks for your password: the build needs %1").arg(m_updater->wanted());
+        break;
+    case Stage::Installing:
+        note = tr("Putting it in its place");
+        break;
+    case Stage::Done:
+        title = tr("Version %1 is installed").arg(m_updater->version());
+        note = tr("It starts working after a restart");
+        act = tr("Restart");
+        break;
+    case Stage::Failed:
+        title = tr("The update did not work");
+        note = m_updater->trouble();
+        act = tr("Try again");
+        about = tr("Details");
+        break;
+    }
+
+    m_version->setTitle(title);
+    m_version->setNote(note);
+    m_progress->setVisible(m_updater->isBusy());
+    m_progress->setPercent(stage == Stage::Building ? m_updater->percent()
+                           : stage == Stage::Password || stage == Stage::Installing ? 100 : 0);
+    m_aboutIt->setVisible(!about.isEmpty());
+    m_aboutIt->setText(about);
+    // As wide as it was while it only says that it is looking. It stands at the
+    // right edge, and with the shorter word in it it drew itself together.
+    m_update->setMinimumWidth(asking ? m_update->width() : 0);
+    m_update->setVisible(alone || !found);
+    m_update->setEnabled(!asking && stage != Stage::Installing);
+    m_update->setKind((found || stage == Stage::Done) && alone ? Button::Kind::Solid : Button::Kind::Tile);
+    if (m_update->text() != act) {
+        m_update->setText(act);
+        m_turned.start();
+    }
+}
+
+void SettingsPage::pressUpdate()
+{
+    // It means something else by now than when the finger set out for it: the
+    // second of two quick presses on "Check" must not be the first on "Update".
+    if (m_turned.isValid() && m_turned.elapsed() < 350) {
+        return;
+    }
+    switch (m_updater->stage()) {
+    case Updater::Stage::Done:
+        Q_EMIT restartRequested();
+        break;
+    case Updater::Stage::Failed:
+        m_updater->start(m_updater->version());
+        break;
+    case Updater::Stage::Resting:
+        if (m_checker->newer().isEmpty()) {
+            Q_EMIT updateCheckRequested();
+            refreshUpdate();
+        } else {
+            m_updater->start(m_checker->newer());
+        }
+        break;
+    default:
+        m_updater->cancel();
+        break;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -948,15 +1082,6 @@ void SettingsPage::refreshKeys()
         auto *row = new SettingRow(b.name, {}, {key, clear}, m_keyArea, 46);
         m_soundKeys->addWidget(row);
     }
-}
-
-void SettingsPage::setCheckingForUpdates(bool on)
-{
-    m_updates->setEnabled(!on);
-    // As wide as it was. It stands at the right edge, and with the shorter word
-    // in it it drew itself together and jumped.
-    m_updates->setMinimumWidth(on ? m_updates->width() : 0);
-    m_updates->setText(on ? tr("Checking…") : tr("Check for updates"));
 }
 
 } // namespace sp

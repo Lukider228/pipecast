@@ -21,6 +21,7 @@
 #include <QLocalSocket>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QProcess>
 #include <QStandardPaths>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -261,6 +262,69 @@ struct FakePictures {
     ~FakePictures() { qputenv("PIPECAST_PICTURE_SITE", "http://127.0.0.1:9"); }
     QString address() const { return QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()); }
     static QColor colourOf(int hit) { return QColor::fromHsv(hit * 37 % 360, 200, 220); }
+};
+
+/// Stands in for GitHub: there is a version 99, and its source is a script and
+/// nothing else.
+struct FakeRelease {
+    QTcpServer    server;
+    QTemporaryDir dir;
+    QByteArray    tag = "v99.0.0";
+    int           status = 200;
+    QByteArray    archive;
+    QStringList   asked;
+
+    /// What scripts/update.sh does in that version.
+    explicit FakeRelease(const QByteArray &script)
+    {
+        add(QStringLiteral("scripts/update.sh"), script);
+        // What install.sh leaves behind, for a copy that may be replaced.
+        for (const char *path : {"home/bin", "home/share/pipecast/scripts"}) {
+            QDir(dir.path()).mkpath(QLatin1String(path));
+        }
+        for (const char *path : {"home/bin/pipecast", "home/share/pipecast/scripts/install-virtual-mic.sh"}) {
+            QFile file(dir.filePath(QLatin1String(path)));
+            (void)file.open(QIODevice::WriteOnly);
+        }
+
+        server.listen(QHostAddress::LocalHost);
+        qputenv("PIPECAST_UPDATE_SITE", QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()).toUtf8());
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [this] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            QObject::connect(socket, &QTcpSocket::readyRead, &server, [this, socket] {
+                const QByteArray path = socket->readLine().split(' ').value(1);
+                socket->readAll();
+                asked << QString::fromLatin1(path);
+                const QByteArray body = path == "/latest" ? "{\"tag_name\":\"" + tag + "\"}" : archive;
+                socket->write("HTTP/1.1 " + QByteArray::number(path == "/latest" ? 200 : status)
+                              + " X\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size())
+                              + "\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+        });
+    }
+    ~FakeRelease() { qputenv("PIPECAST_UPDATE_SITE", "http://127.0.0.1:9"); }
+
+    /// Another file of that version.
+    void add(const QString &path, const QByteArray &content)
+    {
+        put(dir.filePath(QStringLiteral("pipecast-99.0.0/") + path), content);
+        QProcess tar;
+        tar.start(QStringLiteral("tar"), {QStringLiteral("-czC"), dir.path(), QStringLiteral("pipecast-99.0.0")});
+        tar.waitForFinished();
+        archive = tar.readAllStandardOutput();
+    }
+    static void put(const QString &path, const QByteArray &content)
+    {
+        QDir().mkpath(QFileInfo(path).path());
+        QFile file(path);
+        if (file.open(QIODevice::WriteOnly)) {
+            file.write(content);
+            file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        }
+    }
+    QString home() const { return dir.filePath(QStringLiteral("home")); }
+    QString program() const { return home() + QStringLiteral("/bin/pipecast"); }
 };
 
 /// The whole program over a temporary folder.

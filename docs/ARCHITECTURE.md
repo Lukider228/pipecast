@@ -98,6 +98,7 @@ and the one link between sibling modules is `BroadcastRouter` → `Settings`.
 | `input/` | `HotkeyClient`, `KeyNames` | The socket to `hotkeyd`; key names |
 | `net/` | `SoundCatalog` | The Myinstants client |
 | | `UpdateChecker` | Asks GitHub for the latest release, only when told to |
+| | `Updater` | Fetches the source of a release, and has the script that comes with it build and install it |
 | `hotkeyd/` | — | A separate program: libc only, no Qt |
 
 `main.cpp` creates `Settings`, `SoundLibrary`, `DecodeManager`, `VirtualMic`,
@@ -143,6 +144,14 @@ watched code only → `HotkeyClient::activated` →
 runtime directory, a file of its own for every phrase → `Player::playPhrase`. No
 separate audio path. With overlapping allowed, a phrase asked for while another
 one is being made waits its turn instead of taking its place.
+
+**"Update" is pressed.** `Updater` fetches the archive of the tag, unpacks it and
+starts `scripts/update.sh` *of the new version*, which builds it and puts it in the
+place of this one: with `scripts/install.sh`, or as a package handed to `pacman`.
+What the two say to each other is written at the top of that script and must not
+change, for the one who asks is a version somebody installed long ago. →
+`MainWindow::restart` leaves the event loop with `kRestart`, everything is taken
+down as usual, and `main` turns the same process into the new program.
 
 **The accent or the colour of the icon changes.** `Theme::setAccent` →
 `Theme::applyInside`: a new palette, and everything is painted again. The sheet for
@@ -202,6 +211,7 @@ been set to by hand.
 | The sounds and categories themselves | The sounds folder; subfolder = category | `<path>` |
 | Decoded audio | Memory, `DecodeManager` | `<path>` |
 | Waves and loudness | `~/.cache/pipecast/waves` | `<path>`, size and time of the file |
+| A new version while it is being built | `~/.cache/pipecast/update` | `pipecast-<version>`, and `log.txt` that stays |
 | Whether it starts with the session | `~/.config/autostart/io.github.pipecast.desktop` | — |
 
 **The path is the identity of a sound, and it is stored in several places.**

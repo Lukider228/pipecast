@@ -10,6 +10,8 @@
 #include "audio/BroadcastRouter.h"
 #include "audio/WaveCache.h"
 #include "input/KeyNames.h"
+#include "net/UpdateChecker.h"
+#include "net/Updater.h"
 #include "ui/CatalogPage.h"
 #include "ui/ColourPicker.h"
 #include "ui/Controls.h"
@@ -281,7 +283,7 @@ private Q_SLOTS:
     void take_data()
     {
         QTest::addColumn<QString>("what");
-        for (const char *what : {"sounds", "places", "looks", "shapes", "menus", "catalog", "motion", "site", "overdrive", "screen", "picker"}) {
+        for (const char *what : {"sounds", "places", "looks", "shapes", "menus", "catalog", "motion", "site", "overdrive", "screen", "picker", "update"}) {
             QTest::newRow(what) << QString::fromLatin1(what);
         }
     }
@@ -619,6 +621,38 @@ private Q_SLOTS:
             app.window->resize(430, 620);
             QTest::qWait(300);
             shot("9-overdrive-narrow");
+        } else if (what == QLatin1String("update")) {
+            FakeRelease release("n=$(cat \"$2/n\" 2>/dev/null || echo 0); echo $((n + 1)) > \"$2/n\"\n"
+                                "echo ::build 46; sleep 1; echo ::password cmake ninja; sleep 1; echo ::install; sleep 1\n"
+                                "[ $n = 0 ] && { echo ::missing Qt6Svg libpipewire-0.3; exit 1; }; exit 0\n");
+            app.find<UpdateChecker>()->setEndpoint(QUrl(qEnvironmentVariable("PIPECAST_UPDATE_SITE") + QStringLiteral("/latest")));
+            auto *updater = app.find<Updater>();
+            updater->setProgram(release.program());
+            app.window->openPlace(Place::Settings);
+            app.find<SettingsPage>()->openSection(SettingsPage::Program);
+            QTest::qWait(500);
+            shot("12-0-rest");
+            app.find<UpdateChecker>()->check();
+            QTest::qWait(700);
+            shot("12-1-found");
+            for (int round = 0; round < 2; ++round) {
+                app.window->resize(round ? 430 : 880, 700);
+                updater->start(QStringLiteral("99.0.0"));
+                QTest::qWait(850);
+                shot(QStringLiteral("12-%1-building").arg(2 + round * 5));
+                QTest::qWait(900);
+                shot(QStringLiteral("12-%1-password").arg(3 + round * 5));
+                QTest::qWait(900);
+                shot(QStringLiteral("12-%1-installing").arg(4 + round * 5));
+                QTRY_VERIFY(!updater->isBusy());
+                QTest::qWait(300);
+                shot(QStringLiteral("12-%1-%2").arg(5 + round * 5).arg(QLatin1String(round ? "done" : "failed")));
+            }
+            app.window->resize(880, 700);
+            app.window->openPlace(Place::Sounds);
+            app.window->sayUpdated();
+            QTest::qWait(500);
+            shot("12-91-updated");
         } else if (what == QLatin1String("screen")) {
             // As wide as a screen, which is how it is mostly used.
             app.window->resize(1920, 1040);

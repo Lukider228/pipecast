@@ -1,6 +1,7 @@
 #include "net/UpdateChecker.h"
 
-#include <QCoreApplication>
+#include "net/Request.h"
+
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
@@ -23,6 +24,9 @@ UpdateChecker::UpdateChecker(QObject *parent)
     , m_network(new QNetworkAccessManager(this))
     , m_endpoint(QString::fromLatin1(kLatestRelease))
 {
+    if (const QString own = qEnvironmentVariable("PIPECAST_UPDATE_SITE"); !own.isEmpty()) {
+        m_endpoint = QUrl(own + QStringLiteral("/latest"));
+    }
 }
 
 bool UpdateChecker::isNewer(const QString &version, const QString &than)
@@ -40,25 +44,15 @@ QUrl UpdateChecker::releasePage()
     return QUrl(QString::fromLatin1(kReleasePage));
 }
 
-bool UpdateChecker::installedByPackage()
-{
-    // Packages install into /usr; install.sh goes to ~/.local, and /usr/local
-    // is for what was built by hand.
-    const QString path = QCoreApplication::applicationFilePath();
-    return path.startsWith(QLatin1String("/usr/"))
-        && !path.startsWith(QLatin1String("/usr/local/"));
-}
-
 void UpdateChecker::check()
 {
     if (m_running) {
         return;
     }
     m_running = true;
+    m_newer.clear();
 
-    QNetworkRequest request(m_endpoint);
-    request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("Pipecast/") + currentVersion());
+    QNetworkRequest request = politeRequest(m_endpoint);
     request.setTransferTimeout(kTimeoutMs);
 
     QNetworkReply *reply = m_network->get(request);
@@ -85,7 +79,8 @@ void UpdateChecker::check()
             Q_EMIT failed(tr("the answer makes no sense"));
         } else if (isNewer(tag, currentVersion())) {
             // The parsed number rather than the text: it goes on the screen.
-            Q_EMIT updateAvailable(latest.toString());
+            m_newer = latest.toString();
+            Q_EMIT updateAvailable(m_newer);
         } else {
             Q_EMIT upToDate();
         }

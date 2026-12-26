@@ -12,6 +12,7 @@
 
 #include <cstdio>
 #include <malloc.h>
+#include <unistd.h>
 
 #include <KAboutData>
 #include <KLocalizedString>
@@ -19,6 +20,7 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDir>
+#include <QFile>
 #include <QLibraryInfo>
 #include <QLocale>
 #include <QLockFile>
@@ -73,12 +75,15 @@ void giveMemoryBack()
 #endif
 }
 
-} // namespace
+/// Given to the version that comes after an update.
+constexpr const char *kUpdatedOption = "updated";
 
-int main(int argc, char **argv)
+/// The program from its start to its end. `program`: the file it lies in, for the
+/// case that something else is to be found there afterwards.
+int run(int argc, char **argv, QByteArray *program)
 {
-    giveMemoryBack();
     QApplication app(argc, argv);
+    *program = QFile::encodeName(QCoreApplication::applicationFilePath());
     // Closing the window may mean going into the tray. MainWindow decides, and
     // says so itself when it is the end.
     QApplication::setQuitOnLastWindowClosed(false);
@@ -89,6 +94,9 @@ int main(int argc, char **argv)
     arguments.addVersionOption();
     arguments.addOption({QString::fromLatin1(sp::Autostart::kTrayOption),
                          QStringLiteral("Start in the tray, without a window.")});
+    QCommandLineOption updated(QString::fromLatin1(kUpdatedOption));
+    updated.setFlags(QCommandLineOption::HiddenFromHelp); // that is between us and ourselves
+    arguments.addOption(updated);
     arguments.process(app);
     const bool inTray = arguments.isSet(QString::fromLatin1(sp::Autostart::kTrayOption));
 
@@ -197,6 +205,9 @@ int main(int argc, char **argv)
         window.startInTray();
     } else {
         window.show();
+        if (arguments.isSet(updated)) {
+            window.sayUpdated();
+        }
     }
     sp::Autostart::repair();
     // An update has put the shipped icon back over the chosen one.
@@ -233,4 +244,24 @@ int main(int argc, char **argv)
     library.save();
 
     return result;
+}
+
+} // namespace
+
+int main(int argc, char **argv)
+{
+    giveMemoryBack();
+    QByteArray program;
+    const int result = run(argc, argv, &program);
+    if (result != sp::MainWindow::kRestart) {
+        return result;
+    }
+    // There is another version in our place by now, and it becomes this very
+    // process: to the desktop it is still the program it has started. Everything
+    // that had to be let go of first has been, the lock of the only copy above all.
+    QByteArray updated = QByteArray("--") + kUpdatedOption;
+    char *const again[] = {program.data(), updated.data(), nullptr};
+    ::execv(program.constData(), again);
+    std::perror("pipecast");
+    return 1;
 }

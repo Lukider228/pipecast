@@ -151,6 +151,23 @@ private:
     Motion      m_w{this, 180};
 };
 
+/// How far something has got. There is nothing to press or to move in it.
+class Progress : public QWidget {
+    Q_OBJECT
+public:
+    explicit Progress(const QString &name, QWidget *parent = nullptr);
+    /// In hundredths. Nought begins anew, without going back all the way first.
+    void setPercent(int percent);
+    QSize sizeHint() const override { return {170, 38}; }
+    QSize minimumSizeHint() const override { return {40, 38}; }
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+
+private:
+    Motion m_done{this, 400};
+};
+
 /// A slider that goes where it is pressed.
 ///
 /// The usual value is marked on the track and catches the handle nearby;

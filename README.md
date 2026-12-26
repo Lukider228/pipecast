@@ -58,7 +58,7 @@ As a package, so that `pacman` knows about it and can remove it:
 
 ```bash
 git clone https://github.com/Lukider228/pipecast.git
-cd pipecast/packaging/aur/pipecast-git
+cd pipecast/packaging/aur/pipecast
 makepkg -si
 ```
 
@@ -68,17 +68,18 @@ Or with `paru`, which takes recipes from any repository. This goes at the end of
 ```ini
 [pipecast]
 Url = https://github.com/Lukider228/pipecast
-Path = packaging/aur/pipecast-git
+Path = packaging/aur/pipecast
 SkipReview
 ```
 
 ```bash
-paru -Sy --pkgbuilds && paru -S --pkgbuilds pipecast-git
+paru -Sy --pkgbuilds && paru -S --pkgbuilds pipecast
 ```
 
-The same command brings it up to date later. `SkipReview` is there because `paru`
-would otherwise show the whole source for review; the recipe itself is
-[short](packaging/aur/pipecast-git/PKGBUILD). There is no package in the AUR yet.
+From then on new versions come with an ordinary `paru`, together with those of the
+system. `SkipReview` is there because `paru` would otherwise show the whole source
+for review; the recipe itself is [short](packaging/aur/pipecast/PKGBUILD). There
+is no package in the AUR yet.
 
 Start Pipecast from the menu: it says that there is no virtual microphone yet
 and offers to set it up. No root is needed for that, and PipeWire is not
@@ -120,17 +121,17 @@ To check that everything came up: `./scripts/install-virtual-mic.sh
 
 ### Updating
 
-**Settings → Program → Check for updates** tells whether there is a new version.
-The program does not go online for that by itself. The rest depends on how it was
-installed:
+**Settings → Program → Check for updates**. If there is a new version, the button
+**Update** appears in the same place: the program fetches it, builds it in the
+background and offers to restart. The sounds, the settings and the virtual
+microphone stay as they were. Unless you press it, the program does not go online
+for that.
 
-| Installed | Brought up to date with |
-|---|---|
-| with `paru` | `paru -Sy --pkgbuilds && paru -S --pkgbuilds pipecast-git` |
-| with `makepkg`, in the same folder | `git pull && makepkg -si` |
-| without a package, in the folder with the source | `git pull && ./scripts/install.sh` |
+If you have installed a package, the program builds a new one and hands it to
+`pacman`, and the system asks for your password.
 
-The sounds, the settings and the virtual microphone stay as they were.
+The same from a terminal, in the folder with the source: `git pull`, and then once
+more `makepkg -si` or `./scripts/install.sh`, whichever it was.
 
 ## Using it
 

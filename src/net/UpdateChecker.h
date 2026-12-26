@@ -19,11 +19,15 @@ class UpdateChecker : public QObject {
 public:
     explicit UpdateChecker(QObject *parent = nullptr);
 
-    /// Where to ask. Only the tests need another place.
+    /// Where to ask. Only the tests need another place; so does
+    /// PIPECAST_UPDATE_SITE, for the whole way through.
     void setEndpoint(const QUrl &url) { m_endpoint = url; }
 
     void check();
     bool isRunning() const { return m_running; }
+    /// The newer version the last answer spoke of. Empty if there is none, or
+    /// nobody has asked yet.
+    QString newer() const { return m_newer; }
 
     static QString currentVersion();
     /// By numbers, not by letters: 1.10 comes after 1.9.
@@ -31,10 +35,6 @@ public:
     /// The page of the latest release, for a person. Our own constant rather
     /// than an address out of the answer.
     static QUrl releasePage();
-    /// Whether the package manager put this copy here. Then it is the one to
-    /// update it, and doing it behind its back would break its records.
-    static bool installedByPackage();
-
 Q_SIGNALS:
     void updateAvailable(const QString &version);
     void upToDate();
@@ -46,6 +46,7 @@ private:
     QNetworkAccessManager *m_network = nullptr;
     QUrl                   m_endpoint;
     bool                   m_running = false;
+    QString                m_newer;
 };
 
 } // namespace sp

@@ -44,6 +44,7 @@ class Timeline;
 class Toast;
 class TrayIcon;
 class UpdateChecker;
+class Updater;
 class VirtualMic;
 class WaveCache;
 
@@ -69,6 +70,11 @@ public:
     void startInTray();
     /// End the program, as opposed to closing the window.
     void quit();
+    /// What the event loop ends with when the program is to begin anew, as the
+    /// version that lies in its place by then.
+    static constexpr int kRestart = 1000;
+    /// It has just done so.
+    void sayUpdated();
 
     void openPlace(Place place);
     Player *player() const { return m_player; }
@@ -168,6 +174,9 @@ private:
     void burn(qreal level);
     void stopBurning();
     void checkForUpdates();
+    void connectUpdates();
+    void showUpdate();
+    void restart();
     void updateWatching();
     void followFrames();
 
@@ -189,6 +198,7 @@ private:
     HotkeyClient    *m_hotkeys = nullptr;
     TrayIcon        *m_tray    = nullptr;
     UpdateChecker   *m_updates = nullptr;
+    Updater         *m_updater = nullptr;
 
     QWidget      *m_trouble = nullptr;
     QLabel       *m_troubleText = nullptr;

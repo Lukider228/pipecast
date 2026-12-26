@@ -71,7 +71,7 @@ BINARY=""
 if command -v cmake >/dev/null; then
     info "Building with cmake"
     cmake -S "$ROOT" -B "$ROOT/build" -DCMAKE_BUILD_TYPE=RelWithDebInfo >/dev/null
-    cmake --build "$ROOT/build" -j"$(nproc)"
+    cmake --build "$ROOT/build" -j"${JOBS:-$(nproc)}"
     BINARY="$ROOT/build/bin/pipecast"
     [[ -x "$BINARY" ]] || BINARY="$ROOT/build/pipecast"
 else

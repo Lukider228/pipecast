@@ -75,6 +75,7 @@ set(PIPECAST_SOURCES
     src/net/PictureSearch.cpp
     src/net/SoundCatalog.cpp
     src/net/UpdateChecker.cpp
+    src/net/Updater.cpp
 
     src/input/HotkeyClient.cpp
     src/input/KeyNames.cpp

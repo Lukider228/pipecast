@@ -130,7 +130,7 @@
 <context>
     <name>QObject</name>
     <message>
-        <location filename="../src/main.cpp" line="+211"/>
+        <location filename="../src/main.cpp" line="+222"/>
         <source>Audio unavailable</source>
         <translation>Звук недоступен</translation>
     </message>
@@ -260,7 +260,7 @@ Check that PipeWire is running: systemctl --user status pipewire</source>
 <context>
     <name>main</name>
     <message>
-        <location filename="../src/main.cpp" line="-74"/>
+        <location filename="../src/main.cpp" line="-77"/>
         <source>Pipecast is already running, a second copy is not needed.</source>
         <translation>Pipecast уже запущен, вторая копия не нужна.</translation>
     </message>
@@ -515,7 +515,7 @@ In a browser it is open: download a sound there and drop the file on this window
 <context>
     <name>sp::KeyButton</name>
     <message>
-        <location filename="../src/ui/Controls.cpp" line="+807"/>
+        <location filename="../src/ui/Controls.cpp" line="+836"/>
         <source>none</source>
         <translation>нет</translation>
     </message>
@@ -551,7 +551,7 @@ In a browser it is open: download a sound there and drop the file on this window
 <context>
     <name>sp::MainWindow</name>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="+885"/>
+        <location filename="../src/ui/MainWindow.cpp" line="+890"/>
         <source>Speech</source>
         <translation>Речь</translation>
     </message>
@@ -567,24 +567,22 @@ In a browser it is open: download a sound there and drop the file on this window
         <translation>Настройки</translation>
     </message>
     <message>
-        <location line="-1319"/>
+        <location line="-1320"/>
         <source>Choose sounds</source>
         <translation>Выберите звуки</translation>
     </message>
     <message>
-        <location line="+1141"/>
+        <location line="+1142"/>
         <source>Pictures (*.png *.jpg *.jpeg *.webp *.gif *.bmp);;All files (*)</source>
         <translation>Картинки (*.png *.jpg *.jpeg *.webp *.gif *.bmp);;Все файлы (*)</translation>
     </message>
     <message>
-        <location line="+485"/>
-        <location line="+21"/>
-        <location line="+4"/>
+        <location line="+496"/>
         <source>Pipecast updates</source>
         <translation>Обновления Pipecast</translation>
     </message>
     <message>
-        <location line="-1846"/>
+        <location line="-1836"/>
         <source>Put it right</source>
         <translation>Починить</translation>
     </message>
@@ -600,17 +598,17 @@ In a browser it is open: download a sound there and drop the file on this window
     </message>
     <message>
         <location line="+2"/>
-        <location line="+475"/>
+        <location line="+479"/>
         <source>Add</source>
         <translation>Добавить</translation>
     </message>
     <message>
-        <location line="-473"/>
+        <location line="-477"/>
         <source>Add files from the disk. They can also be dropped on the window</source>
         <translation>Добавить файлы с диска. Их можно и просто бросить на окно</translation>
     </message>
     <message>
-        <location line="+129"/>
+        <location line="+132"/>
         <source>Audio (*.mp3 *.wav *.ogg *.opus *.flac *.m4a *.aac *.mp4 *.webm);;All files (*)</source>
         <translation>Звук (*.mp3 *.wav *.ogg *.opus *.flac *.m4a *.aac *.mp4 *.webm);;Все файлы (*)</translation>
     </message>
@@ -620,7 +618,7 @@ In a browser it is open: download a sound there and drop the file on this window
         <translation>%1: %2 %</translation>
     </message>
     <message>
-        <location line="+227"/>
+        <location line="+228"/>
         <source>mark %1</source>
         <translation>метка %1</translation>
     </message>
@@ -638,11 +636,12 @@ In a browser it is open: download a sound there and drop the file on this window
     </message>
     <message>
         <location line="-350"/>
+        <location line="+1360"/>
         <source>Show</source>
         <translation>Показать</translation>
     </message>
     <message>
-        <location line="+197"/>
+        <location line="-1163"/>
         <location line="+13"/>
         <source>All sounds</source>
         <translation>Все звуки</translation>
@@ -761,12 +760,42 @@ Choose another one in the settings</source>
         <translation>«%1» не картинка</translation>
     </message>
     <message>
-        <location line="+574"/>
+        <location line="+509"/>
+        <source>Version %1 is installed</source>
+        <translation>Версия %1 установлена</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The update did not work</source>
+        <translation>Обновить не получилось</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Restart</source>
+        <translation>Перезапустить</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>It starts working after a restart</source>
+        <translation>Заработает после перезапуска</translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>This is version %1 now</source>
+        <translation>Теперь это версия %1</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>What is new</source>
+        <translation>Что нового</translation>
+    </message>
+    <message>
+        <location line="+67"/>
         <source>The others do not hear everything</source>
         <translation>Собеседники слышат не всё</translation>
     </message>
     <message>
-        <location line="-680"/>
+        <location line="-703"/>
         <source>Take the picture away</source>
         <translation>Убрать картинку</translation>
     </message>
@@ -817,37 +846,22 @@ Choose another one in the settings</source>
         <translation>Служба клавиш не отвечает</translation>
     </message>
     <message>
-        <location line="+312"/>
+        <location line="+322"/>
         <source>Version %1 is the latest one</source>
         <translation>Версия %1 самая свежая</translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="+3"/>
         <source>Nothing has been released yet. This is version %1</source>
         <translation>Выпусков пока не было. Сейчас стоит версия %1</translation>
     </message>
     <message>
-        <location line="+5"/>
+        <location line="+3"/>
         <source>Could not find out whether there is a new version: %1</source>
         <translation>Не удалось узнать, есть ли новая версия: %1</translation>
     </message>
     <message>
-        <location line="+4"/>
-        <source>Version %1 is out. This is version %2.</source>
-        <translation>Вышла версия %1, у вас %2.</translation>
-    </message>
-    <message>
-        <location line="+4"/>
-        <source>Update the package the way it was installed.</source>
-        <translation>Обновите пакет так же, как ставили.</translation>
-    </message>
-    <message>
-        <location line="+4"/>
-        <source>Open the download page?</source>
-        <translation>Открыть страницу загрузки?</translation>
-    </message>
-    <message>
-        <location line="+23"/>
+        <location line="+51"/>
         <source>Pipecast is still running</source>
         <translation>Pipecast продолжает работать</translation>
     </message>
@@ -1060,7 +1074,7 @@ Choose another one in the settings</source>
 <context>
     <name>sp::SettingsPage</name>
     <message>
-        <location filename="../src/ui/SettingsPage.cpp" line="+38"/>
+        <location filename="../src/ui/SettingsPage.cpp" line="+41"/>
         <source>Space</source>
         <translation>Пробел</translation>
     </message>
@@ -1116,12 +1130,12 @@ Choose another one in the settings</source>
         <translation>Микрофон</translation>
     </message>
     <message>
-        <location line="+410"/>
+        <location line="+540"/>
         <source>Repair the microphone</source>
         <translation>Починить микрофон</translation>
     </message>
     <message>
-        <location line="-231"/>
+        <location line="-361"/>
         <location line="+6"/>
         <source>The voice is taken from</source>
         <translation>Голос берётся из</translation>
@@ -1143,18 +1157,18 @@ Choose another one in the settings</source>
     </message>
     <message>
         <location line="+309"/>
-        <location line="+18"/>
+        <location line="+30"/>
         <source>Keep running when the window is closed</source>
         <translation>Закрытое окно работает в трее</translation>
     </message>
     <message>
-        <location line="-29"/>
-        <location line="+26"/>
+        <location line="-41"/>
+        <location line="+38"/>
         <source>Language</source>
         <translation>Язык</translation>
     </message>
     <message>
-        <location line="-25"/>
+        <location line="-37"/>
         <source>As in the system</source>
         <translation>Как в системе</translation>
     </message>
@@ -1164,23 +1178,24 @@ Choose another one in the settings</source>
         <translation>Язык сменится при следующем запуске</translation>
     </message>
     <message>
-        <location line="+14"/>
-        <location line="+171"/>
+        <location line="+16"/>
+        <location line="+54"/>
         <source>Check for updates</source>
         <translation>Искать обновления</translation>
     </message>
     <message>
-        <location line="-164"/>
+        <location line="-37"/>
         <source>The keys go on working; the icon in the tray brings the window back</source>
         <translation>Клавиши продолжают работать, а окно возвращает значок в трее</translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="-6"/>
+        <location line="+34"/>
         <source>Version %1</source>
         <translation>Версия %1</translation>
     </message>
     <message>
-        <location line="-331"/>
+        <location line="-369"/>
         <source>Look</source>
         <translation>Вид</translation>
     </message>
@@ -1364,17 +1379,117 @@ Choose another one in the settings</source>
     </message>
     <message>
         <location line="+21"/>
-        <location line="+13"/>
+        <location line="+25"/>
         <source>Start together with the system</source>
         <translation>Запускать вместе с системой</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="-16"/>
+        <source>How much of the new version is built</source>
+        <translation>Сколько новой версии собрано</translation>
+    </message>
+    <message>
+        <location line="+17"/>
         <source>Without a window, in the tray. The keys work at once</source>
         <translation>Без окна, сразу в трее. Клавиши работают с самого начала</translation>
     </message>
     <message>
-        <location line="+108"/>
+        <location line="+32"/>
+        <source>Cancel</source>
+        <translation>Отмена</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Updating to %1</source>
+        <translation>Обновляю до %1</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Version %1 is out</source>
+        <translation>Вышла версия %1</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>This is %1</source>
+        <translation>Сейчас стоит %1</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Bring it up to date the way it was installed</source>
+        <translation>Обновите так же, как ставили</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Update</source>
+        <translation>Обновить</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>What is new</source>
+        <translation>Что нового</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Fetching it</source>
+        <translation>Скачиваю</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Getting ready to build</source>
+        <translation>Готовлюсь собирать</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Building it: %1 %</source>
+        <translation>Собираю: %1 %</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>The system asks for your password</source>
+        <translation>Система спрашивает пароль</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The system asks for your password: the build needs %1</source>
+        <translation>Система спрашивает пароль: для сборки нужны %1</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Putting it in its place</source>
+        <translation>Устанавливаю</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Version %1 is installed</source>
+        <translation>Версия %1 установлена</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>It starts working after a restart</source>
+        <translation>Заработает после перезапуска</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Restart</source>
+        <translation>Перезапустить</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>The update did not work</source>
+        <translation>Обновить не получилось</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Try again</source>
+        <translation>Ещё раз</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Details</source>
+        <translation>Подробности</translation>
+    </message>
+    <message>
+        <location line="+152"/>
         <source>The key service does not answer</source>
         <translation>Служба клавиш не отвечает</translation>
     </message>
@@ -1384,7 +1499,7 @@ Choose another one in the settings</source>
         <translation>Клавишам нужна небольшая служба</translation>
     </message>
     <message>
-        <location line="-438"/>
+        <location line="-568"/>
         <source>Keys</source>
         <translation>Клавиши</translation>
     </message>
@@ -1401,18 +1516,18 @@ Choose another one in the settings</source>
     </message>
     <message>
         <location line="+51"/>
-        <location line="+265"/>
+        <location line="+395"/>
         <source>Take the key away</source>
         <translation>Убрать клавишу</translation>
     </message>
     <message>
-        <location line="-249"/>
+        <location line="-379"/>
         <location line="+8"/>
         <source>Numeric keypad only with Num Lock on</source>
         <translation>Нампад только с Num Lock</translation>
     </message>
     <message>
-        <location line="+121"/>
+        <location line="+251"/>
         <source>%1, processed</source>
         <translation>%1, обработанный</translation>
     </message>
@@ -1462,7 +1577,7 @@ The sound will not be interrupted: PipeWire is not restarted.</source>
         <translation>Готово. Выберите «Pipecast Microphone» в Discord или в игре</translation>
     </message>
     <message>
-        <location line="+77"/>
+        <location line="-168"/>
         <source>Checking…</source>
         <translation>Ищу…</translation>
     </message>
@@ -1539,7 +1654,7 @@ The sound will not be interrupted: PipeWire is not restarted.</source>
 <context>
     <name>sp::Slider</name>
     <message>
-        <location filename="../src/ui/Controls.cpp" line="-284"/>
+        <location filename="../src/ui/Controls.cpp" line="-313"/>
         <source>%1. A double click returns it to %2 %.</source>
         <translation>%1. Двойной щелчок возвращает %2 %.</translation>
     </message>
@@ -1936,9 +2051,48 @@ sudo pacman -S rhvoice rhvoice-language-russian</translation>
 <context>
     <name>sp::UpdateChecker</name>
     <message>
-        <location filename="../src/net/UpdateChecker.cpp" line="+85"/>
+        <location filename="../src/net/UpdateChecker.cpp" line="+79"/>
         <source>the answer makes no sense</source>
         <translation>ответ не удалось разобрать</translation>
+    </message>
+</context>
+<context>
+    <name>sp::Updater</name>
+    <message>
+        <location filename="../src/net/Updater.cpp" line="+159"/>
+        <location line="+14"/>
+        <source>Could not write %1</source>
+        <translation>Не удалось записать %1</translation>
+    </message>
+    <message>
+        <location line="+21"/>
+        <source>It could not be fetched: %1</source>
+        <translation>Не удалось скачать: %1</translation>
+    </message>
+    <message>
+        <location line="+18"/>
+        <source>What has been fetched could not be unpacked</source>
+        <translation>Скачанное не распаковалось</translation>
+    </message>
+    <message>
+        <location line="+27"/>
+        <source>It is built, but could not be put in its place</source>
+        <translation>Собрать получилось, а установить нет</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>The new version could not be built</source>
+        <translation>Новая версия не собралась</translation>
+    </message>
+    <message>
+        <location line="+61"/>
+        <source>These are missing for the build: %1</source>
+        <translation>Для сборки не хватает: %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Without the password nothing has been changed</source>
+        <translation>Без пароля ничего не изменилось</translation>
     </message>
 </context>
 <context>

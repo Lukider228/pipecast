@@ -12,11 +12,13 @@
 #include "input/KeyNames.h"
 #include "net/SoundCatalog.h"
 #include "net/UpdateChecker.h"
+#include "net/Updater.h"
 
 #include <KConfigGroup>
 #include <KSharedConfig>
 
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -521,6 +523,204 @@ private Q_SLOTS:
         checker.check();
         QTRY_VERIFY(!got.isEmpty());
         QCOMPARE(got, expected);
+    }
+
+    // --- a newer version ---------------------------------------------------
+
+    void onlyAnInstalledCopyIsReplaced()
+    {
+        using Kind = Updater::Kind;
+        const bool arch = !QStandardPaths::findExecutable(QStringLiteral("pacman")).isEmpty();
+        QCOMPARE(Updater::kindOf(QStringLiteral("/usr/bin/pipecast")), arch ? Kind::Package : Kind::Unknown);
+        QCOMPARE(Updater::kindOf(QStringLiteral("/usr/local/bin/pipecast")), Kind::Unknown);
+        QTemporaryDir dir;
+        QDir(dir.path()).mkpath(QStringLiteral("bin"));
+        QDir(dir.path()).mkpath(QStringLiteral("build"));
+        QCOMPARE(Updater::kindOf(dir.filePath(QStringLiteral("bin/pipecast"))), Kind::Unknown);
+        QDir(dir.path()).mkpath(QStringLiteral("share/pipecast/scripts"));
+        QVERIFY(QFile(dir.filePath(QStringLiteral("share/pipecast/scripts/install-virtual-mic.sh"))).open(QIODevice::WriteOnly));
+        QCOMPARE(Updater::kindOf(dir.filePath(QStringLiteral("bin/pipecast"))), Kind::Own);
+        QCOMPARE(Updater::kindOf(dir.filePath(QStringLiteral("build/pipecast"))), Kind::Unknown);
+    }
+
+    static QString textOf(const QString &path)
+    {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+    }
+
+    void updateGoesThroughItsStages()
+    {
+        FakeRelease release("echo \"$*\" > \"$2/told\"\n"
+                            "echo ::prepare; echo ::build 10; echo noise; echo ::build 60\n"
+                            "echo ::a word nobody knows; echo ':: install something'; echo ::install; echo new > \"$2/bin/pipecast\"\n");
+        Updater updater(release.program());
+        QStringList seen;
+        connect(&updater, &Updater::changed, this, [&] {
+            seen << QStringLiteral("%1:%2").arg(int(updater.stage())).arg(updater.percent());
+        });
+        updater.start(QStringLiteral("v99.0")); // not a number
+        QCOMPARE(updater.stage(), Updater::Stage::Resting);
+        updater.start(QStringLiteral("99.0.0"));
+        QVERIFY(updater.isBusy());
+        QTRY_COMPARE(updater.stage(), Updater::Stage::Done);
+        QVERIFY(updater.trouble().isEmpty());
+        seen.removeDuplicates();
+        QCOMPARE(seen, QStringList({"1:0", "2:0", "3:10", "3:60", "5:60", "6:60"}));
+
+        // It is told where, which and out of what; it has put the new one there.
+        const QStringList told = textOf(release.home() + QStringLiteral("/told")).trimmed().split(QLatin1Char(' '));
+        QCOMPARE(told.mid(0, 4), QStringList({"--own", release.home(), "--version", "99.0.0"}));
+        QCOMPARE(told.value(4), QStringLiteral("--archive"));
+        QCOMPARE(textOf(release.program()), QStringLiteral("new\n"));
+        // The log is for people, and nothing else is left behind.
+        QCOMPARE(textOf(Updater::logPath()), QStringLiteral("noise\n:: install something\n"));
+        const QDir left = QFileInfo(Updater::logPath()).dir();
+        QTRY_COMPARE(left.entryList(QDir::NoDotAndDotDot | QDir::AllEntries), QStringList{"log.txt"});
+    }
+
+    void failedUpdateTellsWhy_data()
+    {
+        QTest::addColumn<QByteArray>("script");
+        QTest::addColumn<int>("status");
+        QTest::addColumn<QString>("trouble");
+        QTest::newRow("not there")  << QByteArray("exit 0") << 404 << "could not be fetched";
+        QTest::newRow("tools")      << QByteArray("echo ::missing cmake ninja; exit 1") << 200 << "cmake, ninja";
+        QTest::newRow("compiler")   << QByteArray("echo ::build 40; exit 2") << 200 << "could not be built";
+        QTest::newRow("no script")  << QByteArray() << 200 << "";
+        QTest::newRow("password")   << QByteArray("echo ::password; echo ::refused; exit 126") << 200 << "Without the password";
+        QTest::newRow("no room")    << QByteArray("echo ::install; exit 1") << 200 << "could not be put in its place";
+    }
+    void failedUpdateTellsWhy()
+    {
+        QFETCH(QByteArray, script);
+        QFETCH(int, status);
+        QFETCH(QString, trouble);
+        FakeRelease release(script);
+        release.status = status;
+        Updater updater(release.program());
+        updater.start(QStringLiteral("99.0.0"));
+        QTRY_VERIFY(!updater.isBusy());
+        if (trouble.isEmpty()) { // an empty script does nothing, and that well
+            QCOMPARE(updater.stage(), Updater::Stage::Done);
+            return;
+        }
+        QCOMPARE(updater.stage(), Updater::Stage::Failed);
+        QVERIFY2(updater.trouble().contains(trouble), qPrintable(updater.trouble()));
+        QVERIFY(QFile::exists(Updater::logPath()));
+        QCOMPARE(textOf(release.program()), QString()); // the old one is as it was
+        // Tried again, it goes on from where it stopped.
+        release.status = 200;
+        updater.start(QStringLiteral("99.0.0"));
+        QTRY_VERIFY(!updater.isBusy());
+        QCOMPARE(release.asked.size(), status == 200 ? 1 : 2);
+    }
+
+    void brokenArchiveIsNoVersion()
+    {
+        FakeRelease release("exit 0");
+        release.archive = "<html>try again later</html>";
+        Updater updater(release.program());
+        updater.start(QStringLiteral("99.0.0"));
+        QTRY_COMPARE(updater.stage(), Updater::Stage::Failed);
+        QVERIFY2(updater.trouble().contains(QStringLiteral("could not be unpacked")), qPrintable(updater.trouble()));
+    }
+
+    /// What an old version says to the script of this one, and what it hears. The
+    /// script is the real one, only the work is done by somebody else.
+    void ownScriptKeepsTheBargain()
+    {
+        const QByteArray script = textOf(QStringLiteral(PIPECAST_SOURCE "/scripts/update.sh")).toUtf8();
+        QVERIFY(!script.isEmpty());
+        FakeRelease release(script);
+        release.add(QStringLiteral("scripts/install.sh"),
+                    "#!/bin/bash\n[ \"$JOBS\" -ge 1 ] || exit 9\necho '[ 57%] Building'\n"
+                    "[ -e \"$PREFIX/ready\" ] || { touch \"$PREFIX/ready\"\n"
+                    "echo '  Could not find a package configuration file provided by \"Qt6Svg\" with any of' >&2\nexit 1; }\n"
+                    "echo '==> Installing into there'\necho new > \"$PREFIX/bin/pipecast\"\n");
+        Updater updater(release.program());
+        QStringList seen;
+        connect(&updater, &Updater::changed, this, [&] {
+            seen << QStringLiteral("%1:%2").arg(int(updater.stage())).arg(updater.percent());
+        });
+        updater.start(QStringLiteral("99.0.0"));
+        QTRY_COMPARE(updater.stage(), Updater::Stage::Failed);
+        QCOMPARE(updater.trouble(), QStringLiteral("These are missing for the build: Qt6Svg"));
+        seen.clear();
+        updater.start(QStringLiteral("99.0.0"));
+        QTRY_COMPARE(updater.stage(), Updater::Stage::Done);
+        seen.removeDuplicates();
+        QCOMPARE(seen, QStringList({"2:0", "3:57", "5:57", "6:57"}));
+        QCOMPARE(textOf(release.program()), QStringLiteral("new\n"));
+    }
+
+    void packageIsHandedToPacman()
+    {
+        FakeRelease release(textOf(QStringLiteral(PIPECAST_SOURCE "/scripts/update.sh")).toUtf8());
+        release.add(QStringLiteral("packaging/aur/pipecast/PKGBUILD"),
+                    textOf(QStringLiteral(PIPECAST_SOURCE "/packaging/aur/pipecast/PKGBUILD")).toUtf8());
+        // Nothing of the system is touched: these three stand in for it.
+        const QString tools = release.dir.filePath(QStringLiteral("tools"));
+        const QByteArray at = tools.toUtf8();
+        FakeRelease::put(tools + QStringLiteral("/pacman"), "#!/bin/bash\n[ \"$1\" = -T ] && { echo ninja; exit 127; }\nexit 1\n");
+        FakeRelease::put(tools + QStringLiteral("/makepkg"),
+                         "#!/bin/bash\nfile=\"$PKGDEST/pipecast-99.0.0-1-any.pkg.tar.zst\"\n"
+                         "[ \"$1\" = --packagelist ] && { echo \"$file\"; exit; }\n"
+                         "grep -q '^pkgver=99.0.0' PKGBUILD && [ -s pipecast-99.0.0.tar.gz ] || exit 5\n"
+                         "echo built >> " + at + "/built; echo '[3/4] Building'; touch \"$file\"\n");
+        FakeRelease::put(tools + QStringLiteral("/pkexec"),
+                         "#!/bin/bash\necho \"$*\" >> " + at + "/asked\n"
+                         "[ \"$2\" = -U ] && [ ! -e " + at + "/given ] && { touch " + at + "/given; exit 126; }\n"
+                         "echo loading packages...\n");
+        const QByteArray path = qgetenv("PATH");
+        const auto restore = qScopeGuard([&path] { qputenv("PATH", path); });
+        qputenv("PATH", at + ":" + path);
+
+        Updater updater(QStringLiteral("/usr/bin/pipecast"));
+        QCOMPARE(updater.kind(), Updater::Kind::Package);
+        QStringList seen;
+        connect(&updater, &Updater::changed, this, [&] {
+            seen << QStringLiteral("%1:%2:%3").arg(int(updater.stage())).arg(updater.percent()).arg(updater.wanted());
+        });
+        updater.start(QStringLiteral("99.0.0"));
+        QTRY_VERIFY(!updater.isBusy());
+        QCOMPARE(updater.trouble(), QStringLiteral("Without the password nothing has been changed"));
+        // The tools for the build first, and the second password for the program.
+        QVERIFY2(seen.contains(QStringLiteral("4:0:ninja")) && seen.contains(QStringLiteral("3:75:ninja"))
+                 && seen.contains(QStringLiteral("4:75:")), qPrintable(seen.join(QLatin1Char(' '))));
+        // It is not built again for the sake of a password.
+        updater.start(QStringLiteral("99.0.0"));
+        QTRY_VERIFY(!updater.isBusy());
+        QCOMPARE(updater.stage(), Updater::Stage::Done);
+        QCOMPARE(textOf(tools + QStringLiteral("/built")), QStringLiteral("built\n"));
+        const QStringList asked = textOf(tools + QStringLiteral("/asked")).trimmed().split(QLatin1Char('\n'));
+        QCOMPARE(asked.size(), 4);
+        QCOMPARE(asked.first(), QStringLiteral("pacman -S --needed --noconfirm --asdeps ninja"));
+        QVERIFY(asked.last().startsWith(QStringLiteral("pacman -U --noconfirm --ask 4 /")));
+        QVERIFY(asked.last().endsWith(QStringLiteral("/pipecast-99.0.0-1-any.pkg.tar.zst")));
+    }
+
+    /// A build is a crowd of processes, and all of them have to go.
+    void updateCanBeCalledOff()
+    {
+        FakeRelease release("sleep 60 & echo $! > \"$2/child\"; echo ::build 5; wait\n");
+        const QString child = release.home() + QStringLiteral("/child");
+        const auto lives = [&child] { return QFile::exists(QStringLiteral("/proc/") + textOf(child).trimmed()); };
+        {
+            Updater updater(release.program());
+            updater.start(QStringLiteral("99.0.0"));
+            QTRY_COMPARE(updater.stage(), Updater::Stage::Building);
+            QVERIFY(lives());
+            updater.cancel();
+            QCOMPARE(updater.stage(), Updater::Stage::Resting);
+            QTRY_VERIFY(!lives());
+            // At once and from the beginning.
+            updater.start(QStringLiteral("99.0.0"));
+            QTRY_COMPARE(updater.stage(), Updater::Stage::Building);
+            QCOMPARE(release.asked.size(), 2);
+            QVERIFY(lives());
+        }
+        QTRY_VERIFY(!lives()); // nor does it go on without the program
     }
 };
 

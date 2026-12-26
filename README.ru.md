@@ -58,7 +58,7 @@ Soundux создаёт и удаляет виртуальные устройст
 
 ```bash
 git clone https://github.com/Lukider228/pipecast.git
-cd pipecast/packaging/aur/pipecast-git
+cd pipecast/packaging/aur/pipecast
 makepkg -si
 ```
 
@@ -68,17 +68,18 @@ makepkg -si
 ```ini
 [pipecast]
 Url = https://github.com/Lukider228/pipecast
-Path = packaging/aur/pipecast-git
+Path = packaging/aur/pipecast
 SkipReview
 ```
 
 ```bash
-paru -Sy --pkgbuilds && paru -S --pkgbuilds pipecast-git
+paru -Sy --pkgbuilds && paru -S --pkgbuilds pipecast
 ```
 
-Та же команда потом и обновит. `SkipReview` нужен потому, что иначе `paru`
-предложит просмотреть весь исходный код; сам рецепт
-[короткий](packaging/aur/pipecast-git/PKGBUILD). В AUR пакета пока нет.
+Дальше новые версии будут приходить с обычным `paru`, вместе с обновлением
+системы. `SkipReview` нужен потому, что иначе `paru` предложит просмотреть весь
+исходный код; сам рецепт [короткий](packaging/aur/pipecast/PKGBUILD). В AUR
+пакета пока нет.
 
 Запустите Pipecast из меню: он скажет, что виртуального микрофона ещё нет, и
 предложит его поставить. Root для этого не нужен, PipeWire не
@@ -120,16 +121,16 @@ Microphone**.
 
 ### Обновление
 
-**Настройки → Программа → Искать обновления** скажет, вышла ли новая версия. Сама
-программа за этим в сеть не ходит. А дальше смотря как ставили:
+**Настройки → Программа → Искать обновления**. Если вышла новая версия, там же
+появится кнопка **Обновить**: программа скачает её, соберёт в фоне и предложит
+перезапуститься. Звуки, настройки и виртуальный микрофон остаются как были. Без
+вашего нажатия программа за этим в сеть не ходит.
 
-| Как ставили | Чем обновить |
-|---|---|
-| через `paru` | `paru -Sy --pkgbuilds && paru -S --pkgbuilds pipecast-git` |
-| через `makepkg`, в той же папке | `git pull && makepkg -si` |
-| без пакета, в папке с исходниками | `git pull && ./scripts/install.sh` |
+Если вы ставили пакетом, программа соберёт новый пакет и отдаст его `pacman`, а
+система спросит пароль.
 
-Звуки, настройки и виртуальный микрофон остаются как были.
+То же самое из терминала, в папке с исходниками: `git pull`, а потом снова
+`makepkg -si` или `./scripts/install.sh`, чем ставили.
 
 ## Как этим пользоваться
 

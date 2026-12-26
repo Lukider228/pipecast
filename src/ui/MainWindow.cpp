@@ -12,6 +12,7 @@
 #include "input/HotkeyClient.h"
 #include "input/KeyNames.h"
 #include "net/UpdateChecker.h"
+#include "net/Updater.h"
 #include "ui/AirPage.h"
 #include "ui/CatalogPage.h"
 #include "ui/Effects.h"
@@ -252,6 +253,9 @@ void MainWindow::buildUi()
     m_airPage = new AirPage(m_router);
     m_pages->addPage(m_airPage);
     m_settingsPage = new SettingsPage(m_settings, m_virtualMic, m_hotkeys);
+    m_updates = new UpdateChecker(this);
+    m_updater = new Updater(QCoreApplication::applicationFilePath(), this);
+    m_settingsPage->followUpdates(m_updates, m_updater);
     m_settingsPage->soundName = [this](const QString &path) {
         const Sound *sound = m_library->find(path);
         return sound ? sound->title() : QString();
@@ -504,6 +508,7 @@ void MainWindow::connectParts()
     });
     connect(m_settingsPage, &SettingsPage::microphoneChanged, this, [this] { m_virtualMic->check(); });
     connect(m_settingsPage, &SettingsPage::updateCheckRequested, this, &MainWindow::checkForUpdates);
+    connectUpdates();
     connect(m_settingsPage, &SettingsPage::message, this, [this](const QString &text) { m_toast->say(text); });
     connect(m_settings, &Settings::hotkeysChanged, this, &MainWindow::applyKeys);
     connect(Theme::notifier(), &Theme::Notifier::changed, this, [this] {
@@ -1978,55 +1983,78 @@ void MainWindow::buildTray()
     connect(m_tray, &TrayIcon::quitRequested, this, &MainWindow::quit);
 }
 
+/// Asked for in the settings, or in the menu of the tray.
 void MainWindow::checkForUpdates()
 {
-    if (!m_updates) {
-        m_updates = new UpdateChecker(this);
-        // Over the window if there is one to be over; a box on top of a hidden
-        // window would be hidden with it.
-        const auto host = [this]() -> QWidget * { return isVisible() ? this : nullptr; };
-        const auto done = [this] { m_settingsPage->setCheckingForUpdates(false); };
-        // With the window open a line at the bottom is enough. From the tray
-        // there is no window to show it in.
-        const auto tell = [this, host](const QString &text) {
-            if (isVisible()) {
-                m_toast->say(text);
-            } else {
-                QMessageBox::information(host(), tr("Pipecast updates"), text);
-            }
-        };
-        connect(m_updates, &UpdateChecker::upToDate, this, [done, tell] {
-            done();
-            tell(tr("Version %1 is the latest one").arg(UpdateChecker::currentVersion()));
-        });
-        connect(m_updates, &UpdateChecker::noReleases, this, [done, tell] {
-            done();
-            tell(tr("Nothing has been released yet. This is version %1")
-                     .arg(UpdateChecker::currentVersion()));
-        });
-        connect(m_updates, &UpdateChecker::failed, this, [done, tell](const QString &reason) {
-            done();
-            tell(tr("Could not find out whether there is a new version: %1").arg(reason));
-        });
-        connect(m_updates, &UpdateChecker::updateAvailable, this, [host, done](const QString &version) {
-            done();
-            const QString news = tr("Version %1 is out. This is version %2.")
-                                     .arg(version, UpdateChecker::currentVersion());
-            if (UpdateChecker::installedByPackage()) {
-                QMessageBox::information(host(), tr("Pipecast updates"),
-                    news + QStringLiteral("\n\n") + tr("Update the package the way it was installed."));
-                return;
-            }
-            const auto answer = QMessageBox::question(host(), tr("Pipecast updates"),
-                news + QStringLiteral("\n\n") + tr("Open the download page?"),
-                QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
-            if (answer == QMessageBox::Yes) {
-                QDesktopServices::openUrl(UpdateChecker::releasePage());
-            }
-        });
+    if (m_updater->stage() != Updater::Stage::Resting || !m_updates->newer().isEmpty()) {
+        showUpdate(); // it is known already, and there it stands what comes next
+        return;
     }
-    m_settingsPage->setCheckingForUpdates(true);
     m_updates->check();
+}
+
+void MainWindow::showUpdate()
+{
+    reveal();
+    openPlace(Place::Settings);
+    m_settingsPage->openSection(SettingsPage::Program);
+}
+
+void MainWindow::connectUpdates()
+{
+    // With the window open a line at the bottom is enough. From the tray there is
+    // no window to show it in.
+    const auto tell = [this](const QString &text) {
+        if (isVisible()) {
+            m_toast->say(text);
+        } else {
+            QMessageBox::information(nullptr, tr("Pipecast updates"), text);
+        }
+    };
+    connect(m_updates, &UpdateChecker::upToDate, this, [tell] {
+        tell(tr("Version %1 is the latest one").arg(UpdateChecker::currentVersion()));
+    });
+    connect(m_updates, &UpdateChecker::noReleases, this, [tell] {
+        tell(tr("Nothing has been released yet. This is version %1").arg(UpdateChecker::currentVersion()));
+    });
+    connect(m_updates, &UpdateChecker::failed, this, [tell](const QString &reason) {
+        tell(tr("Could not find out whether there is a new version: %1").arg(reason));
+    });
+    connect(m_updates, &UpdateChecker::updateAvailable, this, [this] {
+        if (!m_settingsPage->showsUpdate()) {
+            showUpdate();
+        }
+    });
+
+    // A build takes minutes, and nobody sits and watches it.
+    connect(m_updater, &Updater::changed, this, [this] {
+        const bool done = m_updater->stage() == Updater::Stage::Done;
+        if ((!done && m_updater->stage() != Updater::Stage::Failed) || (isVisible() && m_settingsPage->showsUpdate())) {
+            return;
+        }
+        const QString news = done ? tr("Version %1 is installed").arg(m_updater->version())
+                                  : tr("The update did not work");
+        if (isVisible()) {
+            m_toast->say(news, done ? tr("Restart") : tr("Show"), [this, done] { done ? restart() : showUpdate(); });
+        } else {
+            m_tray->showNotice(news, done ? tr("It starts working after a restart") : m_updater->trouble());
+        }
+    });
+    connect(m_settingsPage, &SettingsPage::restartRequested, this, &MainWindow::restart);
+}
+
+void MainWindow::restart()
+{
+    m_library->save();
+    m_settings->setWindowGeometry(saveGeometry());
+    m_quitting = true;
+    QCoreApplication::exit(kRestart); // the rest is up to main()
+}
+
+void MainWindow::sayUpdated()
+{
+    m_toast->say(tr("This is version %1 now").arg(UpdateChecker::currentVersion()), tr("What is new"),
+                 [] { QDesktopServices::openUrl(UpdateChecker::releasePage()); });
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)

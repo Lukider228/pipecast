@@ -8,9 +8,11 @@
 #include "audio/Speech.h"
 #include "core/Autostart.h"
 #include "input/KeyNames.h"
+#include "net/Updater.h"
 #include "ui/AirPage.h"
 #include "ui/CatalogPage.h"
 #include "ui/ColourPicker.h"
+#include "ui/Controls.h"
 #include "ui/Effects.h"
 #include "ui/Equalizer.h"
 #include "ui/Frames.h"
@@ -24,6 +26,7 @@
 #include "ui/SettingsPage.h"
 #include "ui/SoundPanel.h"
 #include "ui/SpeechPage.h"
+#include "ui/TrayIcon.h"
 
 #include <KConfigGroup>
 #include <KSharedConfig>
@@ -1545,6 +1548,103 @@ private Q_SLOTS:
         QVERIFY(app.player()->voices().first().path != app.player()->voices().last().path);
     }
 
+    // --- a newer version ---------------------------------------------------
+
+    static Button *buttonSaying(QWidget *in, const QString &text)
+    {
+        for (Button *button : in->findChildren<Button *>()) {
+            if (button->isVisible() && button->text() == text) {
+                return button;
+            }
+        }
+        return nullptr;
+    }
+
+    /// From "is there a newer one" to "restart", in one line of the settings.
+    void newVersionIsTakenInTheSettings()
+    {
+        FakeRelease release("echo ::build 30; sleep 0.6; echo ::build 90; echo new > \"$2/bin/pipecast\"\n");
+        App app;
+        app.find<Updater>()->setProgram(release.program());
+        auto *page = app.find<SettingsPage>();
+        app.window->openPlace(Place::Settings);
+        page->openSection(SettingsPage::Program);
+        QTest::qWait(400);
+        Button *act = buttonSaying(page, QStringLiteral("Check for updates"));
+        QVERIFY(act);
+        App::press(act, {20, 15});
+        QVERIFY(!act->isEnabled());
+        QTRY_COMPARE(act->text(), QStringLiteral("Update"));
+        QVERIFY(labelSaying(page, QStringLiteral("Version 99.0.0 is out")));
+        QVERIFY(buttonSaying(page, QStringLiteral("What is new")));
+        // The second of two quick presses was meant for the first.
+        App::press(act, {20, 15});
+        QVERIFY(!app.find<Updater>()->isBusy());
+        QTest::qWait(400);
+        App::press(act, {20, 15});
+        QTRY_VERIFY(labelSaying(page, QStringLiteral("Building it: 30 %")));
+        QCOMPARE(act->text(), QStringLiteral("Cancel"));
+        QVERIFY(page->findChild<Progress *>()->isVisible());
+        QTRY_COMPARE(act->text(), QStringLiteral("Restart"));
+        QVERIFY(labelSaying(page, QStringLiteral("Version 99.0.0 is installed")));
+        QVERIFY(!page->findChild<Progress *>()->isVisible());
+        QTest::qWait(400);
+        QTimer::singleShot(0, act, [act] { App::press(act, {20, 15}); });
+        QCOMPARE(QCoreApplication::exec(), MainWindow::kRestart);
+    }
+
+    static QLabel *labelSaying(QWidget *in, const QString &text)
+    {
+        for (QLabel *label : in->findChildren<QLabel *>()) {
+            if (label->isVisible() && label->text() == text) {
+                return label;
+            }
+        }
+        return nullptr;
+    }
+
+    /// Nobody sits and watches a build.
+    void updateIsToldOfElsewhere()
+    {
+        FakeRelease release("echo ::build 30; sleep 0.4; [ -e \"$2/again\" ] || { touch \"$2/again\"; exit 1; }\n");
+        App app;
+        auto *updater = app.find<Updater>();
+        updater->setProgram(release.program());
+        auto *page = app.find<SettingsPage>();
+        // Asked for in the menu of the tray, it leads to where it can be taken.
+        QMetaObject::invokeMethod(app.find<TrayIcon>(), "updateCheckRequested");
+        QTRY_VERIFY(page->showsUpdate());
+        QVERIFY(buttonSaying(page, QStringLiteral("Update")));
+        updater->start(QStringLiteral("99.0.0"));
+        app.window->openPlace(Place::Sounds);
+        auto *toast = app.find<Toast>();
+        QTRY_COMPARE(toast->message(), QStringLiteral("The update did not work"));
+        App::press(buttonSaying(toast, QStringLiteral("Show")), {10, 10});
+        QTRY_VERIFY(page->showsUpdate());
+        QVERIFY(buttonSaying(page, QStringLiteral("Details")));
+        QTest::qWait(400);
+        App::press(buttonSaying(page, QStringLiteral("Try again")), {10, 10});
+        app.window->openPlace(Place::Sounds);
+        QTRY_COMPARE(toast->message(), QStringLiteral("Version 99.0.0 is installed"));
+        QTimer::singleShot(0, toast, [toast] { App::press(buttonSaying(toast, QStringLiteral("Restart")), {10, 10}); });
+        QCOMPARE(QCoreApplication::exec(), MainWindow::kRestart);
+    }
+
+    /// What we have not put there we cannot replace, and do not offer to.
+    void copyOfUnknownOriginIsOnlyTold()
+    {
+        FakeRelease release("exit 0");
+        App app;
+        auto *page = app.find<SettingsPage>();
+        app.window->openPlace(Place::Settings);
+        page->openSection(SettingsPage::Program);
+        QTest::qWait(400);
+        App::press(buttonSaying(page, QStringLiteral("Check for updates")), {20, 15});
+        QTRY_VERIFY(buttonSaying(page, QStringLiteral("What is new")));
+        QVERIFY(!buttonSaying(page, QStringLiteral("Update")));
+        QVERIFY(labelSaying(page, QStringLiteral("Bring it up to date the way it was installed")));
+    }
+
     // --- the look ----------------------------------------------------------
 
     static QImage mark()
@@ -1892,6 +1992,8 @@ private Q_SLOTS:
     /// shrink away from under the mouse.
     void updateButtonKeepsItsWidth()
     {
+        FakeRelease release("exit 0");
+        release.tag = "v" PIPECAST_VERSION;
         App app;
         auto *page = app.find<SettingsPage>();
         app.window->openPlace(Place::Settings);
@@ -1907,11 +2009,15 @@ private Q_SLOTS:
         };
         const QRect before = at();
         QVERIFY(before.isValid());
-        for (const bool on : {true, false, true, false}) {
-            page->setCheckingForUpdates(on);
-            QTest::qWait(30);
+        for (int round = 0; round < 2; ++round) {
+            QTest::qWait(400);
+            App::press(buttonSaying(page, QStringLiteral("Check for updates")), {10, 10});
+            QVERIFY(buttonSaying(page, QStringLiteral("Checking…")));
+            QCOMPARE(at(), before);
+            QTRY_VERIFY(buttonSaying(page, QStringLiteral("Check for updates")));
             QCOMPARE(at(), before);
         }
+        QCOMPARE(app.find<Toast>()->message(), QStringLiteral("Version " PIPECAST_VERSION " is the latest one"));
     }
 
     // --- one look giving way to another ------------------------------------

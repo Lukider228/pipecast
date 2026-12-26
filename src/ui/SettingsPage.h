@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QList>
 #include <QPoint>
@@ -22,10 +23,13 @@ class Label;
 class LookPreview;
 class NavButton;
 class PageStack;
+class Progress;
 class Settings;
 class SettingRow;
 class Segmented;
 class Switch;
+class UpdateChecker;
+class Updater;
 class VirtualMic;
 class VoiceWay;
 
@@ -48,7 +52,10 @@ public:
 
     /// The page has been opened: look at what may have changed meanwhile.
     void refresh();
-    void setCheckingForUpdates(bool on);
+    /// Where newer versions are heard of, and who fetches them. Told once.
+    void followUpdates(UpdateChecker *checker, Updater *updater);
+    /// Whether the line about versions is before somebody's eyes.
+    bool showsUpdate() const;
     /// Open at the microphone: that is where the red banner leads.
     void showMicrophone() { openSection(1); }
     enum { Sounds, Microphone, Keys, Looks, Program };
@@ -77,6 +84,7 @@ Q_SIGNALS:
     void soundViewChanged(const QString &view);
     void microphoneChanged();
     void updateCheckRequested();
+    void restartRequested();
     void message(const QString &text);
 
 protected:
@@ -95,6 +103,8 @@ private:
     void refreshMicrophone();
     void refreshSources();
     void refreshKeys();
+    void refreshUpdate();
+    void pressUpdate();
     void repair();
     void changeSource();
 
@@ -133,7 +143,17 @@ private:
     Switch      *m_numLock = nullptr;
 
     Switch *m_autostart = nullptr;
-    Button *m_updates = nullptr;
+
+    UpdateChecker *m_checker = nullptr;
+    Updater       *m_updater = nullptr;
+    SettingRow    *m_version = nullptr;
+    Progress      *m_progress = nullptr;
+    /// What is to be done next: look, update, call it off, restart.
+    Button        *m_update = nullptr;
+    /// What there is to read about it: the news, or what has gone wrong.
+    Button        *m_aboutIt = nullptr;
+    /// Since the first of the two has come to mean something else.
+    QElapsedTimer  m_turned;
 };
 
 } // namespace sp
