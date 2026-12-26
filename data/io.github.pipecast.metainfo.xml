@@ -107,6 +107,12 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.1.1" date="2026-12-26">
+      <description>
+        <p>The line on the timeline moves however long the sound is, and leaves nothing behind it. New sounds go to the end of their category. When a screen is shared from Vesktop with sound, the copies it makes of the programs are no longer taken for programs.</p>
+        <p xml:lang="ru">Черта на таймлайне идёт на звуках любой длины и не оставляет следов. Новые звуки встают в конец категории. Когда Vesktop показывает экран со звуком, его копии программ больше не попадают в список.</p>
+      </description>
+    </release>
     <release version="1.1.0" date="2026-12-26">
       <description>
         <p>The first start leads through the look, the microphone, the keys and the first sounds. The service that reads the keys is switched on by a button. The bar at the bottom stands still, whatever is playing.</p>
