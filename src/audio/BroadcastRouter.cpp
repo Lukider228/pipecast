@@ -100,6 +100,11 @@ bool BroadcastRouter::isOwnNode(const QString &nodeName, const QString &appName)
         || appName.compare(QLatin1String("Pipecast"), Qt::CaseInsensitive) == 0;
 }
 
+bool BroadcastRouter::isCopyForAScreen(const QString &nodeName)
+{
+    return nodeName.startsWith(QLatin1String("venmic-loopback"));
+}
+
 // ---------------------------------------------------------------------------
 // The bus
 // ---------------------------------------------------------------------------
@@ -212,7 +217,7 @@ void BroadcastRouter::rebuild()
         }
 
         const QString app = it->appName.isEmpty() ? it->nodeName : it->appName;
-        if (app.isEmpty() || isOwnNode(it->nodeName, app)) {
+        if (app.isEmpty() || isOwnNode(it->nodeName, app) || isCopyForAScreen(it->nodeName)) {
             continue;
         }
 
@@ -221,6 +226,10 @@ void BroadcastRouter::rebuild()
         entry.label = app;
         entry.allowed = m_allowed.contains(app);
         entry.streams += 1;
+        const QList<PipeWireGraph::Node> goesTo = m_graph->fedBy(it.key());
+        entry.shared = entry.shared || std::any_of(goesTo.begin(), goesTo.end(), [](const PipeWireGraph::Node &node) {
+            return isCopyForAScreen(node.nodeName);
+        });
 
         if (!routing) {
             continue; // off the air we only show the list
@@ -255,7 +264,8 @@ void BroadcastRouter::rebuild()
             changed = previous == m_apps.constEnd()
                    || previous->live != it->live
                    || previous->allowed != it->allowed
-                   || previous->streams != it->streams;
+                   || previous->streams != it->streams
+                   || previous->shared != it->shared;
         }
     }
 

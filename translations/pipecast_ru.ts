@@ -287,7 +287,7 @@ The virtual microphone runs as its own service and stays in place when the progr
 <context>
     <name>sp::AirPage</name>
     <message>
-        <location filename="../src/ui/AirPage.cpp" line="+124"/>
+        <location filename="../src/ui/AirPage.cpp" line="+134"/>
         <source>What else the others hear</source>
         <translation>Что ещё слышат другие</translation>
     </message>
@@ -308,7 +308,12 @@ The virtual microphone runs as its own service and stays in place when the progr
         <translation>Громкость программ</translation>
     </message>
     <message>
-        <location line="+129"/>
+        <location line="+98"/>
+        <source>heard with the screen already</source>
+        <translation>уже слышно с экрана</translation>
+    </message>
+    <message>
+        <location line="+32"/>
         <source>×6 is on: for them the programs are six times louder than for you</source>
         <translation>Включено ×6: собеседники слышат программы в шесть раз громче, чем вы</translation>
     </message>
@@ -318,7 +323,7 @@ The virtual microphone runs as its own service and stays in place when the progr
         <translation>Относительно той громкости, с которой программа играет у вас</translation>
     </message>
     <message>
-        <location line="-34"/>
+        <location line="-35"/>
         <source>they would hear themselves</source>
         <translation>услышат сами себя</translation>
     </message>
@@ -328,7 +333,7 @@ The virtual microphone runs as its own service and stays in place when the progr
         <translation>сейчас молчит</translation>
     </message>
     <message>
-        <location line="+18"/>
+        <location line="+19"/>
         <source>Switch a program on, and they hear it together with your voice</source>
         <translation>Включите программу, и её услышат вместе с вашим голосом</translation>
     </message>

@@ -649,6 +649,61 @@ private Q_SLOTS:
         QCOMPARE(app.library.find(app.file("mine.wav"))->gain(), 0.7f);
     }
 
+    /// "What are these sources?" Vesktop, sharing a screen with its sound, copies every
+    /// program into a sink of its own, and the copies stood in the list as programs.
+    /// What they had to say is said at the program itself: it is heard already.
+    void copiesForASharedScreenAreNoPrograms()
+    {
+        NEEDS_SOUND;
+        App app(true);
+        app.window->openPlace(Place::Air);
+        auto *router = app.find<BroadcastRouter>();
+        const auto keys = [router] {
+            QStringList all;
+            for (const AudioApp &one : router->apps()) {
+                all << one.key;
+            }
+            return all;
+        };
+        const auto words = [&app] {
+            for (QAbstractButton *row : app.find<AirPage>()->findChildren<QAbstractButton *>()) {
+                if (row->text() == QStringLiteral("Firefox")) {
+                    return row->accessibleDescription();
+                }
+            }
+            return QStringLiteral("no such row");
+        };
+        writeWav(app.file("film.wav"), 9000, tone(440, 0.3));
+        QProcess film;
+        film.start(QStringLiteral("pw-play"), {QStringLiteral("-P"),
+            QStringLiteral("{ application.name = Firefox node.name = film }"), app.file("film.wav")});
+        QProcess copy;
+        copy.start(QStringLiteral("pw-loopback"),
+            {QStringLiteral("--capture-props={ node.name = venmic-loopback-capture-1-2 node.autoconnect = false }"),
+             QStringLiteral("--playback-props={ node.name = venmic-loopback-playback-1-2 }")});
+        const auto end = qScopeGuard([&] {
+            FakeMicrophone::end(film);
+            FakeMicrophone::end(copy);
+        });
+        QTRY_VERIFY(app.graph.findNode(QStringLiteral("venmic-loopback-playback-1-2")) != 0);
+        const auto ports = [&app](const char *node, bool out) {
+            const quint32 id = app.graph.findNode(QLatin1String(node));
+            return out ? app.graph.outputPorts(id) : app.graph.inputPorts(id);
+        };
+        QTRY_VERIFY(ports("film", true).size() == 2 && ports("venmic-loopback-capture-1-2", false).size() == 2);
+        QTRY_COMPARE(keys(), QStringList(QStringLiteral("Firefox")));
+        QCOMPARE(words(), QString()); // nobody is being shown anything yet
+
+        for (int i = 0; i < 2; ++i) {
+            app.graph.link(ports("film", true).at(i), ports("venmic-loopback-capture-1-2", false).at(i));
+        }
+        QTRY_COMPARE(words(), QStringLiteral("heard with the screen already"));
+        QCOMPARE(keys(), QStringList(QStringLiteral("Firefox")));
+        FakeMicrophone::end(copy); // the screen is not shared any more
+        QTRY_COMPARE(words(), QString());
+        QCOMPARE(keys(), QStringList(QStringLiteral("Firefox")));
+    }
+
     /// Whether this node is there, in the PipeWire of the tests.
     static bool isThere(const App &app, const char *node) { return app.graph.findNode(QLatin1String(node)) != 0; }
 

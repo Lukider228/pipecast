@@ -71,7 +71,14 @@ public:
         m_shown.to(1);
     }
     const QString key;
-    void setNote(const QString &note) { if (m_note != note) { m_note = note; update(); } }
+    void setNote(const QString &note)
+    {
+        if (m_note != note) {
+            m_note = note;
+            setAccessibleDescription(note);
+            update();
+        }
+    }
 
 protected:
     void showEvent(QShowEvent *) override { if (m_shown.value() < 1) { m_shown.jump(0); m_shown.to(1); } }
@@ -96,9 +103,12 @@ protected:
         painter.setFont(font);
         painter.setPen(l.text);
         const QRect name(54, 0, width() - 54 - 78, height());
+        // The name gives way to the note: a long one used to run right through it.
+        const QFont small = Theme::text(14);
+        const int note = m_note.isEmpty() ? 0 : QFontMetrics(small).horizontalAdvance(m_note) + 14;
         painter.drawText(name, Qt::AlignLeft | Qt::AlignVCenter,
-                         QFontMetrics(font).elidedText(text(), Qt::ElideRight, name.width()));
-        painter.setFont(Theme::text(14));
+                         QFontMetrics(font).elidedText(text(), Qt::ElideRight, name.width() - note));
+        painter.setFont(small);
         painter.setPen(l.mute);
         painter.drawText(name, Qt::AlignRight | Qt::AlignVCenter, m_note);
         Switch::paint(painter, QRectF(width() - 60, (height() - 26) / 2, 46, 26), m_on.value(), true);
@@ -255,7 +265,8 @@ void AirPage::refresh()
             m_list->addWidget(row);
         }
         row->setNote(carriesTalk(app.key) ? tr("they would hear themselves")
-                     : app.streams == 0   ? tr("silent just now") : QString());
+                     : app.streams == 0   ? tr("silent just now")
+                     : app.shared         ? tr("heard with the screen already") : QString());
         // Only clicked() is listened to, so this moves the switch and nothing
         // else.
         row->setChecked(m_router->isOnAir(app.key));

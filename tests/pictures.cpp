@@ -432,6 +432,45 @@ private Q_SLOTS:
                     QTest::qWait(700);
                 }
             }
+            {
+                // Vesktop shows the screen with the sound of the browser.
+                QProcess copy;
+                copy.start(QStringLiteral("pw-loopback"),
+                    {QStringLiteral("--capture-props={ node.name = venmic-loopback-capture-1-2 node.autoconnect = false }"),
+                     QStringLiteral("--playback-props={ node.name = venmic-loopback-playback-1-2 }")});
+                QTest::qWait(500);
+                const quint32 into = app.graph.findNode(QStringLiteral("venmic-loopback-capture-1-2"));
+                const auto nodes = app.graph.nodes();
+                for (auto it = nodes.begin(); it != nodes.end(); ++it) {
+                    if (it->appName == QLatin1String("Firefox") && !app.graph.outputPorts(it.key()).isEmpty()) {
+                        app.graph.link(app.graph.outputPorts(it.key()).first(), app.graph.inputPorts(into).first());
+                    }
+                }
+                QTest::qWait(500);
+                shot("2-air-shared");
+                app.window->resize(430, 700);
+                QTest::qWait(300);
+                shot("2-air-shared-narrow");
+                // The list grows with the programs, and the lamps give way to it.
+                QProcess more[5];
+                const char *others[5] = {"mpv", "Steam", "Telegram Desktop", "VLC", "Audacity"};
+                for (int i = 0; i < 5; ++i) {
+                    more[i].start(QStringLiteral("pw-play"), {QStringLiteral("-P"),
+                        QStringLiteral("{ application.name = \"%1\" }").arg(QLatin1String(others[i])), music});
+                    if (i == 1 || i == 4) {
+                        for (const QSize &size : {QSize(880, 700), QSize(1920, 1040)}) {
+                            app.window->resize(size);
+                            QTest::qWait(700);
+                            shot(QStringLiteral("2-air-many-%1-%2").arg(i + 3).arg(size.width()));
+                        }
+                    }
+                }
+                for (QProcess &one : more) {
+                    FakeMicrophone::end(one);
+                }
+                app.window->resize(880, 700);
+                FakeMicrophone::end(copy);
+            }
             for (QProcess &p : programs) {
                 p.terminate();
                 p.waitForFinished(1000);

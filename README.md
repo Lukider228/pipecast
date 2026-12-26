@@ -258,7 +258,9 @@ and Discord cannot be subtracted back out of it.
 
 The page lists what is playing now, and every program has one switch: while it
 is on, they hear it. Discord must stay off, or the people you are talking to
-would hear themselves; its row says so. After Pipecast starts everything is
+would hear themselves; its row says so. While you share a screen with its sound
+from Vesktop, the programs that go with it say "heard with the screen already", and
+need not be switched on a second time. After Pipecast starts everything is
 off, whatever was on the last time, so it never begins broadcasting by itself.
 
 At 100 % a program is heard exactly as it leaves for your headphones; that has

@@ -24,6 +24,9 @@ struct AudioApp {
     /// Whether this application is allowed on the air. Not by default.
     bool    allowed = false;
     bool    live = false; ///< actually connected to the air right now
+    /// Heard already, together with a screen that is being shared. Switched on here
+    /// as well, it would be heard twice.
+    bool    shared = false;
 };
 
 /// The relay: sends the audio of applications into the virtual
@@ -118,6 +121,10 @@ private:
     /// soundboard's sounds would double up and the voice would go round in
     /// a loop.
     static bool isOwnNode(const QString &nodeName, const QString &appName);
+    /// Vesktop and its relatives share a screen with its sound by copying every
+    /// program that sounds into a sink of their own. The copies look like programs
+    /// too, called venmic-loopback-playback-265-295, and nobody knew what they were.
+    static bool isCopyForAScreen(const QString &nodeName);
 
     Settings       *m_settings = nullptr;
     /// The one live mirror of the graph in the application, shared with
