@@ -29,6 +29,6 @@ pkgbase = pipecast
 	optdepends = espeak-ng: speech, a robot in many languages
 	optdepends = easyeffects: noise suppression for your own voice
 	source = pipecast-1.1.1.tar.gz::https://github.com/Lukider228/pipecast/archive/refs/tags/v1.1.1.tar.gz
-	sha256sums = SKIP
+	sha256sums = c49c3bd511c3e65878f8d547b64429f1a0f70c64efe433d53e9c11d10166e2ed
 
 pkgname = pipecast
