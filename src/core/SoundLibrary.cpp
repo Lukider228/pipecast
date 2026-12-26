@@ -57,7 +57,7 @@ SoundLibrary::SoundLibrary(QObject *parent)
     // event.
     m_rescanTimer.setSingleShot(true);
     m_rescanTimer.setInterval(400);
-    connect(&m_rescanTimer, &QTimer::timeout, this, &SoundLibrary::rescan);
+    connect(&m_rescanTimer, &QTimer::timeout, this, [this] { rescan(); });
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(400);
     connect(&m_saveTimer, &QTimer::timeout, this, [this] { save(); });
@@ -143,12 +143,12 @@ void SoundLibrary::setRootPath(const QString &path)
     }
 }
 
-void SoundLibrary::rescan()
+void SoundLibrary::rescan(const QStringList &added)
 {
-    rescanMoved({});
+    rescanMoved({}, added);
 }
 
-void SoundLibrary::rescanMoved(const QHash<QString, QString> &moved)
+void SoundLibrary::rescanMoved(const QHash<QString, QString> &moved, const QStringList &added)
 {
     // Remember the current state so that rescanning does not throw away
     // cue points that were only just placed. What has been moved is already
@@ -172,34 +172,9 @@ void SoundLibrary::rescanMoved(const QHash<QString, QString> &moved)
 
     // The settings are applied before sorting: the order arranged by
     // dragging is kept in them.
-    applySavedSettings();
-
-    std::sort(m_sounds.begin(), m_sounds.end(), [](const Sound &a, const Sound &b) {
-        if (a.category() != b.category()) {
-            // Sounds from the root of the folder come first, then the
-            // subfolders in alphabetical order.
-            if (a.category().isEmpty()) {
-                return true;
-            }
-            if (b.category().isEmpty()) {
-                return false;
-            }
-            return a.category().localeAwareCompare(b.category()) < 0;
-        }
-
-        // The hand-arranged ones go in their own order and ahead of the
-        // rest; everything the user has not touched follows in
-        // alphabetical order.
-        const bool aManual = a.order() >= 0;
-        const bool bManual = b.order() >= 0;
-        if (aManual != bManual) {
-            return aManual;
-        }
-        if (aManual && a.order() != b.order()) {
-            return a.order() < b.order();
-        }
-        return a.title().localeAwareCompare(b.title()) < 0;
-    });
+    const QSet<QString> arrived = applySavedSettings(added);
+    sort(arrived);
+    settleIn(arrived);
 
     if (!moved.isEmpty()) {
         save();
@@ -249,16 +224,80 @@ void SoundLibrary::scanDirectory(const QString &dir, const QString &category)
     }
 }
 
-void SoundLibrary::applySavedSettings()
+QSet<QString> SoundLibrary::applySavedSettings(const QStringList &added)
 {
+    QSet<QString> arrived(added.begin(), added.end());
     for (Sound &sound : m_sounds) {
         const auto it = m_savedSettings.constFind(sound.path());
         if (it != m_savedSettings.constEnd()) {
             sound.applyJson(*it);
-        } else if (!m_newcomers.contains(sound.path())) {
+            if (arrived.contains(sound.path())) {
+                sound.setOrder(-1); // the place it had when it was here before
+            }
+            continue;
+        }
+        arrived.insert(sound.path());
+        if (!m_newcomers.contains(sound.path())) {
             m_newcomers.append(sound.path());
         }
     }
+    return arrived;
+}
+
+void SoundLibrary::sort(const QSet<QString> &arrived)
+{
+    // The hand-arranged ones go in their own order and ahead of the rest;
+    // everything the user has not touched follows in alphabetical order, and
+    // those that have only just arrived come after everybody.
+    const auto rank = [&arrived](const Sound &sound) {
+        return arrived.contains(sound.path()) ? 2 : sound.order() < 0 ? 1 : 0;
+    };
+    std::sort(m_sounds.begin(), m_sounds.end(), [&rank](const Sound &a, const Sound &b) {
+        if (a.category() != b.category()) {
+            // Sounds from the root of the folder come first, then the
+            // subfolders in alphabetical order.
+            if (a.category().isEmpty() || b.category().isEmpty()) {
+                return a.category().isEmpty();
+            }
+            return a.category().localeAwareCompare(b.category()) < 0;
+        }
+        const int first = rank(a);
+        const int second = rank(b);
+        if (first != second) {
+            return first < second;
+        }
+        if (first == 0 && a.order() != b.order()) {
+            return a.order() < b.order();
+        }
+        return a.title().localeAwareCompare(b.title()) < 0;
+    });
+}
+
+void SoundLibrary::settleIn(const QSet<QString> &arrived)
+{
+    // Without numbers they would be back among the others by the next scan, by the
+    // alphabet: that is how new sounds used to turn up anywhere but at the end. So
+    // everybody in the category gets one, as if it had been arranged by hand just so.
+    // A category that has come as a whole has nobody to go after and stays as it is.
+    QSet<QString> grown;
+    QSet<QString> old;
+    for (const Sound &sound : m_sounds) {
+        (arrived.contains(sound.path()) ? grown : old).insert(sound.category());
+    }
+    grown.intersect(old);
+    if (grown.isEmpty()) {
+        return;
+    }
+    QHash<QString, int> next;
+    for (Sound &sound : m_sounds) {
+        if (grown.contains(sound.category())) {
+            int &place = next[sound.category()];
+            // The gaps stay: whoever is taken back from the trash returns to its own.
+            sound.setOrder(std::max(sound.order(), place));
+            place = sound.order() + 1;
+        }
+    }
+    saveSoon();
 }
 
 QString SoundLibrary::rootCategoryLabel()
@@ -544,7 +583,7 @@ QStringList SoundLibrary::importFiles(const QStringList &paths, const QString &c
     }
 
     if (!imported.isEmpty()) {
-        rescan();
+        rescan(imported);
     }
     return imported;
 }
@@ -561,33 +600,14 @@ void SoundLibrary::reorderCategory(const QString &category, const QStringList &p
     // Re-sorted in place without rereading the folder: a rescan here
     // would cost a walk over the disk and make the list flicker for
     // nothing.
-    std::sort(m_sounds.begin(), m_sounds.end(), [](const Sound &a, const Sound &b) {
-        if (a.category() != b.category()) {
-            if (a.category().isEmpty()) {
-                return true;
-            }
-            if (b.category().isEmpty()) {
-                return false;
-            }
-            return a.category().localeAwareCompare(b.category()) < 0;
-        }
-        const bool aManual = a.order() >= 0;
-        const bool bManual = b.order() >= 0;
-        if (aManual != bManual) {
-            return aManual;
-        }
-        if (aManual && a.order() != b.order()) {
-            return a.order() < b.order();
-        }
-        return a.title().localeAwareCompare(b.title()) < 0;
-    });
+    sort();
 
     (void)category;
     saveSoon(); // the tile is on its way to its place right now
     Q_EMIT libraryChanged();
 }
 
-bool SoundLibrary::moveToCategory(int soundIndex, const QString &category)
+bool SoundLibrary::moveToCategory(int soundIndex, const QString &category, std::optional<int> place)
 {
     const Sound *sound = soundAt(soundIndex);
     if (!sound || sound->category() == category || m_rootPath.isEmpty()) {
@@ -621,9 +641,12 @@ bool SoundLibrary::moveToCategory(int soundIndex, const QString &category)
     // The new category has an order of its own — let it go to the end
     // rather than into someone else's place with its old number.
     moved.remove(QStringLiteral("order"));
+    if (place && *place >= 0) {
+        moved.insert(QStringLiteral("order"), *place);
+    }
     m_savedSettings.insert(target, moved);
 
-    rescanMoved({{oldPath, target}});
+    rescanMoved({{oldPath, target}}, place ? QStringList() : QStringList{target});
     return true;
 }
 

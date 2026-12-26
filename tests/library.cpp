@@ -231,6 +231,154 @@ private Q_SLOTS:
         QCOMPARE(library.takeNewcomers(), QStringList{dir.filePath("d.wav")});
     }
 
+    static QStringList standing(const SoundLibrary &library, const QString &category = {})
+    {
+        QStringList names;
+        for (const Sound &sound : library.sounds()) {
+            if (sound.category() == category) {
+                names << sound.title();
+            }
+        }
+        return names;
+    }
+
+    /// A folder opened for the first time stands by the alphabet. What comes later goes
+    /// to the end, one after another. It used to get in among those nobody had moved by
+    /// hand, by the alphabet again, and it looked like no order at all.
+    void newSoundsGoToTheEnd()
+    {
+        QTemporaryDir dir;
+        QDir(dir.path()).mkdir("Whole");
+        const auto bring = [&dir](std::initializer_list<const char *> names) {
+            for (const char *name : names) {
+                writeWav(dir.filePath(QLatin1String(name)) + ".wav", 50);
+            }
+        };
+        const auto paths = [&dir](const QStringList &names) {
+            QStringList all;
+            for (const QString &name : names) {
+                all << dir.filePath(name + ".wav");
+            }
+            return all;
+        };
+        bring({"d", "b", "f"});
+        {
+            SoundLibrary library;
+            library.setRootPath(dir.path());
+            QCOMPARE(standing(library), (QStringList{"b", "d", "f"}));
+            bring({"c"});
+            library.rescan();
+            QCOMPARE(standing(library), (QStringList{"b", "d", "f", "c"}));
+            bring({"a"});
+            library.rescan();
+            QCOMPARE(standing(library), (QStringList{"b", "d", "f", "c", "a"}));
+            library.rescan();
+            QCOMPARE(standing(library), (QStringList{"b", "d", "f", "c", "a"}));
+            // It is kept without waiting for the program to be closed.
+            QTest::qWait(700);
+            {
+                SoundLibrary next;
+                next.setRootPath(dir.path());
+                QCOMPARE(standing(next), (QStringList{"b", "d", "f", "c", "a"}));
+            }
+            library.reorderCategory({}, paths({"f", "a", "b", "d", "c"}));
+            QVERIFY(QFile::remove(dir.filePath("d.wav"))); // it will be taken back
+            library.rescan();
+            bring({"e"});
+            library.rescan();
+            QCOMPARE(standing(library), (QStringList{"f", "a", "b", "c", "e"}));
+            bring({"d"});
+            library.rescan();
+            QCOMPARE(standing(library), (QStringList{"f", "a", "b", "d", "c", "e"}));
+            bring({"h", "g"}); // at once: neither is the later one
+            library.rescan();
+            QCOMPARE(standing(library), (QStringList{"f", "a", "b", "d", "c", "e", "g", "h"}));
+            bring({"Whole/z", "Whole/y"}); // and here there was nobody to go after
+            library.rescan();
+            QCOMPARE(standing(library, "Whole"), (QStringList{"y", "z"}));
+            // Nobody has arranged it: it goes on by the alphabet.
+            QVERIFY(library.renameSound(library.indexOfPath(dir.filePath("Whole/y.wav")), "zz"));
+            QCOMPARE(standing(library, "Whole"), (QStringList{"z", "zz"}));
+        }
+        bring({"0"}); // while the program is closed
+        SoundLibrary library;
+        library.setRootPath(dir.path());
+        QCOMPARE(standing(library), (QStringList{"f", "a", "b", "d", "c", "e", "g", "h", "0"}));
+        QCOMPARE(standing(library, "Whole"), (QStringList{"z", "zz"}));
+    }
+
+    /// As earlier versions have left it: some were moved by hand, the rest never. The new
+    /// one goes after both.
+    void newSoundGoesAfterThoseNeverMoved()
+    {
+        QTemporaryDir dir;
+        for (const char *name : {"a.wav", "b.wav", "c.wav", "d.wav"}) {
+            writeWav(dir.filePath(QLatin1String(name)), 50);
+        }
+        SoundLibrary library;
+        library.setRootPath(dir.path());
+        library.find(dir.filePath("d.wav"))->setOrder(0);
+        library.find(dir.filePath("b.wav"))->setOrder(1);
+        library.rescan();
+        QCOMPARE(standing(library), (QStringList{"d", "b", "a", "c"}));
+        writeWav(dir.filePath("aa.wav"), 50);
+        library.rescan();
+        QCOMPARE(standing(library), (QStringList{"d", "b", "a", "c", "aa"}));
+        library.rescan();
+        QCOMPARE(standing(library), (QStringList{"d", "b", "a", "c", "aa"}));
+    }
+
+    /// A sound that has been here before is remembered, and its volume should be. Its
+    /// place should not: brought again, it turned up in the middle.
+    void soundBroughtAgainGoesToTheEnd()
+    {
+        QTemporaryDir dir;
+        QTemporaryDir from;
+        QDir(dir.path()).mkdir("Memes");
+        for (const char *name : {"a.wav", "b.wav", "c.wav", "Memes/k.wav"}) {
+            writeWav(dir.filePath(QLatin1String(name)), 50);
+        }
+        writeWav(from.filePath("a.wav"), 50);
+        SoundLibrary library;
+        library.setRootPath(dir.path());
+        const QString a = dir.filePath("a.wav");
+        library.reorderCategory({}, {a, dir.filePath("b.wav"), dir.filePath("c.wav")});
+        library.find(a)->setGain(0.25f);
+        library.rescan();
+        QVERIFY(QFile::remove(a));
+        library.rescan();
+        QCOMPARE(standing(library), (QStringList{"b", "c"}));
+
+        // Back by itself, as from a disk that was not plugged in: nothing has changed.
+        writeWav(a, 50);
+        library.rescan();
+        QCOMPARE(standing(library), (QStringList{"a", "b", "c"}));
+
+        QVERIFY(QFile::remove(a));
+        library.rescan();
+        QCOMPARE(library.importFiles({from.filePath("a.wav")}, {}), QStringList{a});
+        QCOMPARE(standing(library), (QStringList{"b", "c", "a"}));
+        QCOMPARE(library.find(a)->gain(), 0.25f);
+
+        // Into another category it goes the same way.
+        QVERIFY(library.moveToCategory(library.indexOfPath(dir.filePath("c.wav")), "Memes"));
+        QVERIFY(library.moveToCategory(library.indexOfPath(dir.filePath("b.wav")), "Memes"));
+        QCOMPARE(standing(library), QStringList{"a"});
+        QCOMPARE(standing(library, "Memes"), (QStringList{"k", "c", "b"}));
+
+        // Nobody is left there to go after, and the old number must not put one of
+        // those who have come together before the other.
+        for (const char *name : {"Memes/k.wav", "Memes/c.wav", "Memes/b.wav"}) {
+            QVERIFY(QFile::remove(dir.filePath(QLatin1String(name))));
+        }
+        library.rescan();
+        writeWav(from.filePath("k.wav"), 50);
+        QCOMPARE(library.importFiles({from.filePath("k.wav"), from.filePath("a.wav")}, "Memes").size(), 2);
+        QCOMPARE(standing(library, "Memes"), (QStringList{"a", "k"}));
+        library.rescan();
+        QCOMPARE(standing(library, "Memes"), (QStringList{"a", "k"}));
+    }
+
     /// Kept is what somebody holds, and of the rest as much as there is room for:
     /// the long ones go first, those with keys last.
     void unusedRecordingsMakeRoom()

@@ -651,7 +651,7 @@ void MainWindow::connectCatalog()
     connect(m_catalog, &CatalogPage::added, this, [this](const QString &path, const QString &category) {
         // The library watches its folders by itself, but the tile has to be
         // there right after the press rather than after its walk.
-        m_library->rescan();
+        m_library->rescan({path});
         m_toast->say(tr("\"%1\" is now in \"%2\"").arg(QFileInfo(path).completeBaseName(), category),
                      tr("Show"), [this, path, category] {
             m_sidebar->setCurrentCategory(category);
@@ -1058,7 +1058,7 @@ bool MainWindow::importFiles(const QStringList &files, const QString &category)
     return !added.isEmpty();
 }
 
-bool MainWindow::moveSoundTo(QString path, const QString &category)
+bool MainWindow::moveSoundTo(QString path, const QString &category, std::optional<int> order)
 {
     const Sound *sound = m_library->find(path);
     const QString target = category == SoundLibrary::rootCategoryLabel() ? QString() : category;
@@ -1066,6 +1066,7 @@ bool MainWindow::moveSoundTo(QString path, const QString &category)
         return false; // it is there already
     }
     const QString title = sound->title();
+    const int here = sound->order();
     const QString from = sound->category().isEmpty() ? SoundLibrary::rootCategoryLabel()
                                                      : sound->category();
     const QString file = QFileInfo(path).fileName();
@@ -1076,7 +1077,7 @@ bool MainWindow::moveSoundTo(QString path, const QString &category)
         picture = tile->grab();
         place = QRect(tile->mapTo(centralWidget(), QPoint(0, 0)), tile->size());
     }
-    if (!m_library->moveToCategory(m_library->indexOfPath(path), target)) {
+    if (!m_library->moveToCategory(m_library->indexOfPath(path), target, order)) {
         m_toast->say(tr("\"%1\" already has a file with that name").arg(category));
         return false;
     }
@@ -1086,7 +1087,7 @@ bool MainWindow::moveSoundTo(QString path, const QString &category)
     }
     const QString now = folderOf(category) + QLatin1Char('/') + file;
     m_toast->say(tr("\"%1\" is now in \"%2\"").arg(title, category), tr("Undo"),
-                 [this, now, from] { moveSoundTo(now, from); });
+                 [this, now, from, here] { moveSoundTo(now, from, here); });
     return true;
 }
 

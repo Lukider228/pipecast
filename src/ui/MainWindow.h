@@ -10,6 +10,7 @@
 #include <QTimer>
 
 #include <functional>
+#include <optional>
 
 class QLabel;
 class QVBoxLayout;
@@ -128,7 +129,7 @@ private:
     // By value, all of them: they are called with m_selected, and that is
     // cleared or changed before they are done. "Undo" after the Delete key did
     // not know any more what to put back.
-    bool moveSoundTo(QString path, const QString &category);
+    bool moveSoundTo(QString path, const QString &category, std::optional<int> order = {});
     void renameSound(QString path, const QString &name);
     void removeSound(QString path);
     void changeSound(QString path, const std::function<void(Sound &)> &change);

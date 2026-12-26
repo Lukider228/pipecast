@@ -6,8 +6,11 @@
 #include <QHash>
 #include <QList>
 #include <QObject>
+#include <QSet>
 #include <QStringList>
 #include <QTimer>
+
+#include <optional>
 
 namespace sp {
 
@@ -29,7 +32,10 @@ public:
     void setRootPath(const QString &path);
     QString rootPath() const { return m_rootPath; }
 
-    void rescan();
+    /// Look through the folder again. What has not been here before goes to the
+    /// end of its category. So does what is listed: files that have just been
+    /// put there, which may be remembered from an earlier time.
+    void rescan(const QStringList &added = {});
 
     const QList<Sound> &sounds() const { return m_sounds; }
 
@@ -66,8 +72,9 @@ public:
 
     /// Move a sound to another category, that is, physically move the
     /// file into the corresponding subfolder. An empty category is the
-    /// root. Returns false if the file could not be moved.
-    bool moveToCategory(int soundIndex, const QString &category);
+    /// root. It goes to the end there or, taken back, to the place it had:
+    /// the order() from before. Returns false if the file could not be moved.
+    bool moveToCategory(int soundIndex, const QString &category, std::optional<int> place = {});
 
     /// Rename a sound. The file on disk is renamed as well — the library
     /// and the folder must not drift apart.
@@ -124,10 +131,14 @@ Q_SIGNALS:
 private:
     /// Rescan after moving files. The settings under the new paths have to
     /// be in m_savedSettings already.
-    void rescanMoved(const QHash<QString, QString> &moved);
+    void rescanMoved(const QHash<QString, QString> &moved, const QStringList &added = {});
     void load();
     void scanDirectory(const QString &dir, const QString &category);
-    void applySavedSettings();
+    /// Returns those who have just arrived: `added`, and everybody unknown.
+    QSet<QString> applySavedSettings(const QStringList &added);
+    void sort(const QSet<QString> &arrived = {});
+    /// Make the end of the category the place of those who have arrived.
+    void settleIn(const QSet<QString> &arrived);
     QString settingsFilePath() const;
 
     QString      m_rootPath;

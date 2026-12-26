@@ -1298,6 +1298,69 @@ private Q_SLOTS:
         QVERIFY(!app.player()->isPlaying());
     }
 
+    /// Each goes after everything that is there already, and so does one that has been
+    /// here before.
+    void addedFromTheCatalogGoesToTheEnd()
+    {
+        FakeSite site;
+        App app;
+        app.window->openPlace(Place::Catalog);
+        auto *page = app.find<CatalogPage>();
+        QTRY_VERIFY(named(page, "Metal pipe falling"));
+        const auto standing = [&app] {
+            QStringList names;
+            for (const QString &path : app.grid()->order()) {
+                names << QFileInfo(path).completeBaseName();
+            }
+            return names;
+        };
+        const QStringList before = standing();
+        QCOMPARE(before.size(), 2);
+        for (const char *name : {"Rock & roll", "Don't", "Metal pipe falling"}) {
+            pressPlus(named(page, QLatin1String(name)));
+            QTRY_VERIFY(app.library.find(app.file(QByteArray(name) + ".wav")));
+        }
+        QCOMPARE(standing(), before + QStringList({"Rock & roll", "Don't", "Metal pipe falling"}));
+        QVERIFY(QFile::remove(app.file("Rock & roll.wav")));
+        app.library.rescan();
+        pressPlus(named(page, "Rock & roll"));
+        QTRY_VERIFY(app.library.find(app.file("Rock & roll.wav")));
+        QCOMPARE(standing(), before + QStringList({"Don't", "Metal pipe falling", "Rock & roll"}));
+    }
+
+    /// Taken back from another category, a sound stands where it did, whether the
+    /// order here is by hand or by the alphabet.
+    void soundIsTakenBackToItsPlace()
+    {
+        App app(false, [](App &a) {
+            QDir(a.dir.path()).mkdir("Memes");
+            for (const char *name : {"a.wav", "b.wav", "c.wav", "d.wav", "Memes/k.wav", "Memes/z.wav"}) {
+                writeWav(a.file(name), 200);
+            }
+        });
+        const auto thereAndBack = [&app] {
+            const QStringList before = app.grid()->order();
+            QCOMPARE(before.size(), 4);
+            const QString file = QFileInfo(before.at(1)).fileName();
+            QWidget *memes = categoryRow(app, "Memes");
+            App::drag(app.tile(before.at(1)), {60, 40}, memes->mapToGlobal(memes->rect().center()));
+            QCOMPARE(app.grid()->count(), 3);
+            QString last;
+            for (const Sound &sound : app.library.sounds()) {
+                last = sound.category() == "Memes" ? sound.path() : last;
+            }
+            QCOMPARE(last, app.file("Memes/") + file);
+            app.find<Toast>()->findChild<Button *>()->click();
+            QCOMPARE(app.grid()->order(), before);
+        };
+        thereAndBack();
+        QStringList byHand = app.grid()->order();
+        std::reverse(byHand.begin(), byHand.end());
+        app.library.reorderCategory({}, byHand);
+        QCOMPARE(app.grid()->order(), byHand);
+        thereAndBack();
+    }
+
     /// Half of the site is called "Vine boom". The file a preview was kept in
     /// used to be called after the title, and the second one played the first.
     void sameNameIsNotTheSameSound()
