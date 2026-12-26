@@ -30,7 +30,7 @@ optdepends=(
 )
 install=pipecast.install
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('f151d200949d565cb34f64f3c5f714b8d63b7d05ecccca9e0291ab2234eed4b5')
 
 build() {
   cmake -S "$pkgname-$pkgver" -B build -G Ninja -Wno-dev \
