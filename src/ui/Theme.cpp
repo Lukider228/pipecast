@@ -2,13 +2,22 @@
 
 #include "ui/Icons.h"
 
+#include <QAbstractItemView>
+#include <QAbstractSpinBox>
 #include <QApplication>
 #include <QCoreApplication>
+#include <QDialog>
 #include <QDir>
+#include <QEvent>
 #include <QFile>
 #include <QFontDatabase>
+#include <QLineEdit>
+#include <QMenu>
 #include <QPalette>
+#include <QPointer>
+#include <QPushButton>
 #include <QSaveFile>
+#include <QScrollBar>
 #include <QStandardPaths>
 #include <QStyle>
 #include <QStyleFactory>
@@ -76,6 +85,31 @@ const QList<Look> &allLooks()
          c("#FFB066"), c("#120D05"), c("#F1E5DF"), c("#150A05"), c("#7FDB94"), c("#06200E"),
          {c("#8AC3FE"), c("#C9ADFD"), c("#FFA191"), c("#DDB961"),
           c("#92D18B"), c("#51D5CE"), c("#F69FC8"), c("#F5AB71")}},
+        // The author's own, after his keyboard: black, a little warm, and gold.
+        // A tile is a key of it.
+        {"lboard", QT_TRANSLATE_NOOP("Theme", "Lboard"), true,
+         c("#0A0907"), c("#15130F"), c("#221E17"), c("#2A251C"), c("#2B261C"),
+         c("#F5EFE3"), c("#9C937F"), c("#050403"), c("#2B261C"), c("#3A3020"), c("#15130F"),
+         c("#E8B85C"), c("#1A1206"), c("#EAE2D2"), c("#0A0907"), c("#7FDB94"), c("#06200E"),
+         {c("#DCC9A0"), c("#C3A6E0"), c("#E2796B"), c("#E8B23E"),
+          c("#9CC08A"), c("#7FBFAE"), c("#E79BB4"), c("#D9925A")},
+         c("#F6D58A"), c("#C48A35")},
+        // After the soundboard this one grew up beside: black, aqua, violet.
+        {"neon", QT_TRANSLATE_NOOP("Theme", "Neon"), true,
+         c("#040606"), c("#131717"), c("#1E2424"), c("#2D3535"), c("#262C2C"),
+         c("#FCFCFC"), c("#A7ADAD"), c("#000101"), c("#262C2C"), c("#3C4444"), c("#101414"),
+         c("#02FEF5"), c("#040606"), c("#EDEFEF"), c("#040606"), c("#99F978"), c("#0A1F06"),
+         {c("#58C7F3"), c("#C376FF"), c("#FF7D8F"), c("#F4E04D"),
+          c("#8CEB7A"), c("#35D9CE"), c("#FF86D3"), c("#FFA75A")},
+         c("#02FEF5"), c("#A259FF")},
+        // Where most of these sounds end up: its greys, its blue between blue and
+        // purple, and for the categories the colours it gives to roles.
+        {"blurple", QT_TRANSLATE_NOOP("Theme", "Blurple"), true,
+         c("#313338"), c("#2B2D31"), c("#232428"), c("#35373C"), c("#3F4147"),
+         c("#F2F3F5"), c("#B5BAC1"), c("#1E1F22"), c("#3F4147"), c("#4E5058"), c("#111214"),
+         c("#5865F2"), c("#FFFFFF"), c("#E3E5E8"), c("#1E1F22"), c("#43B581"), c("#06200E"),
+         {c("#3498DB"), c("#9B59B6"), c("#E74C3C"), c("#F1C40F"),
+          c("#2ECC71"), c("#1ABC9C"), c("#E91E63"), c("#E67E22")}},
         {"day", QT_TRANSLATE_NOOP("Theme", "Day"), false,
          c("#ECF1F5"), c("#D9E1E9"), c("#FFFFFF"), c("#E2E9EF"), c("#C5CBD3"),
          c("#1C2023"), c("#53595F"), c("#F8FAFC"), c("#CCD2D7"), c("#B1B8C0"), c("#FFFFFF"),
@@ -158,11 +192,25 @@ void compose()
             g_look.accent = mix(g_look.accent, g_look.dark ? QColor(Qt::white) : QColor(Qt::black), 0.03);
         }
         g_look.ink = inkOn(g_look.accent);
+        if (g_look.shines()) {
+            // The same play of the light in the colour that has been picked, as
+            // far as it can still be seen and written on.
+            const auto end = [](const QColor &towards, qreal most) {
+                for (qreal part = most; part > 0; part -= 0.02) {
+                    const QColor colour = mix(g_look.accent, towards, part);
+                    if (contrast(g_look.ink, colour) >= 4.5 && contrast(colour, g_look.tile) >= 2.5
+                        && contrast(colour, g_look.well) >= 2.5) {
+                        return colour;
+                    }
+                }
+                return g_look.accent;
+            };
+            g_look.from = end(Qt::white, 0.42);
+            g_look.to = end(Qt::black, 0.26);
+        }
     }
     g_ready = true;
 }
-
-QString hex(const QColor &color) { return color.name(QColor::HexRgb); }
 
 QString rgb(const QColor &color)
 {
@@ -184,47 +232,52 @@ QString firstInstalled(const QStringList &families)
 /// The controls that are taken ready-made: text fields, lists, menus, scroll
 /// bars, message boxes. Everything the program is recognised by is drawn by
 /// its own widgets instead.
-QString sheet()
+///
+/// It names the places of the palette and never a colour, so it is handed out
+/// once. With colours in it, it had to be worked into every widget there is at
+/// every change of the look, and that held the window for a tenth of a second.
+const char *const kSheet = R"(
+    QToolTip { background: palette(tooltip-base); color: palette(window-text);
+        border: 1px solid palette(mid); padding: 5px 8px; }
+    QLineEdit, QSpinBox { background: palette(window); color: palette(window-text);
+        border: 1px solid palette(mid); border-radius: 6px; padding: 0 10px; min-height: 36px; }
+    QLineEdit:focus, QSpinBox:focus { border-color: palette(placeholder-text); }
+    QLineEdit:disabled { color: palette(placeholder-text); }
+    QSpinBox::up-button, QSpinBox::down-button { width: 0; border: 0; }
+    QComboBox { combobox-popup: 0; }
+    QMenu { background: palette(tooltip-base); border: 1px solid palette(mid); border-radius: 9px; padding: 7px; }
+    QMenu::item { min-height: 24px; padding: 6px 26px 6px 12px; border-radius: 6px; }
+    QMenu::item:selected { background: palette(light); }
+    QMenu::item:disabled { color: palette(placeholder-text); }
+    QMenu::separator { height: 1px; background: palette(mid); margin: 6px 8px; }
+    QMenu::icon { padding-left: 8px; }
+    QMenu::indicator { width: 0; }
+    QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; border: 0; }
+    QScrollBar:vertical { background: transparent; width: 12px; margin: 0; }
+    QScrollBar::handle:vertical { background: palette(midlight); min-height: 36px; border-radius: 3px;
+        margin: 2px 3px; }
+    QScrollBar::handle:vertical:hover { background: palette(placeholder-text); }
+    QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {
+        background: transparent; height: 0; width: 0; }
+    QMessageBox, QInputDialog, QDialog { background: palette(window); }
+    QPushButton { background: palette(button); border: 0; border-radius: 7px; padding: 0 18px;
+        min-height: 36px; }
+    QPushButton:hover { background: palette(light); }
+    QPushButton:default { background: palette(window-text); color: palette(window); }
+    QAbstractItemView { background: palette(tooltip-base); border: 1px solid palette(mid); border-radius: 9px;
+        padding: 5px; outline: 0; }
+    QAbstractItemView::item { min-height: 34px; padding: 0 8px; border-radius: 6px; color: palette(window-text); }
+    QAbstractItemView::item:selected, QAbstractItemView::item:hover { background: palette(light);
+        color: palette(window-text); }
+)";
+
+/// Those the sheet speaks of. It looks a colour up once and keeps it.
+bool isInTheSheet(const QWidget *widget)
 {
-    const Look &l = now();
-    return QStringLiteral(R"(
-        QWidget { color: %1; }
-        QLabel#mute { color: %7; }
-        QToolTip { background: %2; color: %1; border: 1px solid %3; padding: 5px 8px; }
-        QLineEdit, QSpinBox { background: %4; color: %1; border: 1px solid %3;
-            border-radius: 6px; padding: 0 10px; min-height: 36px;
-            selection-background-color: %5; selection-color: %6; }
-        QLineEdit:focus, QSpinBox:focus { border-color: %7; }
-        QLineEdit:disabled { color: %7; }
-        QSpinBox::up-button, QSpinBox::down-button { width: 0; border: 0; }
-        QComboBox { combobox-popup: 0; }
-        QMenu { background: %2; border: 1px solid %3; border-radius: 9px; padding: 7px; }
-        QMenu::item { min-height: 24px; padding: 6px 26px 6px 12px; border-radius: 6px; }
-        QMenu::item:selected { background: %8; }
-        QMenu::item:disabled { color: %7; }
-        QMenu::separator { height: 1px; background: %3; margin: 6px 8px; }
-        QMenu::icon { padding-left: 8px; }
-        QMenu::indicator { width: 0; }
-        QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; border: 0; }
-        QScrollBar:vertical { background: transparent; width: 12px; margin: 0; }
-        QScrollBar::handle:vertical { background: %9; min-height: 36px; border-radius: 3px;
-            margin: 2px 3px; }
-        QScrollBar::handle:vertical:hover { background: %7; }
-        QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {
-            background: transparent; height: 0; width: 0; }
-        QMessageBox, QInputDialog, QDialog { background: %4; }
-        QPushButton { background: %10; border: 0; border-radius: 7px; padding: 0 18px;
-            min-height: 36px; }
-        QPushButton:hover { background: %8; }
-        QPushButton:default { background: %1; color: %4; }
-        QAbstractItemView { background: %2; border: 1px solid %3; border-radius: 9px;
-            padding: 5px; outline: 0; }
-        QAbstractItemView::item { min-height: 34px; padding: 0 8px; border-radius: 6px; color: %1; }
-        QAbstractItemView::item:selected, QAbstractItemView::item:hover { background: %8; color: %1; }
-    )")
-        .arg(hex(l.text), hex(l.popup), hex(l.line), hex(l.side), hex(l.accent), hex(l.ink),
-             hex(l.mute), hex(l.hover), hex(l.groove))
-        .arg(hex(l.tile));
+    return qobject_cast<const QLineEdit *>(widget) || qobject_cast<const QAbstractSpinBox *>(widget)
+        || qobject_cast<const QScrollBar *>(widget) || qobject_cast<const QAbstractItemView *>(widget)
+        || qobject_cast<const QMenu *>(widget) || qobject_cast<const QPushButton *>(widget)
+        || qobject_cast<const QDialog *>(widget);
 }
 
 QPalette palette()
@@ -246,6 +299,8 @@ QPalette palette()
     p.setColor(QPalette::HighlightedText, l.ink);
     p.setColor(QPalette::Link, l.text);
     p.setColor(QPalette::Mid, l.line);
+    p.setColor(QPalette::Light, l.hover);
+    p.setColor(QPalette::Midlight, l.groove);
     p.setColor(QPalette::Dark, l.ground);
     p.setColor(QPalette::Shadow, l.well);
     p.setColor(QPalette::Accent, l.accent);
@@ -271,12 +326,20 @@ void paintTitleBar(QApplication &app)
     // anyone to notice that the colours have.
     const QString name = QStringLiteral("%1-%2.colors").arg(QLatin1String(l.id), l.accent.name().mid(1));
     const QString path = dir + QLatin1Char('/') + name;
+    // The one the desktop is showing at this moment stays until the next time.
+    const QString shown = app.property("KDE_COLOR_SCHEME_PATH").toString();
+    if (path == shown && QFile::exists(path)) {
+        return; // it is only the icon that has another colour
+    }
     for (const QString &old : QDir(dir).entryList({QStringLiteral("*.colors")}, QDir::Files)) {
-        if (old != name) {
-            QFile::remove(dir + QLatin1Char('/') + old);
+        const QString file = dir + QLatin1Char('/') + old;
+        if (file != path && file != shown) {
+            QFile::remove(file);
         }
     }
-    QSaveFile file(path);
+    // Not a QSaveFile: that one waits for the disk, forty milliseconds of it, and
+    // this file is made anew at every start.
+    QFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
         return;
     }
@@ -300,7 +363,8 @@ void paintTitleBar(QApplication &app)
     file.write(QStringLiteral("[WM]\nactiveBackground=%1\nactiveForeground=%2\nactiveBlend=%1\n"
                               "inactiveBackground=%1\ninactiveForeground=%3\ninactiveBlend=%1\n")
                    .arg(rgb(l.side), rgb(l.text), rgb(l.mute)).toUtf8());
-    if (file.commit()) {
+    file.close();
+    if (file.error() == QFileDevice::NoError) {
         app.setProperty("KDE_COLOR_SCHEME_PATH", path);
     }
 }
@@ -317,12 +381,12 @@ const Look &now()
     return g_look;
 }
 
+const Look &chosen() { return base(); }
 QString usualId() { return QStringLiteral("pine"); }
 QString currentId() { return QLatin1String(base().id); }
 void set(const QString &id) { g_id = id; compose(); }
 void setAccent(const QColor &color) { g_accent = color; compose(); }
 QColor chosenAccent() { return g_accent; }
-QColor themeAccent() { return base().accent; }
 QColor usualAccent()
 {
     for (const Look &look : allLooks()) {
@@ -337,6 +401,25 @@ QColor chosenIconColour() { return g_icon; }
 QColor iconColour() { return g_nuclear || !g_icon.isValid() ? now().accent : g_icon; }
 void setNuclear(bool on) { g_nuclear = on; compose(); }
 bool nuclear() { return g_nuclear; }
+
+QBrush accentFill(const Look &look, const QRectF &where, const Turn &turn)
+{
+    const auto turned = [&turn](const QColor &colour) { return turn ? turn(colour) : colour; };
+    if (!look.shines()) {
+        return turned(look.accent);
+    }
+    QLinearGradient light(where.left(), 0, where.right(), 0);
+    light.setColorAt(0, turned(look.from));
+    light.setColorAt(1, turned(look.to));
+    return light;
+}
+
+QBrush accentFill(const QRectF &where, const Turn &turn) { return accentFill(now(), where, turn); }
+
+QBrush iconFill(const QRectF &where)
+{
+    return g_nuclear || !g_icon.isValid() ? accentFill(where) : QBrush(g_icon);
+}
 
 double contrast(const QColor &a, const QColor &b)
 {
@@ -406,27 +489,58 @@ QFont title(int px, int weight)
 
 void apply(QApplication &app)
 {
-    // Fusion underneath whatever the desktop uses: it takes its colours from
-    // the palette to the last pixel, while others mix in their own.
-    if (app.style()->name() != QLatin1String("fusion")) {
-        QApplication::setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
-    }
+    applyInside(app);
+    applyOutside(app);
+}
+
+void applyOutside(QApplication &app)
+{
     paintTitleBar(app);
-    QApplication::setPalette(palette());
-    QApplication::setFont(text(15));
-    app.setStyleSheet(sheet());
+    // Plasma asks where the colours lie when the palette has changed, and at no
+    // other time. The palette itself is the inside's business and is long there:
+    // without this word the title bar was always one theme behind.
+    QEvent news(QEvent::ApplicationPaletteChange);
+    QCoreApplication::sendEvent(&app, &news);
     // In the title bar and in the task bar, and there it has to be the same
     // mark as in the window underneath.
     QApplication::setWindowIcon(Icons::windowIcon());
-    repaint();
+    Q_EMIT notifier()->changedOutside();
 }
 
-void repaint()
+void applyInside(QApplication &app)
 {
-    Q_EMIT notifier()->changed();
-    for (QWidget *widget : QApplication::allWidgets()) {
+    // Fusion underneath whatever the desktop uses: it takes its colours from
+    // the palette to the last pixel, while others mix in their own. Asked for its
+    // name, it does not give it once there is a sheet, so we remember it: it used
+    // to be made anew at every change.
+    static QPointer<QStyle> fusion;
+    if (!fusion) {
+        fusion = QStyleFactory::create(QStringLiteral("Fusion"));
+        QApplication::setStyle(fusion);
+        QApplication::setFont(text(15));
+        // Under a sheet a palette stops at the window and goes no further down
+        // unless it is told to.
+        QCoreApplication::setAttribute(Qt::AA_UseStyleSheetPropagationInWidgetStyles);
+        QApplication::setPalette(palette());
+        app.setStyleSheet(QString::fromLatin1(kSheet));
+    } else {
+        QApplication::setPalette(palette());
+        // It goes round by post. Whoever takes a picture of the window right after
+        // this used to get the new ground with the old words on it.
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::ApplicationPaletteChange);
+    }
+    static QString shown;
+    const bool another = shown != QLatin1String(now().id);
+    shown = QLatin1String(now().id);
+    const QWidgetList widgets = QApplication::allWidgets();
+    for (QWidget *widget : widgets) {
+        if (another && isInTheSheet(widget)) {
+            widget->style()->unpolish(widget);
+            widget->style()->polish(widget);
+        }
         widget->update();
     }
+    Q_EMIT notifier()->changed();
 }
 
 QColor mix(const QColor &from, const QColor &to, qreal amount)

@@ -25,6 +25,11 @@ UpdateChecker::UpdateChecker(QObject *parent)
 {
 }
 
+bool UpdateChecker::isNewer(const QString &version, const QString &than)
+{
+    return QVersionNumber::fromString(version) > QVersionNumber::fromString(than);
+}
+
 QString UpdateChecker::currentVersion()
 {
     return QStringLiteral(PIPECAST_VERSION);
@@ -78,7 +83,7 @@ void UpdateChecker::check()
         const QVersionNumber latest = QVersionNumber::fromString(tag);
         if (latest.isNull()) {
             Q_EMIT failed(tr("the answer makes no sense"));
-        } else if (latest > QVersionNumber::fromString(currentVersion())) {
+        } else if (isNewer(tag, currentVersion())) {
             // The parsed number rather than the text: it goes on the screen.
             Q_EMIT updateAvailable(latest.toString());
         } else {

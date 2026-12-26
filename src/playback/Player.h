@@ -2,6 +2,7 @@
 
 #include "audio/AudioData.h"
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QList>
 #include <QObject>
@@ -47,6 +48,8 @@ public:
         /// while it plays, and the library knows it better.
         QString      title;
         AudioDataPtr data;
+        /// Its own volume, before the overall one and the overdrive.
+        float        gain = 1.0f;
         bool         paused = false;
 
         /// Whether the realtime thread has picked the voice up yet.
@@ -59,6 +62,9 @@ public:
         bool         started = false;
         qint64       startedAt = 0;
         qint64       positionMs = 0;
+        /// The same to the point, see follow().
+        qreal        exactMs = 0;
+        qint64       soughtAt = 0;
 
         bool isHeardByOthers() const { return kind == Kind::Sound || kind == Kind::Phrase; }
     };
@@ -89,9 +95,16 @@ public:
     /// Where the other copies of what find() returns are: the same recording,
     /// started earlier and still sounding under it.
     QList<qint64> echoesOf(const QString &path) const;
+    /// Whether anybody hears it. Nothing times six is nothing.
+    bool isAudible(const Voice &voice) const;
     /// How loud the loudest voice is at this very moment, 0…1, by its own
-    /// recording: the volumes do not come into it.
+    /// recording: the volumes do not come into it, unless there is no sound left.
     qreal levelNow() const;
+    /// The last `count` samples of everything that is sounding, both channels in
+    /// one, the oldest first. Of the recordings again: a sound turned down to
+    /// four per cent is still worth looking at. One turned down to nothing is
+    /// not. Only the overdrive shows.
+    void lastPlayed(float *out, int count) const;
     bool isPlaying() const { return !m_voices.isEmpty(); }
 
     /// Start a sound over when it ends. Not remembered between runs, for the
@@ -99,9 +112,8 @@ public:
     bool loop() const { return m_loop; }
     void setLoop(bool on);
 
-    /// Everything six times louder; whatever does not fit is clipped by the
-    /// limiter. Not "loud" but dirty, and that is the point.
-    static constexpr float kBoost = 6.0f;
+    /// Everything six times louder than it is set to; whatever does not fit is
+    /// clipped by the limiter.
     bool boost() const;
     void setBoost(bool on);
 
@@ -111,10 +123,9 @@ public:
     void followGain(const QString &path);
     void setCatalogGain(float gain);
 
-    /// How closely the positions have to be followed. With somebody looking
-    /// they move the playhead and are read every frame; with the window in
-    /// the tray all that matters is noticing the end.
-    void setWatched(bool watched);
+    /// Read the positions now. By itself this is done just often enough to notice
+    /// the end of a sound; whoever draws a playhead does it with every frame.
+    void step();
 
     /// Files have been moved by the library.
     void followMoves(const QHash<QString, QString> &moved);
@@ -136,7 +147,7 @@ private:
     void take(Kind kind);
     void makeRoom();
     bool hasEnded(const Voice &voice) const;
-    void onTick();
+    void follow(Voice &voice, qint64 frame, qreal passedMs) const;
     void wake();
 
     Settings      *m_settings = nullptr;
@@ -144,6 +155,7 @@ private:
     AudioEngine   *m_engine = nullptr;
     DecodeManager *m_decoder = nullptr;
     QTimer        *m_tick = nullptr;
+    QElapsedTimer  m_sinceStep;
 
     QList<Voice> m_voices;
     quint64      m_turns = 0;

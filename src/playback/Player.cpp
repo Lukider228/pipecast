@@ -10,16 +10,14 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <cmath>
 
 namespace sp {
 namespace {
 
-/// One frame at 60 Hz. The playhead crosses the whole window, and at a quarter
-/// of this rate it can be seen to hop.
-constexpr int kWatchedMs = 16;
-/// Nobody is looking: only the end of a sound matters, and a repeat must not
-/// leave a hole one can hear.
-constexpr int kUnwatchedMs = 60;
+/// Only the end of a sound matters here, and a repeat must not leave a hole one
+/// can hear. Whoever draws it steps in between.
+constexpr int kTickMs = 60;
 
 /// How long to wait for the realtime thread to pick a voice up before deciding
 /// that it never will.
@@ -42,9 +40,9 @@ Player::Player(Settings *settings, SoundLibrary *library, AudioEngine *engine,
 {
     // Deliberately not started: it is set going by the first sound and stops
     // itself after the last one.
-    m_tick->setInterval(kUnwatchedMs);
+    m_tick->setInterval(kTickMs);
     m_tick->setTimerType(Qt::PreciseTimer);
-    connect(m_tick, &QTimer::timeout, this, &Player::onTick);
+    connect(m_tick, &QTimer::timeout, this, &Player::step);
 }
 
 // ---------------------------------------------------------------------------
@@ -53,11 +51,11 @@ Player::Player(Settings *settings, SoundLibrary *library, AudioEngine *engine,
 
 float Player::gainFor(const QString &path) const
 {
-    // Under the overdrive a sound's own volume is out of play: it brings loud
-    // recordings down to the level of the rest, and the job there is the exact
-    // opposite.
+    // The overdrive multiplies it like everything else. It used to put every
+    // sound at full first, so as to drive them all equally hard: four per cent
+    // became six hundred, and one turned down to nothing was suddenly heard.
     const Sound *sound = m_library->find(path);
-    return boost() || !sound ? 1.0f : sound->gain();
+    return sound ? sound->gain() : 1.0f;
 }
 
 /// A press is always heard. The engine takes as many voices as it has places
@@ -76,8 +74,10 @@ void Player::start(Voice voice, qint64 positionMs, float gain)
     const bool toMe = !voice.isHeardByOthers();
     voice.id = m_engine->play(voice.data, positionMs * kSampleRate / 1000, gain,
                               toMe ? AudioEngine::ToMonitorOnly : AudioEngine::ToBoth);
+    voice.gain = gain;
     voice.startedAt = QDateTime::currentMSecsSinceEpoch();
     voice.positionMs = positionMs;
+    voice.exactMs = qreal(positionMs);
     voice.started = false;
     if (voice.turn == 0) {
         voice.turn = ++m_turns;
@@ -192,6 +192,7 @@ void Player::stop(Kind kind)
     const qsizetype before = m_voices.size();
     take(kind);
     if (m_voices.size() != before) {
+        wake();
         Q_EMIT changed();
     }
 }
@@ -205,6 +206,7 @@ void Player::stopFile(const QString &path)
         }
     }
     if (m_voices.size() != before) {
+        wake();
         Q_EMIT changed();
     }
 }
@@ -214,6 +216,7 @@ void Player::stopAll()
     m_engine->stopAll();
     if (!m_voices.isEmpty()) {
         m_voices.clear();
+        wake(); // a paused one was not being followed, and has to be seen off too
         Q_EMIT changed();
     }
 }
@@ -255,6 +258,8 @@ void Player::seek(const QString &path, qint64 positionMs)
         if (voice.path == path) {
             m_engine->seek(voice.id, positionMs * kSampleRate / 1000);
             voice.positionMs = positionMs;
+            voice.exactMs = qreal(positionMs);
+            voice.soughtAt = QDateTime::currentMSecsSinceEpoch();
             Q_EMIT moved();
             return;
         }
@@ -286,11 +291,18 @@ QList<qint64> Player::echoesOf(const QString &path) const
     return positions;
 }
 
+bool Player::isAudible(const Voice &voice) const
+{
+    const bool toMe = m_settings->monitorEnabled() && m_settings->monitorVolume() > 0;
+    const bool toThem = voice.isHeardByOthers() && m_settings->micVolume() > 0;
+    return !voice.paused && voice.gain > 0 && (toMe || toThem);
+}
+
 qreal Player::levelNow() const
 {
     int top = 0;
     for (const Voice &voice : m_voices) {
-        if (voice.paused || !voice.data || voice.data->peakCount() == 0) {
+        if (!isAudible(voice) || !voice.data || voice.data->peakCount() == 0) {
             continue;
         }
         // A twentieth of a second: less than that trembles, more lags behind.
@@ -301,6 +313,27 @@ qreal Player::levelNow() const
         }
     }
     return std::min(1.0, top / 32768.0 * 2.2);
+}
+
+void Player::lastPlayed(float *out, int count) const
+{
+    std::fill_n(out, count, 0.0f);
+    for (const Voice &voice : m_voices) {
+        if (!isAudible(voice) || !voice.data) {
+            continue;
+        }
+        const int64_t from = voice.positionMs * kSampleRate / 1000 - count;
+        const int64_t ready = voice.data->availableFrames(); // before the samples: they are there by then
+        const int16_t *samples = voice.data->samples();
+        for (int64_t i = std::max<int64_t>(0, -from); i < count && from + i < ready; ++i) {
+            const int16_t *frame = samples + (from + i) * kChannels;
+            out[i] += float(frame[0] + frame[1]) / 65536.0f;
+        }
+    }
+    const float times = boost() ? kBoost : 1.0f;
+    for (int i = 0; i < count; ++i) {
+        out[i] = std::clamp(out[i] * times, -1.0f, 1.0f);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -315,14 +348,9 @@ void Player::setBoost(bool on)
         return;
     }
     m_settings->setNuclearMode(on);
-    applyVolumes();
     // What is already playing switches over too: the button is pressed because
     // of what is being heard right now.
-    for (const Voice &voice : std::as_const(m_voices)) {
-        if (voice.kind == Kind::Sound || voice.kind == Kind::Private) {
-            m_engine->setVoiceGain(voice.id, gainFor(voice.path));
-        }
-    }
+    applyVolumes();
     Q_EMIT changed();
 }
 
@@ -336,6 +364,9 @@ void Player::setLoop(bool on)
 
 void Player::applyVolumes()
 {
+    // The same for both: one hears what the others hear, the overdrive included,
+    // and nothing reaches them that one does not know about. Whoever wants it
+    // otherwise sets the two volumes apart, by the link in the sidebar.
     const float by = boost() ? kBoost : 1.0f;
     m_engine->setVolume(Output::Mic, m_settings->micVolume() * by);
     m_engine->setVolume(Output::Monitor,
@@ -344,17 +375,19 @@ void Player::applyVolumes()
 
 void Player::followGain(const QString &path)
 {
-    for (const Voice &voice : std::as_const(m_voices)) {
+    for (Voice &voice : m_voices) {
         if (voice.path == path && voice.kind != Kind::Catalog && voice.kind != Kind::Phrase) {
-            m_engine->setVoiceGain(voice.id, gainFor(path));
+            voice.gain = gainFor(path);
+            m_engine->setVoiceGain(voice.id, voice.gain);
         }
     }
 }
 
 void Player::setCatalogGain(float gain)
 {
-    for (const Voice &voice : std::as_const(m_voices)) {
+    for (Voice &voice : m_voices) {
         if (voice.kind == Kind::Catalog) {
+            voice.gain = gain;
             m_engine->setVoiceGain(voice.id, gain);
         }
     }
@@ -371,17 +404,13 @@ void Player::followMoves(const QHash<QString, QString> &moved)
     }
 }
 
-void Player::setWatched(bool watched)
-{
-    m_tick->setInterval(watched ? kWatchedMs : kUnwatchedMs);
-}
-
 bool Player::isAwake() const { return m_tick->isActive(); }
 
 void Player::wake()
 {
     if (!m_tick->isActive()) {
         m_tick->start();
+        m_sinceStep.start();
     }
 }
 
@@ -396,11 +425,34 @@ bool Player::hasEnded(const Voice &voice) const
     return QDateTime::currentMSecsSinceEpoch() - voice.startedAt >= kPickUpMs;
 }
 
-void Player::onTick()
+/// The engine says where it is once for every portion of sound, some forty times
+/// a second, and drawn like that a playhead hops. In between it goes on by the
+/// clock, and is led gently towards what it is told.
+void Player::follow(Voice &voice, qint64 frame, qreal passedMs) const
 {
+    constexpr qreal kFar = 150;    // no drift, but another place
+    constexpr qreal kGently = 200;
+    const qreal told = qreal(frame) * 1000 / kSampleRate;
+    const qreal guess = voice.exactMs + (voice.paused ? 0 : passedMs);
+    if (std::abs(told - guess) > kFar) {
+        // Sent to another place, it goes on saying the old one until its next
+        // portion.
+        if (QDateTime::currentMSecsSinceEpoch() - voice.soughtAt > 120) {
+            voice.exactMs = told;
+        }
+    } else {
+        voice.exactMs = voice.paused || !voice.started ? told : guess + (told - guess) * std::min(1.0, passedMs / kGently);
+    }
+    voice.positionMs = qint64(voice.exactMs);
+}
+
+void Player::step()
+{
+    const qreal passed = m_sinceStep.isValid() ? qreal(m_sinceStep.nsecsElapsed()) / 1e6 : 0;
+    m_sinceStep.start();
     // Voices that have finished are freed here, on the interface thread: that
     // must not be done on the realtime one.
-    m_engine->collectGarbage();
+    bool letGo = m_engine->collectGarbage();
 
     QList<Voice> ended;
     bool anyMoving = false;
@@ -408,8 +460,8 @@ void Player::onTick()
         Voice &voice = m_voices[i];
         const qint64 frame = m_engine->position(voice.id);
         if (frame >= 0) {
+            follow(voice, frame, passed);
             voice.started = true;
-            voice.positionMs = frame * 1000 / kSampleRate;
             anyMoving = anyMoving || !voice.paused;
         } else if (hasEnded(voice)) {
             ended.append(m_voices.takeAt(i));
@@ -422,7 +474,7 @@ void Player::onTick()
         if (voice.data && voice.data->isFailed()) {
             // Not repeated even in a loop: it would fail again, sixty times a
             // second.
-            Q_EMIT failed(tr("\"%1\" could not be read — the file is damaged or is not audio")
+            Q_EMIT failed(tr("\"%1\" could not be read: the file is damaged or is not audio")
                               .arg(QFileInfo(voice.path).fileName()));
         } else if (m_loop && (voice.kind == Kind::Sound || voice.kind == Kind::Private)) {
             repeat(voice);
@@ -431,6 +483,8 @@ void Player::onTick()
     }
 
     if (!ended.isEmpty()) {
+        ended.clear();
+        letGo = true;
         Q_EMIT changed();
     }
     Q_EMIT moved();
@@ -438,10 +492,13 @@ void Player::onTick()
     // A paused sound does not move, and there is nothing to be woken up for
     // until somebody touches it.
     if (!anyMoving && !m_engine->isPlaying()) {
-        m_engine->collectGarbage();
+        letGo = m_engine->collectGarbage() || letGo;
         m_tick->stop();
     } else if (!anyMoving && !m_voices.isEmpty()) {
         m_tick->stop();
+    }
+    if (letGo) {
+        m_decoder->trim();
     }
 }
 

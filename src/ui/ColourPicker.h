@@ -2,6 +2,7 @@
 
 #include <QColor>
 #include <QList>
+#include <QPoint>
 #include <QString>
 #include <QWidget>
 
@@ -10,6 +11,8 @@
 class QLineEdit;
 
 namespace sp {
+
+struct Look;
 
 /// Widgets of one size, as many in a line as fit.
 class Flow : public QWidget {
@@ -63,8 +66,9 @@ private:
 class ColourRow : public Flow {
     Q_OBJECT
 public:
-    /// `usual` is asked anew at every repaint: it follows the theme.
-    ColourRow(const QString &name, const QString &usualName, const std::function<QColor()> &usual,
+    /// `usual`: the look whose accent comes by itself. It is asked anew at every
+    /// repaint: it follows the theme.
+    ColourRow(const QString &name, const QString &usualName, const std::function<const Look &()> &usual,
               QWidget *parent = nullptr);
 
     /// An invalid colour is the one that comes by itself.
@@ -74,6 +78,7 @@ public:
     static const QList<QColor> &offered();
 
 Q_SIGNALS:
+    /// `finished`: false while it is still being dragged about.
     void chosen(const QColor &colour, bool finished);
 
 private:
@@ -81,7 +86,7 @@ private:
     void openPicker();
 
     QColor       m_chosen;
-    std::function<QColor()> m_usual;
+    std::function<const Look &()> m_usual;
     QList<Dot *> m_dots;
 };
 

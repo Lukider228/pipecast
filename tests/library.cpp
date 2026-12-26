@@ -5,6 +5,7 @@
 #include "support.h"
 
 #include "audio/LoudnessMeter.h"
+#include "audio/Spectrum.h"
 #include "audio/WaveCache.h"
 #include "core/Search.h"
 #include "core/SingleInstance.h"
@@ -15,10 +16,13 @@
 #include <KConfigGroup>
 #include <KSharedConfig>
 
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QThread>
+
+#include <map>
 
 using namespace sp;
 
@@ -41,6 +45,73 @@ private Q_SLOTS:
         Sound *moved = library.find(dir.filePath("Jokes/one.wav"));
         QVERIFY(moved);
         QCOMPARE(moved->cuePoints().size(), 1);
+    }
+
+    static QString contentsOf(const char *file)
+    {
+        QFile f(QStringLiteral(PIPECAST_SOURCE "/") + QLatin1String(file));
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    }
+
+    /// One version, written in three places by hand.
+    void versionIsTheSameEverywhere()
+    {
+        const QString version = QStringLiteral(PIPECAST_VERSION);
+        const QString card = contentsOf("data/io.github.pipecast.metainfo.xml");
+        const QRegularExpressionMatch newest =
+            QRegularExpression(QStringLiteral("<release version=\"([^\"]+)\"")).match(card);
+        QCOMPARE(newest.captured(1), version);
+        QVERIFY(contentsOf("packaging/aur/pipecast/PKGBUILD").contains(QStringLiteral("\npkgver=%1\n").arg(version)));
+        QVERIFY(contentsOf("packaging/aur/pipecast/.SRCINFO").contains(QStringLiteral("pkgver = %1\n").arg(version)));
+    }
+
+    /// Everything is translated, and the user is addressed as one addresses
+    /// somebody one does not know.
+    void russianIsCompleteAndPolite()
+    {
+        const QString text = contentsOf("translations/pipecast_ru.ts");
+        QVERIFY(text.size() > 10000);
+        QVERIFY(!text.contains(QStringLiteral("type=\"unfinished\"")));
+        static const QRegularExpression familiar(QStringLiteral(
+            "(?<![а-яё])(ты|тебя|тебе|тобой|твой|твоя|твоё|твои|твоего|твоей|твоим|твоём|твою|нажми|выбери|введи|"
+            "включи|проверь|укажи|поставь|скачай|брось|напиши|потяни|найди|попробуй|слышишь|печатай)(?![а-яё])"),
+            QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+        static const QRegularExpression translation(QStringLiteral("<translation>(.*?)</translation>"),
+                                                    QRegularExpression::DotMatchesEverythingOption);
+        for (auto it = translation.globalMatch(text); it.hasNext();) {
+            const QString words = it.next().captured(1);
+            QVERIFY2(!familiar.match(words).hasMatch(), qPrintable(words));
+        }
+        // No long dashes in what the program says, in either language.
+        static const QRegularExpression said(QStringLiteral("<(?:source|translation)>([^<]*[—–][^<]*)<"));
+        const QRegularExpressionMatch dash = said.match(text);
+        QVERIFY2(!dash.hasMatch(), qPrintable(dash.captured(1)));
+    }
+
+    /// A tone lights the column of its own pitch, twice as quiet is lower, and
+    /// silence is dark.
+    void spectrumKnowsPitchFromPitch()
+    {
+        Spectrum spectrum(64);
+        std::vector<float> sound(Spectrum::kFrames, 0.0f);
+        for (const float level : spectrum.of(sound.data())) {
+            QCOMPARE(level, 0.0f);
+        }
+        float before = 0;
+        for (const double pitch : {60.0, 110.0, 440.0, 1000.0, 5200.0, 12000.0}) {
+            for (const double loud : {0.5, 0.05}) {
+                for (size_t i = 0; i < sound.size(); ++i) {
+                    sound[i] = float(loud * std::sin(2 * M_PI * pitch * double(i) / kSampleRate));
+                }
+                const std::vector<float> &levels = spectrum.of(sound.data());
+                const auto top = std::max_element(levels.begin(), levels.end());
+                const double shown = spectrum.pitchOf(int(top - levels.begin()));
+                QVERIFY2(shown > pitch / 1.2 && shown < pitch * 1.2, qPrintable(QStringLiteral("%1 for %2").arg(shown).arg(pitch)));
+                QVERIFY(loud > 0.1 || *top < before);
+                before = *top;
+            }
+        }
+        QVERIFY(spectrum.pitchOf(0) < 60 && spectrum.pitchOf(63) > 10000);
     }
 
     /// The start is remembered as a number in the list of marks, and a new
@@ -122,27 +193,80 @@ private Q_SLOTS:
         QCOMPARE(library.takeNewcomers(), QStringList{dir.filePath("d.wav")});
     }
 
-    /// What is played stays whole when it has to make room.
-    void oldRecordingsMakeRoom()
+    /// Kept is what somebody holds, and of the rest as much as there is room for:
+    /// the long ones go first, those with keys last.
+    void unusedRecordingsMakeRoom()
     {
         QTemporaryDir dir;
-        std::vector<std::string> files;
-        for (int i = 0; i < 4; ++i) {
-            files.push_back(dir.filePath(QStringLiteral("%1.wav").arg(i)).toStdString());
-            writeWav(QString::fromStdString(files.back()), 2000);
-        }
-        DecodeManager decoder(1u << 20); // room for two and a half of them
-        const AudioDataPtr first = decoder.acquire(files[0]);
-        for (const std::string &file : files) {
+        const auto make = [&dir](const char *name, int ms) {
+            const QString path = dir.filePath(QLatin1String(name));
+            writeWav(path, ms);
+            return path.toStdString();
+        };
+        const std::string songs[] = {make("song 0.wav", 5000), make("song 1.wav", 5000), make("song 2.wav", 5000)};
+        const std::string keyed = make("keyed.wav", 300);
+        const std::string shorts[] = {make("0.wav", 300), make("1.wav", 300), make("2.wav", 300)};
+
+        DecodeManager decoder(3u << 20); // two songs and a little more
+        std::map<std::string, std::weak_ptr<AudioData>> seen;
+        const auto hear = [&](const std::string &file) {
             const AudioDataPtr data = decoder.acquire(file);
+            seen[file] = data;
             QTRY_VERIFY(data->isComplete());
             QVERIFY(!data->isFailed());
+        };
+        const auto isKept = [&seen](const std::string &file) { return !seen[file].expired(); };
+
+        decoder.preload(keyed);
+        hear(keyed);
+        for (const std::string &file : shorts) {
+            hear(file);
         }
-        QVERIFY(decoder.acquire(files[3]));
-        QVERIFY2(decoder.usedBytes() < (2u << 20), qPrintable(QString::number(decoder.usedBytes())));
-        QCOMPARE(first->durationMs(), 2000);
-        QVERIFY(decoder.acquire(files[0]) != first); // it was thrown out, and is made anew
-        QVERIFY(first->isComplete());
+        // Held: played, or shown in the timeline. It is not reckoned with, and it
+        // is not decoded again beside itself.
+        AudioDataPtr held = decoder.acquire(songs[0]);
+        QTRY_VERIFY(held->isComplete());
+        seen[songs[0]] = held;
+        hear(songs[1]);
+        decoder.trim();
+        hear(songs[2]);
+        decoder.trim();
+        QTRY_VERIFY(!isKept(songs[1])); // the one longest untouched of the long ones
+        QCOMPARE(decoder.acquire(songs[0]), held);
+        for (const std::string &file : shorts) {
+            QVERIFY(isKept(file));
+        }
+        // Let go of, it is one of many.
+        held.reset();
+        hear(songs[2]);
+        decoder.trim();
+        QTRY_VERIFY(!isKept(songs[0]));
+        QVERIFY(isKept(songs[2]));
+
+        decoder.setBudget(600u << 10); // for one short one
+        QTRY_VERIFY(!isKept(shorts[0]) && !isKept(shorts[2]) && !isKept(songs[2]));
+        QVERIFY(isKept(keyed));
+    }
+
+    /// Going through a list of mixes used to decode every one of them to its end,
+    /// 700 MB each, for nobody.
+    void passedByIsNotDecoded()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("mix.wav");
+        writeWav(path, 60000);
+        DecodeManager decoder;
+        const std::weak_ptr<AudioData> passed = decoder.acquire(path.toStdString());
+        decoder.trim();
+        QCOMPARE(decoder.usedBytes(), 0u);
+        QTRY_VERIFY(passed.expired());
+
+        // One with a key is wanted though nobody holds it yet.
+        decoder.preload(path.toStdString());
+        decoder.trim();
+        const AudioDataPtr wanted = decoder.acquire(path.toStdString());
+        QTRY_VERIFY(wanted->isComplete());
+        QCOMPARE(wanted->durationMs(), 60000);
     }
 
     void oneKeyDoesOneThing()
@@ -348,6 +472,13 @@ private Q_SLOTS:
         QCOMPARE(asked.size(), 1);
     }
 
+    void versionsAreComparedAsNumbers()
+    {
+        QVERIFY(UpdateChecker::isNewer(QStringLiteral("1.10.0"), QStringLiteral("1.9.3")));
+        QVERIFY(!UpdateChecker::isNewer(QStringLiteral("1.9.3"), QStringLiteral("1.10.0")));
+        QVERIFY(!UpdateChecker::isNewer(QStringLiteral("1.0.0"), QStringLiteral("1.0.0")));
+    }
+
     void updateCheckUnderstandsTheAnswer_data()
     {
         QTest::addColumn<QByteArray>("answer");
@@ -356,7 +487,6 @@ private Q_SLOTS:
             return QByteArray("200 OK|{\"tag_name\":\"") + tag + "\"}";
         };
         QTest::newRow("newer")        << json("v99.0.0") << "available 99.0.0";
-        QTest::newRow("not by letters") << json("v0.10.0") << "available 0.10.0";
         QTest::newRow("same") << json(PIPECAST_VERSION) << "latest";
         QTest::newRow("older")        << json("v0.0.1") << "latest";
         QTest::newRow("no releases")  << QByteArray("404 Not Found|{}") << "none";

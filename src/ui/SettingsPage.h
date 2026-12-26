@@ -3,6 +3,7 @@
 #include <QColor>
 #include <QHash>
 #include <QList>
+#include <QPoint>
 #include <QWidget>
 
 #include <functional>
@@ -47,10 +48,6 @@ public:
 
     /// The page has been opened: look at what may have changed meanwhile.
     void refresh();
-    /// Whether it is waiting for a key; then the key is not for anyone else.
-    bool isWaitingForKey() const { return !m_waiting.isEmpty(); }
-    /// Give up asking for a key.
-    void stopWaiting();
     void setCheckingForUpdates(bool on);
     /// Open at the microphone: that is where the red banner leads.
     void showMicrophone() { openSection(1); }
@@ -67,12 +64,16 @@ Q_SIGNALS:
     void folderChanged(const QString &path);
     void openFolderRequested();
     void closeRequested();
-    void themeChosen(const QString &id);
+    /// `from` is the place on the screen it was chosen at: the new look spreads
+    /// from there. Null if there is no such place.
+    void themeChosen(const QString &id, const QPoint &from);
     /// An invalid colour is the one of the theme. `finished`: not being dragged
     /// about any more.
     void accentChosen(const QColor &colour, bool finished);
     /// An invalid colour is the same as the accent.
     void iconColourChosen(const QColor &colour, bool finished);
+    /// A key is wanted for this action, which is called so.
+    void keyRequested(const QString &action, const QString &name);
     void soundViewChanged(const QString &view);
     void microphoneChanged();
     void updateCheckRequested();
@@ -94,7 +95,6 @@ private:
     void refreshMicrophone();
     void refreshSources();
     void refreshKeys();
-    void waitForKey(const QString &actionId, KeyButton *button);
     void repair();
     void changeSource();
 
@@ -131,9 +131,8 @@ private:
     QVBoxLayout *m_soundKeys = nullptr;
     QLabel      *m_noSoundKeys = nullptr;
     Switch      *m_numLock = nullptr;
-    QString      m_waiting;
-    KeyButton   *m_waitingButton = nullptr;
 
+    Switch *m_autostart = nullptr;
     Button *m_updates = nullptr;
 };
 

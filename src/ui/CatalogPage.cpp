@@ -407,7 +407,7 @@ void CatalogPage::showTrouble(const QString &text)
 QString CatalogPage::restingStatus() const
 {
     if (m_entries.isEmpty()) {
-        return tr("Nothing found — try another word");
+        return tr("Nothing found. Try another word");
     }
     // The site does not say how many there are. Until its last page has been
     // seen only the least possible number is known, and that is what is said.

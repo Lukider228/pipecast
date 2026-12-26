@@ -2,7 +2,9 @@
 
 #include <QString>
 
+#include <array>
 #include <atomic>
+#include <cstdint>
 
 struct pw_thread_loop;
 struct pw_filter;
@@ -47,8 +49,9 @@ public:
     void stop();
     bool isRunning() const { return m_filter != nullptr; }
 
-    /// The broadcast level, 0…150 %. Applied to the audio passing through.
-    void setLevel(int percent);
+    /// The broadcast level, 0…150 %, and how many times over. Applied to the
+    /// audio passing through; what does not fit is cut off at the ceiling.
+    void setLevel(int percent, float times = 1.0f);
 
     /// A PipeWire callback. Public out of necessity: its address is taken
     /// by the event table, which lives outside the class.
@@ -58,6 +61,16 @@ public:
     /// interface thread: the value is published atomically and reset on
     /// read, so the meter falls back when the sound stops.
     float takePeak();
+
+    /// The last `count` samples that have gone out, both channels in one, the
+    /// oldest first. For the eye only: while they are being copied new ones may
+    /// arrive, and a picture sixty times a second does not mind.
+    void lastHeard(float *out, int count) const;
+    static constexpr int kHeard = 8192; ///< a power of two
+    /// Counts up with every portion of sound; stands still while none comes.
+    uint32_t heardSoFar() const { return m_heardAt.load(std::memory_order_acquire); }
+    /// Whether anybody looks at them. Nothing is written down for nobody.
+    void setObserved(bool on) { m_observed.store(on, std::memory_order_relaxed); }
 
 private:
     pw_thread_loop *m_loop   = nullptr;
@@ -72,6 +85,10 @@ private:
     /// could land in the middle of a read.
     std::atomic<float> m_gain{1.0f};
     std::atomic<float> m_peak{0.0f};
+
+    std::array<std::atomic<float>, kHeard> m_heard{};
+    std::atomic<uint32_t> m_heardAt{0};
+    std::atomic<bool>     m_observed{false};
 };
 
 } // namespace sp

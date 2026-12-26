@@ -26,6 +26,8 @@ public:
     bool isRunning() const { return m_running; }
 
     static QString currentVersion();
+    /// By numbers, not by letters: 1.10 comes after 1.9.
+    static bool isNewer(const QString &version, const QString &than);
     /// The page of the latest release, for a person. Our own constant rather
     /// than an address out of the answer.
     static QUrl releasePage();

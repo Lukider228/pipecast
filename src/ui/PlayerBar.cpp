@@ -1,5 +1,6 @@
 #include "ui/PlayerBar.h"
 
+#include "ui/Equalizer.h"
 #include "ui/Theme.h"
 #include "ui/TimeFormat.h"
 
@@ -88,13 +89,9 @@ public:
     void refresh()
     {
         m_chips.clear();
-        const QFontMetrics words(Theme::text(15));
-        const QFontMetrics number(Theme::title(15, 700));
         int x = 0;
         for (qsizetype i = 0; i < all.size(); ++i) {
-            const Sounding &one = all.at(i);
-            const int copies = one.copies > 1 ? number.horizontalAdvance(QStringLiteral("×%1").arg(one.copies)) + 8 : 0;
-            const int wide = std::min(words.horizontalAdvance(one.title), 150) + copies + 12 + 30;
+            const int wide = widthOf(all.at(i));
             const bool last = i == all.size() - 1;
             if (x + wide + (last ? 0 : 46) > width()) {
                 break;
@@ -103,6 +100,16 @@ public:
             x += wide + 6;
         }
         update();
+    }
+
+    /// How much room all of them would take.
+    int wanted() const
+    {
+        int sum = 0;
+        for (const Sounding &one : all) {
+            sum += widthOf(one) + 6;
+        }
+        return std::max(0, sum - 6);
     }
 
 protected:
@@ -168,6 +175,12 @@ protected:
     }
 
 private:
+    static int widthOf(const Sounding &one)
+    {
+        const int copies = one.copies > 1
+            ? QFontMetrics(Theme::title(15, 700)).horizontalAdvance(QStringLiteral("×%1").arg(one.copies)) + 8 : 0;
+        return std::min(QFontMetrics(Theme::text(15)).horizontalAdvance(one.title), 150) + copies + 12 + 30;
+    }
     static QRect crossOf(const QRect &chip) { return {chip.right() - 27, chip.top() + 3, 26, 26}; }
     int at(const QPoint &point) const
     {
@@ -202,7 +215,6 @@ PlayerBar::PlayerBar(QWidget *parent)
     m_loop = new Button(Icon::Loop, tr("Repeat the sound over and over"), this, Button::Kind::Tile);
     m_loop->setHeight(kButton);
     m_loop->setCheckable(true);
-    m_loop->setCheckedColors([] { return Theme::now().accent; }, [] { return Theme::now().ink; });
     connect(m_loop, &QAbstractButton::toggled, this, &PlayerBar::loopToggled);
 
     m_gain = new Slider(0, 200, 100, tr("The volume of this sound"), this);
@@ -214,7 +226,7 @@ PlayerBar::PlayerBar(QWidget *parent)
 
     m_boost = new Button(QStringLiteral("×6"), this, Button::Kind::Tile);
     m_boost->setCheckable(true);
-    m_boost->setToolTip(tr("Everything six times louder, and crackling"));
+    m_boost->setToolTip(tr("Everything six times louder: the sounds and the programs on the air"));
     m_boost->setIcon(Icon::Nuke);
     connect(m_boost, &QAbstractButton::toggled, this, &PlayerBar::boostToggled);
 
@@ -231,6 +243,7 @@ PlayerBar::PlayerBar(QWidget *parent)
     connect(m_add, &QAbstractButton::clicked, this, &PlayerBar::addRequested);
 
     m_voices = new Voices(this);
+    m_lamps = new Equalizer(Equalizer::Kind::Strip, this);
 
     m_edit = new QLineEdit(this);
     m_edit->hide();
@@ -389,16 +402,32 @@ void PlayerBar::arrange()
         m_add->setGeometry(width() - 16 - wide, top, wide, kButton);
         right = m_add->x() - 14;
     }
-    // What else is sounding goes into the middle, and only a wide window has one.
+    // Only a wide window has a middle: there the sound is to be seen, and as soon
+    // as there are several, which they are. In a window as wide as the screen
+    // most of the bar used to be empty.
     const int left = m_loop->geometry().right() + 15;
     const int copies = m_voices->all.isEmpty() ? 0 : m_voices->all.first().copies;
     const bool several = m_voices->all.size() > 1 || copies > 1;
-    m_voices->setVisible(several && right - left > 620);
-    if (m_voices->isVisibleTo(this)) {
+    const bool roomy = right - left > 620;
+    int lamps = 0;
+    if (roomy) {
         const int name = std::clamp((right - left) / 3, 240, 360);
-        m_voices->setGeometry(left + name + 16, top, right - left - name - 24, kButton);
+        const int from = left + name + 16;
+        const int middle = right - 8 - from;
+        lamps = middle;
+        if (several) {
+            const int chips = std::min(m_voices->wanted(), middle * 3 / 5);
+            lamps = middle - chips - 14;
+            if (lamps < 180) {
+                lamps = 0;
+            }
+            m_voices->setGeometry(from, top, lamps ? chips : middle, kButton);
+        }
+        m_lamps->setGeometry(from + middle - lamps, top, lamps, kButton);
         right = left + name;
     }
+    m_voices->setVisible(roomy && several);
+    m_lamps->setVisible(lamps > 0);
     m_nameRight = right;
     if (m_edit->isVisible()) {
         m_edit->setGeometry(nameRect().adjusted(-10, 2, 0, 8));
@@ -434,9 +463,9 @@ void PlayerBar::paintEvent(QPaintEvent *)
         const QString text = m_shown.source == Source::Nothing
             ? tr("Press a sound to see it here, press it twice to play it") : m_shown.name;
         if (m_shown.source == Source::Nothing) {
+            // In two lines if it has to be.
             painter.setFont(Theme::text(16));
-            painter.drawText(name.adjusted(0, 0, 0, 20), Qt::AlignLeft | Qt::AlignVCenter,
-                             painter.fontMetrics().elidedText(text, Qt::ElideRight, name.width()));
+            painter.drawText(name.adjusted(0, 0, 0, 20), int(Qt::AlignLeft | Qt::AlignVCenter) | Qt::TextWordWrap, text);
         } else {
             painter.drawText(name, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
                              QFontMetrics(font).elidedText(text, Qt::ElideRight, name.width()));

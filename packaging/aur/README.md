@@ -3,7 +3,7 @@
 | Folder | What it builds | Needs |
 |---|---|---|
 | `pipecast-git` | Whatever is on `main` right now | Nothing, it can be published as it is |
-| `pipecast` | A release | The tag `v0.1.0` on GitHub |
+| `pipecast` | A release | The tag `v1.0.0` on GitHub |
 
 ## Publishing to the AUR
 
@@ -27,7 +27,7 @@ The address in a commit is there for everybody to see, hence the third line.
 
 1. The version stands in `CMakeLists.txt`, in `data/io.github.pipecast.metainfo.xml`
    and in `pipecast/PKGBUILD`.
-2. `git tag v0.1.0 && git push origin v0.1.0`, and a release on GitHub from it:
+2. `git tag v1.0.0 && git push origin v1.0.0`, and a release on GitHub from it:
    that is where the running program looks for updates.
 3. In `packaging/aur/pipecast`: `updpkgsums && makepkg --printsrcinfo > .SRCINFO`.
 

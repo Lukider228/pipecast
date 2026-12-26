@@ -19,6 +19,7 @@ namespace sp {
 /// rectangle, and they have to stay the same one.
 namespace Draw {
 void round(QPainter &painter, const QRectF &rect, qreal radius, const QColor &fill);
+void round(QPainter &painter, const QRectF &rect, qreal radius, const QBrush &fill);
 void outline(QPainter &painter, const QRectF &rect, qreal radius, const QColor &color,
              qreal width = 1);
 /// The ring around whatever the keyboard is on.
@@ -51,10 +52,13 @@ public:
     Button(Icon icon, const QString &tip, QWidget *parent = nullptr, Kind kind = Kind::Quiet);
 
     void setKind(Kind kind);
+    /// It stands on a card and not in the window. A card may be of the very colour
+    /// of a tile, and a button on it looked like words with nothing around them.
+    void setOnCard();
     void setIcon(Icon icon);
     void setHeight(int px);
     void setPixelSize(int px);
-    /// What it is filled with while it is switched on.
+    /// What it is filled with while it is switched on, if not with the accent.
     void setCheckedColors(const std::function<QColor()> &fill, const std::function<QColor()> &ink);
 
     QSize sizeHint() const override;
@@ -72,6 +76,7 @@ private:
     void init();
 
     Kind                m_kind;
+    bool                m_onCard = false;
     std::optional<Icon> m_icon;
     int                 m_height = 40;
     int                 m_px = 16;
@@ -233,8 +238,6 @@ public:
     explicit KeyButton(QWidget *parent = nullptr);
     /// The key's name, or nothing if there is none.
     void setKey(const QString &key);
-    void setWaiting(bool waiting);
-    bool isWaiting() const { return m_waiting; }
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override { return sizeHint(); }
 
@@ -247,7 +250,6 @@ private:
     QString caption() const;
 
     QString m_key;
-    bool    m_waiting = false;
     Motion  m_hover{this};
 };
 
@@ -289,8 +291,6 @@ public:
 
     void say(const QString &text);
     void say(const QString &text, const QString &action, const std::function<void()> &act);
-    /// Stays until dismissed: for something that waits for an answer.
-    void ask(const QString &text, const QString &action, const std::function<void()> &act);
     void dismiss();
     QString message() const { return isVisible() ? m_text : QString(); }
 
@@ -302,8 +302,7 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
-    void open(const QString &text, const QString &action, const std::function<void()> &act,
-              bool stays);
+    void open(const QString &text, const QString &action, const std::function<void()> &act);
     void place();
 
     QString  m_text;

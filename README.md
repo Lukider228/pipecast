@@ -21,7 +21,7 @@ which programs go on the air and which do not.
 - **Speech**: type a phrase, and it is said into the microphone.
 - **The relay**: music or a game into the conversation, without an echo.
 - **Marks**, so a long track begins where it should.
-- Twelve themes, an accent and an icon of any colour. Nothing in the
+- Fifteen themes, an accent and an icon of any colour. Nothing in the
   background: about 0.2 % of one core while nothing plays.
 
 ## Why the microphone does not drop out
@@ -31,7 +31,7 @@ difference from what I used before.
 
 Soundux creates and removes PipeWire virtual devices on the fly. While the
 program is alive the device is there; the program restarts and the device
-disappears for a second — and a client that was holding it open has lost its
+disappears for a second, and a client that was holding it open has lost its
 input until you log back in.
 
 Here the device is created not by the application but by a separate systemd
@@ -40,14 +40,14 @@ only connects its playback stream to it: close it, crash it, rebuild it,
 rename it, and the microphone is still in place with your voice going
 through it.
 
-A second service hooks the live voice in. If the source disappears — because
-EasyEffects restarted, say — the bridge deliberately fails instead of
+A second service hooks the live voice in. If the source disappears (because
+EasyEffects restarted, say), the bridge deliberately fails instead of
 grabbing the first device it can find, and systemd brings it back up. It
 waits for the source to return on its own, with no human involved.
 
 PipeWire is not restarted during installation. That matters more than it
 sounds: the first version put a config into `pipewire.conf.d` and restarted
-the audio server — which brought EasyEffects down, and the microphone died
+the audio server. That brought EasyEffects down, and the microphone died
 silently until the people on the other end mentioned it.
 
 ## Installing
@@ -118,6 +118,20 @@ a game.
 To check that everything came up: `./scripts/install-virtual-mic.sh
 --status`. To remove: `--uninstall` on either script.
 
+### Updating
+
+**Settings → Program → Check for updates** tells whether there is a new version.
+The program does not go online for that by itself. The rest depends on how it was
+installed:
+
+| Installed | Brought up to date with |
+|---|---|
+| with `paru` | `paru -Sy --pkgbuilds && paru -S --pkgbuilds pipecast-git` |
+| with `makepkg`, in the same folder | `git pull && makepkg -si` |
+| without a package, in the folder with the source | `git pull && ./scripts/install.sh` |
+
+The sounds, the settings and the virtual microphone stay as they were.
+
 ## Using it
 
 The sounds folder is set in the settings. The folders inside it become
@@ -138,7 +152,7 @@ that stands in a panel at the right.
 **One at a time or overlapping** is chosen in the settings. Overlapping means
 the same sound too: pressed three times, it is heard three times, and its tile
 says ×3. What is sounding is listed at the bottom of a wide window, and any of
-it can be stopped apart.
+it can be stopped apart. A coloured equaliser moves beside it.
 
 The **timeline** draws the real loudness of the recording: where it is loud
 and where there is next to nothing. Click on it or drag along it while the
@@ -152,6 +166,13 @@ with the mouse; their name and the rest are under the right button.
 Both sounds and categories can be **dragged**, and the order is saved. A sound
 dropped on a category moves into it.
 
+Its **picture** comes out of the file itself if there is one in it, like the cover
+of a song. Another one can be found on Tenor, taken from the computer, or dropped
+on the tile straight from a file manager. Only still pictures are used. Tenor gets
+the words in the search field, and the name of the sound stands there to begin
+with; that request goes out when you open the choice of a picture and at no other
+time.
+
 The **search** does not have to be opened: just start typing. It looks in every
 category and understands words typed in the wrong keyboard layout.
 
@@ -162,16 +183,27 @@ The link icon divides it in two: "they hear" and "I hear".
 The **colour of a category** is chosen by pressing its coloured square.
 
 **Themes** are in **Settings → Look**, together with the accent and the colour
-of the icon. The two are apart: a green window may have a pink icon.
+of the icon. The two are apart: a green window may have a pink icon. The black
+and gold one is after [Lboard](https://github.com/Lukider228/Lboard), a keyboard
+by the same author.
 
-![Twelve themes, the accent and the colour of the icon](data/screenshots/settings.png)
+![One window in five of the fifteen themes](data/screenshots/themes.png)
 
 The **×6** button multiplies the volume by six, and everything that does not fit
-is clipped by the limiter. The result is not "louder", it is dirty overdrive.
-It is not kept between runs — that sort of thing gets switched on and
-forgotten. While it is on, nobody will overlook it:
+is clipped by the limiter. The result is not "louder", it is dirty overdrive. It
+multiplies honestly: a sound at 4 % becomes one at 24 %, and one that is turned off
+stays off. You hear what the others hear, unless you have set the two volumes apart
+with the link.
+It is not kept between runs: that sort of thing gets switched on and
+forgotten. It drives the programs on the air as well as the sounds, and while it
+is on, nobody will overlook it:
 
 ![The window with the ×6 button pressed](data/screenshots/overdrive.png)
+
+**Together with the system** Pipecast starts if that is switched on in
+**Settings → Program**: without a window, in the tray, and the keys work from the
+beginning. It is an ordinary autostart entry and can be seen in the settings of
+the desktop too.
 
 ### Hotkeys
 
@@ -191,7 +223,7 @@ sudo ./scripts/install-hotkeyd.sh
 **The keys keep typing.** A key bound to "stop all sounds" fires the action
 *and* still types its character, in any window. That is the whole reason the
 service exists: a Wayland compositor, when it takes a global shortcut, keeps
-the key for itself — bind Num 0 through the portal and the zero stops typing
+the key for itself. Bind Num 0 through the portal and the zero stops typing
 anywhere in the system. That has already cost three keys once.
 
 The service reads `/dev/input`, which is access to everything you type, so
@@ -202,7 +234,7 @@ you assigned yourself, and it only talks to the user it was installed for.
 
 Without the service the program works as before, just without pass-through
 keys. A sound gets its key from its menu or in **Settings → Keys**: press the
-one you want. If it belonged to another sound, the program says to which, and
+one you want, or Esc to leave it. If it belonged to another sound, the program says to which, and
 lets you take it back.
 
 ## The relay
@@ -212,7 +244,7 @@ The program's second half, on the **On air** page.
 It sends the audio of applications into the microphone by splitting their
 streams: an application keeps playing to the speakers while a copy goes to
 the broadcast bus at the same time. That is the only way anyone can be
-excluded — in the monitor of the system output everything is already mixed,
+excluded: in the monitor of the system output everything is already mixed,
 and Discord cannot be subtracted back out of it.
 
 The page lists what is playing now, and every program has one switch: while it
@@ -220,12 +252,15 @@ is on, they hear it. Discord must stay off, or the people you are talking to
 would hear themselves; its row says so. After Pipecast starts everything is
 off, whatever was on the last time, so it never begins broadcasting by itself.
 
-The volume of the programs has a control of its own and depends on neither the
-system volume nor the application's. "The same as in the speakers" cannot be
-reproduced technically: PipeWire applies an application's volume at the
-sink's input, while the links are taken from the output — that is, before
-the control. The default was chosen by ear so that the other end hears
-roughly what you do.
+At 100 % a program is heard exactly as it leaves for your headphones; that has
+been measured. Turn it down, in the program itself or in the mixer, and it becomes
+quieter for them as well. The volume of the system does not affect them: it is
+applied after that.
+
+What goes out is seen on the equaliser of the same page. It draws the real sound,
+after its volume, and runs only while somebody is looking.
+
+![The relay with a browser on the air](data/screenshots/relay.png)
 
 ## What is inside
 
@@ -235,25 +270,30 @@ realtime thread contains not a single allocation, no mutexes and no disk
 access: commands arrive through a lock-free queue, and voices that have
 finished travel back to an ordinary thread to be disposed of.
 
-Audio is decoded into memory in full, but can be played at once — the voice
+Audio is decoded into memory in full, but can be played at once: the voice
 starts when the first frames are ready and the rest streams in behind it. An
 hour-long mix takes about 700 MB and starts within a millisecond; the
 buffers are deliberately not zeroed on allocation, because zeroing 700 MB is
-a quarter of a second of delay between the press and the sound.
+a quarter of a second of delay between the press and the sound. It stays in
+memory only while it is playing or selected, and gives it back right after.
+Only the short sounds are kept for later, and in the tray the program takes
+about 40 MB of its own.
 
 The graph of the audio system is mirrored through libpipewire's registry:
 the system reports a node, a port or a link appearing or disappearing, and
 nothing runs when nothing happens. There are no background timers, no
-polling and no spawned processes — at idle the program takes about 0.2 % of
-one core, and a little over one with a sound playing and the window open. The
-links for the broadcast are created through the library
-directly rather than by running `pw-link`.
+polling and no spawned processes. At idle the program takes about 0.2 % of
+one core, and two to six with a sound playing and the window open, depending on
+the window and the monitor. The
+links for the broadcast are created through the library directly rather than
+by running `pw-link`.
 
 The tile grid is written by hand rather than on `QListView`: in icon mode
 that one can neither drag a tile along with the cursor nor part to make room
 for it. The rest of the interface is drawn by the program as well, so it looks
 the same on any desktop. The animations follow Plasma's setting: switched off there,
-they are off here.
+they are off here. They run at the pace of the monitor: a hundred frames a second on
+one of a hundred hertz.
 
 The waves on the tiles and the loudness of the recordings are worked out once
 per file, in the background, and kept in `~/.cache/pipecast`. Loudness is
@@ -304,7 +344,7 @@ The links in the graph:
 pw-link -l | grep pipecast
 ```
 
-The engine on its own, without the interface — it prints whether the streams
+The engine on its own, without the interface. It prints whether the streams
 connected and how fast the decoder outruns playback:
 
 ```bash

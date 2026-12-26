@@ -77,7 +77,8 @@ public:
     /// Memory footprint — for DecodeManager's budget accounting.
     size_t memoryBytes() const
     {
-        return m_sampleCapacity * sizeof(int16_t) + m_peakCapacity * sizeof(Peak);
+        return m_sampleCapacity.load(std::memory_order_relaxed) * sizeof(int16_t)
+             + m_peakCapacity.load(std::memory_order_relaxed) * sizeof(Peak);
     }
 
 private:
@@ -87,8 +88,8 @@ private:
     std::unique_ptr<int16_t[]> m_samples;
     std::unique_ptr<Peak[]>    m_peaks;
 
-    size_t m_sampleCapacity = 0;
-    size_t m_peakCapacity   = 0;
+    std::atomic<size_t> m_sampleCapacity{0};
+    std::atomic<size_t> m_peakCapacity{0};
 
     std::atomic<int64_t> m_totalFrames{0};
     std::atomic<int64_t> m_availableFrames{0};

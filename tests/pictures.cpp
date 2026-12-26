@@ -7,20 +7,27 @@
 
 #include "support.h"
 
+#include "audio/BroadcastRouter.h"
 #include "audio/WaveCache.h"
 #include "input/KeyNames.h"
 #include "ui/CatalogPage.h"
 #include "ui/ColourPicker.h"
 #include "ui/Controls.h"
 #include "ui/MasterVolume.h"
+#include "ui/PicturePicker.h"
 #include "ui/SearchField.h"
 #include "ui/SettingsPage.h"
 #include "ui/Sidebar.h"
+#include "ui/SoundPanel.h"
 #include "ui/SpeechPage.h"
 
 #include <QAbstractItemView>
+#include <QLinearGradient>
 #include <QMessageBox>
+#include <QPainter>
+#include <QPainterPath>
 #include <QProcess>
+#include <QScrollArea>
 #include <QTranslator>
 
 using namespace sp;
@@ -29,7 +36,12 @@ class Pictures : public QObject {
     Q_OBJECT
 
     using Shape = std::function<double(double)>;
-    static double noise(double t) { return std::sin(t * 9181.7) * std::sin(t * 4781.3 + 1); }
+    /// Something at every pitch, or the equaliser would have nothing to show.
+    static double noise(double t)
+    {
+        const double hiss = std::sin(t * 48000 * 12.9898) * 43758.5453;
+        return 0.55 * std::sin(t * 9181.7) * std::sin(t * 4781.3 + 1) + 0.45 * ((hiss - std::floor(hiss)) * 2 - 1);
+    }
     static Shape beats(double rate, double decay, double loud)
     {
         return [=](double t) { return loud * std::exp(-decay * std::fmod(t * rate, 1.0)) * noise(t); };
@@ -40,6 +52,39 @@ class Pictures : public QObject {
             const double word = std::max(0.0, std::sin(t * 3.1 + seed)) * std::abs(std::sin(t * 11 + seed * 2));
             return loud * (t > 15 ? 1.0 : 0.45) * word * noise(t);
         };
+    }
+
+    /// A tune of our own with something in it at every pitch: a kick, a bass,
+    /// chords, a run of high notes, cymbals.
+    static double tune(double t)
+    {
+        const auto wave = [](double pitch, double at, int harmonics) {
+            double sum = 0;
+            for (int k = 1; k <= harmonics; ++k) {
+                sum += std::sin(2 * M_PI * pitch * k * at) / k;
+            }
+            return sum;
+        };
+        const double beat = t * 124 / 60;
+        const double inBeat = std::fmod(beat, 1.0) * 60 / 124;
+        const int bar = int(beat / 4) % 4;
+        const double root = std::array{55.0, 65.41, 49.0, 73.42}[size_t(bar)];
+        const double hiss = std::sin(t * 48000 * 12.9898) * 43758.5453;
+        const double noise = (hiss - std::floor(hiss)) * 2 - 1;
+        const double duck = 1 - 0.7 * std::exp(-inBeat * 9);
+        double sum = 0.75 * std::sin(2 * M_PI * (48 * inBeat + 3 * (1 - std::exp(-inBeat * 32)))) * std::exp(-inBeat * 7);
+        sum += 0.20 * duck * wave(root, t, 9);
+        for (const double third : {4.0, 4.8, 6.0}) {
+            sum += 0.05 * duck * wave(root * third, t, 12);
+        }
+        const double sixteenth = std::fmod(beat * 4, 1.0);
+        sum += 0.09 * std::exp(-sixteenth * 3) * wave(root * std::array{8.0, 12.0, 16.0, 19.2}[size_t(int(beat * 4) % 4)], t, 6);
+        const double eighth = std::fmod(beat * 2 + 1, 2.0);
+        sum += 0.16 * noise * std::exp(-eighth * 9);
+        if (int(beat) % 2) {
+            sum += 0.3 * noise * std::exp(-inBeat * 16);
+        }
+        return sum * 0.8;
     }
 
     static void makeSounds(App &a)
@@ -107,21 +152,24 @@ private Q_SLOTS:
     void showcase()
     {
         NEEDS_SOUND;
+        // PIPECAST_LOOK: the same pictures in another theme, with its name before theirs.
+        const QString look = qEnvironmentVariable("PIPECAST_LOOK");
+        Theme::set(look);
         FakeKeyService keys;
         App app(true, [](App &a) {
-            const auto make = [&a](const char *name, int ms, const Shape &shape) {
-                writeWav(a.file(name), ms, shape, 8000);
+            const auto make = [&a](const char *name, int ms, const Shape &shape, int rate = 8000) {
+                writeWav(a.file(name), ms, shape, rate);
             };
             for (const char *folder : {"Games", "Memes", "Music", "Voices"}) {
                 QDir(a.dir.path()).mkdir(QLatin1String(folder));
             }
             make("Air horn.wav", 2100, [](double t) { return 0.9 * (std::fmod(t, 0.7) < 0.5) * noise(t); });
-            make("Applause.wav", 9400, [](double t) { return 1.1 * std::min(1.0, t) * std::exp(-0.18 * t) * noise(t); });
+            make("Applause.wav", 9400, [](double t) { return 1.1 * std::min(1.0, t) * std::exp(-0.18 * t) * noise(t); }, kSampleRate);
             make("Boing.wav", 1300, beats(0.8, 4, 0.9));
             make("Bruh.wav", 900, speech(1, 1.6));
             make("Church bell.wav", 14000, beats(0.4, 2.2, 1.1));
             make("Crickets.wav", 12600, beats(3.2, 5, 0.5));
-            make("Dial-up modem.wav", 27000, [](double t) { return (0.35 + 0.5 * std::abs(std::sin(t * 0.7))) * noise(t); });
+            make("Dial-up modem.wav", 27000, [](double t) { return (0.35 + 0.5 * std::abs(std::sin(t * 0.7))) * noise(t); }, kSampleRate);
             make("Drum roll.wav", 5200, [](double t) { return std::min(1.3, 0.2 + t * 0.24) * noise(t); });
             make("Evil laugh.wav", 4300, speech(0.6, 1.8));
             make("Foghorn.wav", 7700, [](double t) { return 1.2 * std::max(0.0, std::sin(t * 1.3)) * noise(t); });
@@ -130,9 +178,9 @@ private Q_SLOTS:
             make("Rimshot.wav", 1900, beats(2.1, 7, 1.2));
             make("Rooster.wav", 2600, speech(2.2, 1.5));
             make("Sad trombone.wav", 4100, [](double t) { return 1.1 * std::abs(std::sin(t * 3.0)) * std::exp(-0.12 * t) * noise(t); });
-            make("Siren.wav", 15500, [](double t) { return 0.8 * std::max(0.0, std::sin(t * 1.55)) * noise(t); });
+            make("Siren.wav", 15500, [](double t) { return 0.8 * std::max(0.0, std::sin(t * 1.55)) * noise(t); }, kSampleRate);
             make("Tarzan yell.wav", 5600, speech(0.2, 1.4));
-            make("Vine boom.wav", 1500, beats(0.5, 5, 1.6));
+            make("Vine boom.wav", 1500, beats(0.5, 5, 1.6), kSampleRate);
             make("Wilhelm scream.wav", 1200, speech(1.1, 1.9));
             make("Wolf howl.wav", 6300, [](double t) { return 1.2 * std::sin(std::min(M_PI, t * 0.55)) * noise(t); });
             for (const char *other : {"Games/Game over.wav", "Memes/Nope.wav", "Music/Lo-fi loop.wav", "Voices/Hello there.wav"}) {
@@ -149,7 +197,8 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(!app.find<WaveCache>()->isBusy(), 25000);
         const auto shot = [&](const char *name) {
             QCoreApplication::processEvents();
-            QVERIFY(app.window->grab().save(m_out + QLatin1Char('/') + QLatin1String(name) + QStringLiteral(".png")));
+            QVERIFY(app.window->grab().save(m_out + QLatin1Char('/') + (look.isEmpty() ? look : look + QLatin1Char('-'))
+                                            + QLatin1String(name) + QStringLiteral(".png")));
         };
         const QString siren = app.file("Siren.wav");
         app.library.find(siren)->setGain(0.7f);
@@ -166,6 +215,37 @@ private Q_SLOTS:
         shot("rows");
         app.grid()->setStyle(SoundGrid::Style::Tiles);
         app.player()->stopAll();
+        if (look.isEmpty()) {
+            // One window in several themes at once. Everything stands still in the
+            // meantime, or the pieces would not fit together.
+            app.player()->play(app.file("Church bell.wav"), 6000);
+            app.player()->play(app.file("Foghorn.wav"), 3000);
+            app.player()->play(app.file("Sad trombone.wav"), 1500);
+            app.player()->play(siren, 8200);
+            QTest::qWait(450);
+            app.player()->togglePauseAll();
+            QTest::qWait(700);
+            QImage all(app.window->size(), QImage::Format_RGB32);
+            const QStringList ids = {"pine", "lboard", "neon", "blurple", "lavender"};
+            for (qsizetype i = 0; i < ids.size(); ++i) {
+                Theme::set(ids.at(i));
+                Theme::apply(*qApp);
+                QTest::qWait(400);
+                const qreal wide = qreal(all.width()) / qreal(ids.size());
+                const auto edge = [&](qsizetype at) { return at == 0 ? -200.0 : at == ids.size() ? all.width() + 200.0 : wide * qreal(at); };
+                QPainterPath piece;
+                piece.addPolygon(QPolygonF({{edge(i) + 90, 0}, {edge(i + 1) + 90, 0},
+                                            {edge(i + 1) - 90, qreal(all.height())}, {edge(i) - 90, qreal(all.height())}}));
+                QPainter painter(&all);
+                painter.setRenderHint(QPainter::Antialiasing);
+                painter.setClipPath(piece);
+                painter.drawPixmap(0, 0, app.window->grab());
+            }
+            QVERIFY(all.save(m_out + QStringLiteral("/themes.png")));
+            Theme::set({});
+            Theme::apply(*qApp);
+            app.player()->stopAll();
+        }
         app.player()->play(app.file("Dial-up modem.wav"), 12000);
         for (QAbstractButton *b : app.window->findChildren<QAbstractButton *>()) {
             if (b->text() == QStringLiteral("×6")) {
@@ -177,6 +257,20 @@ private Q_SLOTS:
         }
         app.player()->stopAll();
         QTest::qWait(700);
+        QTemporaryDir elsewhere;
+        const QString music = elsewhere.filePath(QStringLiteral("tune.wav"));
+        writeWav(music, 8000, &Pictures::tune);
+        QProcess program;
+        program.start(QStringLiteral("pw-play"),
+                      {QStringLiteral("-P"), QStringLiteral("{ application.name = Firefox }"), music});
+        app.window->openPlace(Place::Air);
+        QTest::qWait(700);
+        app.find<BroadcastRouter>()->setOnAir(QStringLiteral("Firefox"), true);
+        QTest::qWait(1650);
+        shot("relay");
+        app.find<BroadcastRouter>()->setOnAir(QStringLiteral("Firefox"), false);
+        program.terminate();
+        program.waitForFinished(1000);
         app.window->resize(1200, 760);
         app.window->openPlace(Place::Settings);
         app.find<SettingsPage>()->openSection(SettingsPage::Looks);
@@ -187,7 +281,7 @@ private Q_SLOTS:
     void take_data()
     {
         QTest::addColumn<QString>("what");
-        for (const char *what : {"sounds", "places", "looks", "shapes", "menus", "catalog", "motion", "site", "overdrive", "screen"}) {
+        for (const char *what : {"sounds", "places", "looks", "shapes", "menus", "catalog", "motion", "site", "overdrive", "screen", "picker"}) {
             QTest::newRow(what) << QString::fromLatin1(what);
         }
     }
@@ -200,6 +294,7 @@ private Q_SLOTS:
         QIcon::setThemeSearchPaths({QStringLiteral("/usr/share/icons")});
         QIcon::setThemeName(QStringLiteral("breeze-dark"));
         QIcon::setFallbackThemeName(QStringLiteral("hicolor"));
+        Theme::set(qEnvironmentVariable("PIPECAST_LOOK"));
         FakeKeyService keys;
         App app(true, &Pictures::makeSounds);
         app.window->findChild<QWidget *>(QStringLiteral("trouble"))->hide();
@@ -249,19 +344,21 @@ private Q_SLOTS:
             for (const char *phrase : {"привет", "я на минуту отойду, скоро вернусь", "gg wp"}) {
                 Q_EMIT app.find<SpeechPage>()->findChild<QLineEdit *>()->setText(QString::fromUtf8(phrase));
                 QTest::keyClick(app.find<SpeechPage>()->findChild<QLineEdit *>(), Qt::Key_Return);
-                QTest::qWait(250);
+                QTest::qWait(150);
             }
             shot("2-speech");
             app.player()->stopAll();
 
             // Two programs that sound, in this silent PipeWire of ours.
+            QTemporaryDir elsewhere;
+            const QString music = elsewhere.filePath(QStringLiteral("tune.wav"));
+            writeWav(music, 16000, &Pictures::tune);
             QProcess programs[2];
             const char *names[2] = {"Firefox", "Discord"};
             for (int i = 0; i < 2; ++i) {
                 programs[i].start(QStringLiteral("pw-play"),
                     {QStringLiteral("-P"), QStringLiteral("{ application.name = %1 application.process.binary = %2 }")
-                         .arg(QLatin1String(names[i]), QString::fromLatin1(names[i]).toLower()),
-                     path("music/Betrayal")});
+                         .arg(QLatin1String(names[i]), QString::fromLatin1(names[i]).toLower()), music});
             }
             app.window->openPlace(Place::Air);
             QTest::qWait(900);
@@ -271,8 +368,24 @@ private Q_SLOTS:
                     b->click();
                 }
             }
-            QTest::qWait(2500);
+            QTest::qWait(1500);
             shot("2-air");
+            app.window->resize(1920, 1040);
+            QTest::qWait(500);
+            shot("2-air-screen");
+            app.window->resize(430, 700);
+            QTest::qWait(400);
+            shot("2-air-narrow");
+            app.window->resize(880, 700);
+            for (QAbstractButton *b : app.window->findChildren<QAbstractButton *>()) {
+                if (b->text() == QStringLiteral("×6")) {
+                    b->click();
+                    QTest::qWait(1600);
+                    shot("2-air-overdrive");
+                    b->click();
+                    QTest::qWait(700);
+                }
+            }
             for (QProcess &p : programs) {
                 p.terminate();
                 p.waitForFinished(1000);
@@ -289,7 +402,36 @@ private Q_SLOTS:
                     app.window->resize(880, 700);
                 }
             }
+            app.find<SettingsPage>()->openSection(SettingsPage::Keys);
+            QTest::qWait(200);
+            for (QWidget *w : app.find<SettingsPage>()->findChildren<QWidget *>()) {
+                if (w->accessibleName() == QLatin1String("Num 3") && w->isVisible()) {
+                    App::press(w, {10, 10});
+                    break;
+                }
+            }
+            QTest::qWait(700);
+            shot("2-key-asked");
+            keys.say("LEARNED 73 0");
+            QTest::qWait(260);
+            shot("2-key-given");
+            QTest::qWait(900);
             app.find<SettingsPage>()->openSection(SettingsPage::Looks);
+            QTest::qWait(200);
+            for (QWidget *w : app.find<SettingsPage>()->findChildren<QWidget *>()) {
+                if (w->inherits("QAbstractButton") && w->width() == 64 && w->isVisible()
+                    && (w->accessibleName() == QLatin1String("Lavender") || w->accessibleName() == QStringLiteral("Лаванда"))) {
+                    App::press(w, {30, 30});
+                    break;
+                }
+            }
+            for (int frame = 0; frame < 5; ++frame) {
+                shot(QStringLiteral("2-wave-%1").arg(frame));
+                QTest::qWait(45);
+            }
+            QTest::qWait(700);
+            Theme::set({});
+            Theme::apply(*qApp);
             app.window->resize(1920, 1040);
             QTest::qWait(300);
             shot("2-settings-3-screen");
@@ -321,8 +463,13 @@ private Q_SLOTS:
                 }
                 QTest::qWait(400);
             };
+            app.tile(path("Тарзан"))->strike({30, 60});
             app.player()->play(path("Тарзан"));
             film("light");
+            app.settings.setSingleSoundMode(false);
+            app.tile(path("Тарзан"))->strikeKey();
+            app.player()->play(path("Тарзан"));
+            film("ripple");
             app.player()->stopAll();
             QTest::qWait(400);
             auto *side = app.find<Sidebar>();
@@ -368,6 +515,67 @@ private Q_SLOTS:
             QTRY_VERIFY_WITH_TIMEOUT(app.player()->isPlaying(), 5000);
             QTest::qWait(400);
             shot("8-site-playing");
+        } else if (what == QLatin1String("picker")) {
+            // Covers of their own, and the card where another one is chosen. The finds
+            // are plain colours, unless the real site may be asked.
+            std::unique_ptr<FakePictures> site;
+            if (qEnvironmentVariableIsSet("PIPECAST_ONLINE")) {
+                qunsetenv("PIPECAST_PICTURE_SITE");
+            } else {
+                site = std::make_unique<FakePictures>();
+            }
+            int number = 0;
+            for (const char *name : {"Vine boom", "Тарзан", "Trigger", "Монолог Сизифа-Прайма (Смерть)", "Всё на дно"}) {
+                QImage cover(640, 360, QImage::Format_RGB32);
+                QPainter painter(&cover);
+                QLinearGradient ground(0, 0, 640, 360);
+                ground.setColorAt(0, QColor::fromHsv(number * 67 % 360, 190, 210));
+                ground.setColorAt(1, QColor::fromHsv((number * 67 + 60) % 360, 220, 60));
+                painter.fillRect(cover.rect(), ground);
+                painter.setBrush(QColor(255, 255, 255, 60));
+                painter.setPen(Qt::NoPen);
+                painter.drawEllipse(QPoint(420, 160), 130, 130);
+                painter.end();
+                addCover(path(name), cover);
+                ++number;
+            }
+            app.library.rescan();
+            QTRY_VERIFY(app.tile(path("Vine boom"))->hasImage());
+            app.window->resize(1500, 900);
+            pick(path("Vine boom"));
+            QTest::qWait(500);
+            shot("11-covers");
+            Q_EMIT app.find<SoundPanel>()->pictureRequested();
+            QTest::qWait(site ? 900 : 4500);
+            shot("11-picker");
+            app.find<PicturePicker>()->dismiss();
+            // The first finds for a few more, as somebody would choose them.
+            int which = 0;
+            for (const char *name : {"Vine boom", "Bark fart", "Нет", "Эль Мачо!", "Chicken on tree screaming", "Fnaf 2 hallway"}) {
+                auto *picker = app.find<PicturePicker>();
+                picker->ask({path(name), QString::fromUtf8(name)});
+                QTest::qWait(site ? 500 : 2600);
+                const auto cells = picker->findChild<QScrollArea *>()->widget()->findChildren<QAbstractButton *>();
+                if (cells.size() > which) {
+                    cells.at(which)->click();
+                }
+                picker->dismiss();
+                which = (which + 1) % 4;
+            }
+            app.player()->play(path("Bark fart"));
+            QTest::qWait(700);
+            shot("11-chosen");
+            app.player()->stopAll();
+            app.window->resize(430, 620);
+            QTest::qWait(250);
+            app.find<PicturePicker>()->ask({path("Тарзан"), QStringLiteral("Тарзан"), true, false, true});
+            QTest::qWait(site ? 900 : 3500);
+            shot("11-picker-narrow");
+            app.find<PicturePicker>()->dismiss();
+            app.grid()->setStyle(SoundGrid::Style::Rows);
+            app.window->resize(1100, 760);
+            QTest::qWait(600);
+            shot("11-covers-rows");
         } else if (what == QLatin1String("looks")) {
             int number = 0;
             for (const Look &l : Theme::looks()) {
@@ -378,6 +586,17 @@ private Q_SLOTS:
                 shot(QStringLiteral("3-%1-%2").arg(++number).arg(QLatin1String(l.id)));
                 app.player()->stopAll();
             }
+            // The play of the light in a colour of one's own.
+            for (const char *accent : {"#FF72B0", "#58B4FF", "#E8E9EE", "#7A1020"}) {
+                Theme::set(QStringLiteral("lboard"));
+                Theme::setAccent(QColor(QLatin1String(accent)));
+                Theme::apply(*qApp);
+                app.player()->play(monologue, 20600);
+                QTest::qWait(350);
+                shot(QStringLiteral("3-lboard-%1").arg(QLatin1String(accent + 1)));
+                app.player()->stopAll();
+            }
+            Theme::setAccent({});
             Theme::set({});
             Theme::apply(*qApp);
         } else if (what == QLatin1String("overdrive")) {
@@ -417,6 +636,14 @@ private Q_SLOTS:
             QTest::qWait(500);
             shot("10-screen-rows");
             app.player()->stopAll();
+            app.grid()->setStyle(SoundGrid::Style::Tiles);
+            writeWav(path("Песенка"), 7000, &Pictures::tune);
+            app.library.rescan();
+            app.player()->play(path("Песенка"), 1500);
+            QTest::qWait(1100);
+            shot("10-screen-music");
+            app.player()->stopAll();
+            app.grid()->setStyle(SoundGrid::Style::Rows);
             app.window->resize(1280, 800);
             QTest::qWait(400);
             shot("10-laptop-rows");

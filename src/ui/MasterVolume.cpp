@@ -87,7 +87,10 @@ void MasterVolume::resizeEvent(QResizeEvent *) { arrange(); }
 
 void MasterVolume::arrange()
 {
-    m_link->move(width() - m_link->sizeHint().width() - 3, 0);
+    // In the lower line, which does not move: this stands at the foot of the
+    // sidebar and grows upwards. In the upper one the link jumped from under the
+    // mouse, and pressing it twice pressed something else.
+    m_link->move(width() - m_link->sizeHint().width() - 3, isDivided() ? kStep : 0);
     m_link->resize(m_link->sizeHint());
     const int wide = width() - kEdge * 2 - kValue;
     m_theirs->setGeometry(kEdge, kCaption, wide, kLine);

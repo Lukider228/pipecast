@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QBrush>
 #include <QColor>
 #include <QFont>
 #include <QList>
@@ -7,6 +8,7 @@
 #include <QString>
 
 #include <array>
+#include <functional>
 
 class QApplication;
 class QPainter;
@@ -48,6 +50,13 @@ struct Look {
 
     /// The categories, told apart by the colour of their waves.
     std::array<QColor, 8> hues;
+
+    /// What is filled with the accent may pass from one colour into another, from
+    /// left to right, as gold does in the light. Most looks have neither of the
+    /// two and are filled plainly.
+    QColor from{};
+    QColor to{};
+    bool   shines() const { return from.isValid(); }
 };
 
 namespace Theme {
@@ -56,6 +65,8 @@ const QList<Look> &looks();
 /// What everything is drawn with: the chosen look, with the chosen accent, or
 /// the nuclear one.
 const Look &now();
+/// The chosen look as it comes, whatever accent is in the place of its own.
+const Look &chosen();
 /// An unknown id silently means the usual look.
 void set(const QString &id);
 QString currentId();
@@ -65,8 +76,6 @@ QString usualId();
 /// look's back.
 void setAccent(const QColor &color);
 QColor chosenAccent();
-/// The accent the chosen theme comes with, whatever is in its place now.
-QColor themeAccent();
 /// The accent of the usual theme: the colour the program is shipped in.
 QColor usualAccent();
 /// The colour of the program's mark, apart from everything else. An invalid
@@ -79,6 +88,15 @@ QColor iconColour();
 /// was, it is red and black with the yellow of a warning sign.
 void setNuclear(bool on);
 bool nuclear();
+
+/// What is done to every colour of a fill: mixed into another one, or faded.
+using Turn = std::function<QColor(const QColor &)>;
+/// The accent as what to fill this place with. Everything that is filled with it
+/// asks here; a line or a word is drawn in `accent` itself.
+QBrush accentFill(const QRectF &where, const Turn &turn = {});
+QBrush accentFill(const Look &look, const QRectF &where, const Turn &turn = {});
+/// The ground of the program's mark.
+QBrush iconFill(const QRectF &where);
 
 /// Black or white, whichever can be read on this.
 QColor inkOn(const QColor &ground);
@@ -105,19 +123,24 @@ bool hasOwnFont();
 /// Style the application: the palette, the sheet for the ready-made controls,
 /// and the colour of the window's title bar.
 void apply(QApplication &app);
-/// Only repaint. For a colour that is still being dragged: the sheet is worked
-/// into every widget anew, and that is too much for every step of the mouse.
-void repaint();
+/// The same in two halves. The inside is the window itself, and it is quick:
+/// good for every step of a colour that is being dragged about. The outside is
+/// what other programs draw, the title bar, the icon in the task bar and in the
+/// tray. They have to be told, and not more often than they can follow.
+void applyInside(QApplication &app);
+void applyOutside(QApplication &app);
 
 QColor mix(const QColor &from, const QColor &to, qreal amount);
 QColor faded(const QColor &color, qreal alpha);
 
-/// Emits changed() after set(). A widget that keeps something drawn listens;
-/// everything else is simply repainted.
 class Notifier : public QObject {
     Q_OBJECT
 Q_SIGNALS:
+    /// The inside. A widget that keeps something drawn listens; everything else
+    /// is simply repainted.
     void changed();
+    /// The outside.
+    void changedOutside();
 };
 Notifier *notifier();
 

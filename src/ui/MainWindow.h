@@ -4,10 +4,10 @@
 #include "ui/PlayerBar.h"
 #include "ui/Sidebar.h"
 
-#include <QElapsedTimer>
 #include <QHash>
 #include <QMainWindow>
 #include <QStringList>
+#include <QTimer>
 
 #include <functional>
 
@@ -20,13 +20,16 @@ class AirPage;
 class AudioEngine;
 class BroadcastRouter;
 class CatalogPage;
+class CoverCache;
 class Choice;
 class DecodeManager;
 class Glow;
 class HazardTape;
 class HotkeyClient;
+class KeyPrompt;
 class MasterVolume;
 class PageStack;
+class PicturePicker;
 class PipeWireGraph;
 class SearchField;
 class Settings;
@@ -61,6 +64,9 @@ public:
     /// Bring the window up, wherever it is: in the tray, minimised, or behind
     /// others.
     void reveal();
+    /// Started together with the session: there is no window, and nothing is said
+    /// unless something is wrong.
+    void startInTray();
     /// End the program, as opposed to closing the window.
     void quit();
 
@@ -111,8 +117,16 @@ private:
     void removeSound(QString path);
     void changeSound(QString path, const std::function<void(Sound &)> &change);
     void setGain(QString path, int percent);
+    QString pictureOf(const Sound &sound) const;
+    void showPicture(const QString &path);
     void setPicture(QString path, const QString &file);
+    void clearPicture(QString path);
+    /// Chosen by hand once and not needed by any sound any more.
+    void letPictureGo(const QString &file);
     void choosePicture(QString path);
+    void pictureFromDisk(QString path);
+    bool takePicture(QString path, const QString &file);
+    QString pictureTargetAt(const QPoint &at) const;
     void showFile(QString path);
     void listenAlone(QString path);
     /// Wherever the name of the selected sound can be written over.
@@ -126,27 +140,36 @@ private:
     /// Decide what the timeline shows: a phrase or a preview while there is
     /// one, otherwise the selected sound.
     void refreshShown();
+    void fillTimeline();
     void refreshBar();
     void refreshPanel();
     void playShown();
+    void showSaying();
     void followPlayer();
 
     // --- menus, keys, messages ---
     /// At this point, or, for the button in the bar, ending at it.
     void openSoundMenu(QString path, const QPoint &globalPos, bool above = false);
     void openMarkMenu(int index, const QPoint &globalPos);
-    void askForKey(QString path);
+    void askForKeyOf(const QString &path);
+    /// For any action, which is called so.
+    void askForKey(const QString &action, const QString &name);
     void stopAskingForKey();
     QString keyOf(const QString &path) const;
     void applyKeys();
-    /// `finished`: false while a colour is still being dragged about.
-    void changeLook(const std::function<void()> &change, bool finished);
+    void showLook();
+    void showColours();
+    /// The title bar, the task bar, the tray.
+    void tellDesktop();
     void setOverdrive(bool on);
+    QList<QWidget *> moving() const;
+    void lightLamps();
     /// How loud it is just now, for what the window does under the overdrive.
     void burn(qreal level);
     void stopBurning();
     void checkForUpdates();
     void updateWatching();
+    void followFrames();
 
     Settings      *m_settings   = nullptr;
     SoundLibrary  *m_library    = nullptr;
@@ -157,6 +180,7 @@ private:
 
     Player          *m_player  = nullptr;
     WaveCache       *m_waves   = nullptr;
+    CoverCache      *m_covers  = nullptr;
     Speech          *m_speech  = nullptr;
     BroadcastRouter *m_router  = nullptr;
     /// Global keys. There is one mechanism: our own pipecast-hotkeyd service.
@@ -190,6 +214,8 @@ private:
     SettingsPage *m_settingsPage = nullptr;
     Timeline     *m_timeline = nullptr;
     PlayerBar    *m_bar = nullptr;
+    KeyPrompt    *m_prompt = nullptr;
+    PicturePicker *m_picker = nullptr;
     Toast        *m_toast = nullptr;
 
     /// By path, here and below. An index means a different sound after every
@@ -212,13 +238,19 @@ private:
     /// The arrows have been used since the last letter of the search.
     bool m_stepped = false;
 
-    /// The sound that is waiting for a key to be pressed.
+    /// The action that is waiting for a key to be pressed, and what it is called.
     QString m_wantsKey;
-    /// When a key was last given to something, see keyPressEvent().
-    QElapsedTimer m_keyGiven;
+    QString m_wantsName;
     /// Sounds that have just arrived and are to be levelled once measured.
     QStringList m_toLevel;
     QHash<QString, int> m_hues;
+    /// The theme that has been chosen, and where; the one that is shown may
+    /// still be on its way.
+    QString m_theme;
+    QPoint  m_themeFrom;
+    QTimer  m_lookRest;
+    QTimer  m_desktopRest;
+    bool    m_desktopLate = false;
     /// The window is closing for good rather than into the tray.
     bool m_quitting = false;
 };

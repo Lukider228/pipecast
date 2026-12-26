@@ -6,7 +6,6 @@
 #include <QApplication>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPixmapCache>
 #include <QPropertyAnimation>
 #include <QScrollBar>
 #include <QWheelEvent>
@@ -26,7 +25,6 @@ SoundGrid::SoundGrid(WaveCache *waves, QWidget *parent)
     : QScrollArea(parent)
     , m_waves(waves)
 {
-    QPixmapCache::setCacheLimit(std::max(QPixmapCache::cacheLimit(), 48 * 1024));
     setFrameShape(QFrame::NoFrame);
     setWidgetResizable(false);
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -321,7 +319,12 @@ void SoundGrid::updateDuration(const QString &path, qint64 ms)
 void SoundGrid::updateImage(const QString &path, const QString &imagePath)
 {
     if (SoundTile *tile = tileFor(path)) {
+        const bool had = tile->hasImage();
         tile->setImage(imagePath);
+        if (m_style == Style::Rows && had != tile->hasImage()) {
+            measureNames(); // it takes some of the room for the name
+            relayout(false);
+        }
     }
 }
 
@@ -530,6 +533,7 @@ bool SoundGrid::eventFilter(QObject *watched, QEvent *event)
         auto *mouse = static_cast<QMouseEvent *>(event);
         if (mouse->button() == Qt::LeftButton) {
             if (tile->toolAt(mouse->position().toPoint()) == SoundTile::Tool::None) {
+                tile->strike(mouse->position().toPoint());
                 Q_EMIT activated(tile->path());
             }
             return true;

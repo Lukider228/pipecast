@@ -41,15 +41,33 @@ qreal Motion::speed()
     return factor;
 }
 
+QSet<Motion *> &Motion::running()
+{
+    static QSet<Motion *> all;
+    return all;
+}
+
+void Motion::settleAll()
+{
+    const QSet<Motion *> moving = running(); // a copy: each takes itself out
+    for (Motion *motion : moving) {
+        motion->jump(motion->m_target);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Shared drawing
 // ---------------------------------------------------------------------------
 
 void Draw::round(QPainter &painter, const QRectF &rect, qreal radius, const QColor &fill)
 {
-    if (fill.alpha() == 0) {
-        return;
+    if (fill.alpha() != 0) {
+        round(painter, rect, radius, QBrush(fill));
     }
+}
+
+void Draw::round(QPainter &painter, const QRectF &rect, qreal radius, const QBrush &fill)
+{
     painter.setPen(Qt::NoPen);
     painter.setBrush(fill);
     painter.drawRoundedRect(rect, radius, radius);
@@ -198,6 +216,12 @@ void Button::setIcon(Icon icon)
 void Button::setHeight(int px) { m_height = px; updateGeometry(); }
 void Button::setPixelSize(int px) { m_px = px; updateGeometry(); }
 
+void Button::setOnCard()
+{
+    m_onCard = true;
+    update();
+}
+
 void Button::setCheckedColors(const std::function<QColor()> &fill,
                               const std::function<QColor()> &ink)
 {
@@ -240,11 +264,12 @@ void Button::paintEvent(QPaintEvent *)
     int weight = 500;
     switch (m_kind) {
     case Kind::Quiet:
-        fill = Theme::faded(l.tile, m_hover.value());
+        fill = Theme::faded(m_onCard ? l.hover : l.tile, m_hover.value());
         ink = Theme::mix(l.mute, l.text, m_hover.value());
         break;
     case Kind::Tile:
-        fill = Theme::mix(l.tile, l.hover, m_hover.value());
+        fill = m_onCard ? Theme::mix(l.hover, l.text, m_hover.value() * 0.1)
+                        : Theme::mix(l.tile, l.hover, m_hover.value());
         break;
     case Kind::Solid:
         fill = Theme::mix(l.accent, l.text, m_hover.value() * 0.18);
@@ -262,8 +287,9 @@ void Button::paintEvent(QPaintEvent *)
         weight = 600;
         break;
     }
+    const QColor idle = fill;
     if (m_on.value() > 0) {
-        fill = Theme::mix(fill, m_onFill ? m_onFill() : l.accent, m_on.value());
+        fill = Theme::mix(idle, m_onFill ? m_onFill() : l.accent, m_on.value());
         ink = Theme::mix(ink, m_onInk ? m_onInk() : l.ink, m_on.value());
     }
     if (!isEnabled()) {
@@ -274,7 +300,17 @@ void Button::paintEvent(QPaintEvent *)
     // A press is felt as the button giving way.
     const qreal in = m_press.value();
     const QRectF body = QRectF(rect()).adjusted(in, in, -in, -in);
-    Draw::round(painter, body, 7, fill);
+    if (isEnabled() && m_kind == Kind::Solid) {
+        Draw::round(painter, body, 7, Theme::accentFill(body, [&](const QColor &colour) {
+            return Theme::mix(colour, l.text, m_hover.value() * 0.18);
+        }));
+    } else if (isEnabled() && m_on.value() > 0 && !m_onFill) {
+        Draw::round(painter, body, 7, Theme::accentFill(body, [&](const QColor &colour) {
+            return Theme::mix(idle, colour, m_on.value());
+        }));
+    } else {
+        Draw::round(painter, body, 7, fill);
+    }
 
     const QFont font = Theme::text(m_px, weight);
     const int textWidth = text().isEmpty() ? 0 : QFontMetrics(font).horizontalAdvance(text());
@@ -316,7 +352,8 @@ void Switch::focusOutEvent(QFocusEvent *e) { m_ring = false; QAbstractButton::fo
 void Switch::paint(QPainter &painter, const QRectF &rect, qreal on, bool air)
 {
     const Look &l = Theme::now();
-    Draw::round(painter, rect, 6, Theme::mix(l.groove, air ? l.air : l.accent, on));
+    const auto over = [&](const QColor &colour) { return Theme::mix(l.groove, colour, on); };
+    Draw::round(painter, rect, 6, air ? QBrush(over(l.air)) : Theme::accentFill(rect, over));
     const qreal side = rect.height() - 6;
     const qreal x = rect.left() + 3 + (rect.width() - 6 - side) * on;
     Draw::round(painter, QRectF(x, rect.top() + 3, side, side), 4,
@@ -447,7 +484,7 @@ void Segmented::paintEvent(QPaintEvent *)
     Draw::round(painter, rect(), 8, l.side);
     Draw::outline(painter, rect(), 8, l.line);
     const QRectF lit(m_x.value(), 3, m_w.value(), 32);
-    Draw::round(painter, lit, 5, l.accent);
+    Draw::round(painter, lit, 5, Theme::accentFill(lit));
 
     painter.setFont(Theme::text(15, 500));
     for (int i = 0; i < m_options.size(); ++i) {
@@ -584,7 +621,8 @@ void Slider::paintEvent(QPaintEvent *)
     } else {
         QRectF done = track;
         done.setWidth(x);
-        Draw::round(painter, done, thick / 2, l.accent);
+        // Of the whole track: under the handle it is always the colour of the place.
+        Draw::round(painter, done, thick / 2, Theme::accentFill(track));
     }
     // The usual value: a notch, seen only where the handle is not.
     const qreal usual = xFor(m_usual);
@@ -766,20 +804,13 @@ KeyButton::KeyButton(QWidget *parent)
 
 QString KeyButton::caption() const
 {
-    return m_waiting ? tr("press a key…") : m_key.isEmpty() ? tr("none") : m_key;
+    return m_key.isEmpty() ? tr("none") : m_key;
 }
 
 void KeyButton::setKey(const QString &key)
 {
     m_key = key;
     setAccessibleName(caption());
-    updateGeometry();
-    update();
-}
-
-void KeyButton::setWaiting(bool waiting)
-{
-    m_waiting = waiting;
     updateGeometry();
     update();
 }
@@ -798,17 +829,17 @@ void KeyButton::paintEvent(QPaintEvent *)
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setOpacity(isEnabled() ? 1 : 0.5);
     const Look &l = Theme::now();
-    const QColor ink = m_waiting ? l.ink : m_key.isEmpty() ? l.mute : l.text;
+    const QColor ink = m_key.isEmpty() ? l.mute : l.text;
     const QRectF cap = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    Draw::round(painter, cap, 6, m_waiting ? l.accent : Theme::mix(l.ground, l.tile, m_hover.value()));
-    QPen pen(m_waiting ? l.accent : l.mute, 1);
-    if (m_key.isEmpty() && !m_waiting) {
+    Draw::round(painter, cap, 6, Theme::mix(l.ground, l.tile, m_hover.value()));
+    QPen pen(l.mute, 1);
+    if (m_key.isEmpty()) {
         pen.setStyle(Qt::DashLine);
     }
     painter.setPen(pen);
     painter.setBrush(Qt::NoBrush);
     painter.drawRoundedRect(cap, 6, 6);
-    if (!m_key.isEmpty() && !m_waiting) {
+    if (!m_key.isEmpty()) {
         painter.setPen(QPen(l.mute, 2.4, Qt::SolidLine, Qt::RoundCap));
         painter.drawLine(QPointF(5, height() - 2.4), QPointF(width() - 5, height() - 2.4));
     }
@@ -870,6 +901,7 @@ Toast::Toast(QWidget *parent)
     , m_button(new Button(QString(), this, Button::Kind::Tile))
     , m_timer(new QTimer(this))
 {
+    m_button->setOnCard();
     m_timer->setSingleShot(true);
     connect(m_timer, &QTimer::timeout, this, &Toast::dismiss);
     connect(m_button, &QAbstractButton::clicked, this, [this] {
@@ -884,20 +916,14 @@ Toast::Toast(QWidget *parent)
     hide();
 }
 
-void Toast::say(const QString &text) { open(text, {}, {}, false); }
+void Toast::say(const QString &text) { open(text, {}, {}); }
 
 void Toast::say(const QString &text, const QString &action, const std::function<void()> &act)
 {
-    open(text, action, act, false);
+    open(text, action, act);
 }
 
-void Toast::ask(const QString &text, const QString &action, const std::function<void()> &act)
-{
-    open(text, action, act, true);
-}
-
-void Toast::open(const QString &text, const QString &action, const std::function<void()> &act,
-                 bool stays)
+void Toast::open(const QString &text, const QString &action, const std::function<void()> &act)
 {
     m_text = text;
     m_act = act;
@@ -913,11 +939,8 @@ void Toast::open(const QString &text, const QString &action, const std::function
     m_show.to(1);
     place();
 
-    m_timer->stop();
-    if (!stays) {
-        // Long enough to read it and to decide whether to undo.
-        m_timer->start(int(std::max<qsizetype>(4500, 2500 + text.size() * 60)));
-    }
+    // Long enough to read it and to decide whether to undo.
+    m_timer->start(int(std::max<qsizetype>(4500, 2500 + text.size() * 60)));
 }
 
 void Toast::dismiss()

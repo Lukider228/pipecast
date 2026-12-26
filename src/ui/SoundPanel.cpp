@@ -1,10 +1,10 @@
 #include "ui/SoundPanel.h"
 
 #include "ui/Controls.h"
+#include "ui/Pictures.h"
 #include "ui/Theme.h"
 #include "ui/TimeFormat.h"
 
-#include <QImageReader>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMouseEvent>
@@ -24,6 +24,7 @@ SoundPanel::SoundPanel(QWidget *parent)
     : QWidget(parent)
 {
     setFixedWidth(kWidth);
+    setMouseTracking(true);
 
     m_rename = new Button(Icon::Pen, tr("Rename"), this);
     m_rename->setHeight(32);
@@ -57,7 +58,7 @@ SoundPanel::SoundPanel(QWidget *parent)
     m_noPicture = new Button(Icon::Close, tr("Take the picture away"), this);
     connect(m_noPicture, &QAbstractButton::clicked, this, &SoundPanel::pictureCleared);
     m_file = new Button(tr("Show the file"), this);
-    m_file->setIcon(Icon::Search);
+    m_file->setIcon(Icon::Folder);
     connect(m_file, &QAbstractButton::clicked, this, &SoundPanel::fileRequested);
     m_trash = new Button(Icon::Trash, tr("Move to the trash"), this, Button::Kind::Tile);
     connect(m_trash, &QAbstractButton::clicked, this, &SoundPanel::trashRequested);
@@ -66,6 +67,11 @@ SoundPanel::SoundPanel(QWidget *parent)
     m_edit->hide();
     m_edit->installEventFilter(this);
     m_edit->setAccessibleName(tr("The name of the sound"));
+    connect(&Pictures::shelf(), &Pictures::ready, this, [this](const QString &file) {
+        if (file == m_shown.imagePath) {
+            fetchPicture();
+        }
+    });
     present({});
 }
 
@@ -88,21 +94,13 @@ void SoundPanel::present(const Shown &shown)
         endRename(false);
     }
     if (before.imagePath != shown.imagePath) {
-        m_fitted = {};
-        QImageReader reader(shown.imagePath);
-        reader.setAutoTransform(true);
-        const QSize size = reader.size();
-        if (size.isValid() && std::max(size.width(), size.height()) > 900) {
-            reader.setScaledSize(size.scaled(900, 900, Qt::KeepAspectRatio));
-        }
-        m_picture = shown.imagePath.isEmpty() ? QPixmap() : QPixmap::fromImage(reader.read());
+        fetchPicture();
     }
     {
         const QSignalBlocker blocker(m_gain);
         m_gain->setValue(shown.gainPercent);
     }
     m_key->setKey(shown.key);
-    m_key->setWaiting(shown.waitingForKey);
     {
         const QSignalBlocker blocker(m_category);
         m_category->setCurrentIndex(m_category->findText(shown.category));
@@ -124,6 +122,12 @@ void SoundPanel::present(const Shown &shown)
 
 // ---------------------------------------------------------------------------
 
+void SoundPanel::fetchPicture()
+{
+    m_picture = Pictures::shelf().get(m_shown.imagePath, cover().size() * devicePixelRatioF());
+    update(cover());
+}
+
 QRect SoundPanel::cover() const { return {kEdge, 16, width() - kEdge * 2, kCover}; }
 
 QRect SoundPanel::nameRect() const
@@ -137,13 +141,15 @@ void SoundPanel::arrange()
 {
     const int wide = width() - kEdge * 2;
     const int right = width() - kEdge;
-    // One line of the name or two: what follows moves up to it.
+    // The name has room for two lines whether it takes them or not. What follows
+    // used to move up to a short one, and from sound to sound everything below
+    // went up and down under the hand.
     const QRect name = nameRect();
     const int lines = QFontMetrics(Theme::title(22)).boundingRect(
         QRect(0, 0, name.width(), 200), Qt::TextWordWrap | Qt::TextWrapAnywhere, m_shown.title).height() > 34 ? 2 : 1;
     m_nameBottom = name.top() + lines * 26;
     m_rename->move(right - 32, name.top() - 3);
-    int y = m_nameBottom + 34;
+    int y = name.top() + 2 * 26 + 34;
     m_listen->setGeometry(kEdge, y, wide, 40);
     y += 40 + 18;
     m_gain->setGeometry(kEdge, y + 22, wide - 52, 26); // its caption stands above it
@@ -177,15 +183,7 @@ void SoundPanel::paintCover(QPainter &painter)
     painter.save();
     painter.setClipPath(shape);
     if (!m_picture.isNull()) {
-        if (m_fitted.isNull()) {
-            const qreal ratio = devicePixelRatioF();
-            const QSize want = box.size() * ratio;
-            const QPixmap whole = m_picture.scaled(want, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-            m_fitted = whole.copy((whole.width() - want.width()) / 2, (whole.height() - want.height()) / 2,
-                                  want.width(), want.height());
-            m_fitted.setDevicePixelRatio(ratio);
-        }
-        painter.drawPixmap(box.topLeft(), m_fitted);
+        Pictures::paint(painter, box, m_picture);
     } else {
         // Without a picture it is shown by what it is: its own wave, in the
         // colour of its category.
@@ -260,6 +258,21 @@ void SoundPanel::mouseDoubleClickEvent(QMouseEvent *event)
     if (!m_shown.path.isEmpty() && nameRect().contains(event->pos())) {
         beginRename();
     }
+}
+
+/// The picture is the largest thing here, and one tries to press it.
+void SoundPanel::mousePressEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::LeftButton && !m_shown.path.isEmpty() && cover().contains(event->pos())) {
+        Q_EMIT pictureRequested();
+    } else {
+        QWidget::mousePressEvent(event);
+    }
+}
+
+void SoundPanel::mouseMoveEvent(QMouseEvent *event)
+{
+    setCursor(!m_shown.path.isEmpty() && cover().contains(event->pos()) ? Qt::PointingHandCursor : Qt::ArrowCursor);
 }
 
 void SoundPanel::beginRename()

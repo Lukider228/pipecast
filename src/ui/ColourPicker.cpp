@@ -184,7 +184,7 @@ public:
         setCheckable(true);
         setCursor(Qt::PointingHandCursor);
         setFocusPolicy(Qt::TabFocus);
-        connect(this, &QAbstractButton::toggled, this, [this](bool on) { m_on.to(on ? 1 : 0); });
+        connect(this, &QAbstractButton::toggled, this, [this](bool on) { m_on.jump(on ? 1 : 0); });
     }
     QSize sizeHint() const override { return {38, 38}; }
     const What what;
@@ -207,8 +207,10 @@ protected:
         }
         const qreal radius = 14 - m_on.value() + m_hover.value() * (1 - m_on.value());
         painter.setPen(Qt::NoPen);
-        QColor ground = what == What::Usual ? m_row->m_usual() : colour;
-        if (what == What::Own) {
+        QColor ground = what == What::Usual ? m_row->m_usual().accent : colour;
+        if (what == What::Usual) {
+            painter.setBrush(Theme::accentFill(m_row->m_usual(), rect().adjusted(5, 5, -5, -5)));
+        } else if (what == What::Own) {
             if (isChecked()) {
                 ground = m_row->m_chosen;
                 painter.setBrush(ground);
@@ -256,7 +258,7 @@ const QList<QColor> &ColourRow::offered()
     return colours;
 }
 
-ColourRow::ColourRow(const QString &name, const QString &usualName, const std::function<QColor()> &usual,
+ColourRow::ColourRow(const QString &name, const QString &usualName, const std::function<const Look &()> &usual,
                      QWidget *parent)
     : Flow(4, parent)
     , m_usual(usual)
@@ -271,8 +273,10 @@ ColourRow::ColourRow(const QString &name, const QString &usualName, const std::f
                 openPicker();
                 return;
             }
-            setChosen(button->colour);
-            Q_EMIT chosen(m_chosen, true);
+            if (!button->isChecked()) {
+                setChosen(button->colour);
+                Q_EMIT chosen(m_chosen, true);
+            }
         });
         m_dots.append(button);
         add(button);
@@ -300,7 +304,7 @@ void ColourRow::openPicker()
 {
     QMenu menu(this);
     menu.setAttribute(Qt::WA_TranslucentBackground);
-    auto *picker = new ColourPicker(m_chosen.isValid() ? m_chosen : m_usual(), &menu);
+    auto *picker = new ColourPicker(m_chosen.isValid() ? m_chosen : m_usual().accent, &menu);
     connect(picker, &ColourPicker::changed, this, [this](const QColor &colour, bool finished) {
         setChosen(colour);
         Q_EMIT chosen(colour, finished);

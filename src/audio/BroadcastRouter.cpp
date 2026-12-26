@@ -34,16 +34,6 @@ BroadcastRouter::BroadcastRouter(Settings *settings, PipeWireGraph *graph, QObje
     // is exactly why it was made to replace the old null-sink.
     m_mixer = new BroadcastMixer();
 
-    // The level meter. The only timer here, and it is started only for
-    // the duration of the broadcast: the level is a continuous quantity
-    // and cannot be subscribed to, the only question is how often to show
-    // it.
-    m_meterTick = new QTimer(this);
-    m_meterTick->setInterval(60);
-    connect(m_meterTick, &QTimer::timeout, this, [this] {
-        Q_EMIT levelChanged(m_mixer->takePeak());
-    });
-
     // No timers. The graph itself reports when an application with audio
     // has appeared or gone, and only then do we do anything.
     connect(m_graph, &PipeWireGraph::changed, this, &BroadcastRouter::rebuild);
@@ -65,12 +55,30 @@ void BroadcastRouter::setWatching(bool on)
 
 void BroadcastRouter::updateMeter()
 {
-    if (m_enabled && m_watching) {
+    m_mixer->setObserved(isMetering());
+    if (isMetering()) {
         m_mixer->takePeak(); // whatever piled up while nobody was looking
-        m_meterTick->start();
-    } else {
-        m_meterTick->stop();
+        m_glances.fill({});
+        m_clock.start();
+        m_portionAt = 0;
+        Q_EMIT meteringStarted();
     }
+}
+
+void BroadcastRouter::step()
+{
+    constexpr qint64 kPortion = 130; // the longest there is, and some more
+    const qint64 now = m_clock.elapsed();
+    m_glances[m_glance++ % m_glances.size()] = {m_mixer->takePeak(), now};
+    if (const uint32_t at = m_mixer->heardSoFar(); at != m_heardAt) {
+        m_heardAt = at;
+        m_portionAt = now;
+    }
+    float level = 0;
+    for (const Glance &glance : m_glances) {
+        level = now - glance.at < kPortion ? std::max(level, glance.level) : level;
+    }
+    Q_EMIT levelChanged(level);
 }
 
 BroadcastRouter::~BroadcastRouter()
@@ -111,7 +119,7 @@ void BroadcastRouter::setEnabled(bool on)
         m_enabled = true;
         // The level is set unconditionally: it may not have changed since
         // last time, and a "has it changed" check would skip it.
-        m_mixer->setLevel(m_settings->broadcastLevel());
+        applyLevel();
         updateMeter();
         rebuild();
     } else {
@@ -129,6 +137,15 @@ void BroadcastRouter::setEnabled(bool on)
     Q_EMIT enabledChanged(m_enabled);
 }
 
+void BroadcastRouter::lastHeard(float *out, int count) const
+{
+    if (m_enabled && m_clock.elapsed() - m_portionAt < 250) {
+        m_mixer->lastHeard(out, count);
+    } else {
+        std::fill_n(out, count, 0.0f);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Volume
 // ---------------------------------------------------------------------------
@@ -141,9 +158,19 @@ int BroadcastRouter::level() const
 void BroadcastRouter::setLevel(int percent)
 {
     m_settings->setBroadcastLevel(percent);
-    if (m_enabled) {
-        m_mixer->setLevel(percent);
-    }
+    applyLevel();
+}
+
+void BroadcastRouter::setBoost(bool on)
+{
+    m_boost = on;
+    applyLevel();
+    Q_EMIT appsChanged(); // the page says how loud they are
+}
+
+void BroadcastRouter::applyLevel()
+{
+    m_mixer->setLevel(m_settings->broadcastLevel(), m_boost ? kBoost : 1.0f);
 }
 
 // ---------------------------------------------------------------------------

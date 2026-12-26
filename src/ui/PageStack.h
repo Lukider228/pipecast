@@ -5,6 +5,12 @@
 
 namespace sp {
 
+/// What is on the screen where this widget is, with everything behind it. A
+/// widget asked for its own picture leaves out the ground it stands on and puts
+/// another colour in its place: at every change of a page in the settings a
+/// darker rectangle flashed up.
+QPixmap pictureOf(const QWidget *widget);
+
 /// The previous picture of a widget, dissolving over the new one.
 ///
 /// Fading a live widget in would mean drawing all of it through a buffer at

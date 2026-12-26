@@ -7,7 +7,7 @@
 #
 # The virtual microphone is installed separately
 # (scripts/install-virtual-mic.sh, or from a button in the application
-# itself) — it touches PipeWire and needs the audio server restarted.
+# itself): it is a service of its own, and lives on without the program.
 
 set -euo pipefail
 
@@ -52,6 +52,8 @@ refresh_caches() {
 if [[ "${1:-}" == "--uninstall" ]]; then
     rm -f "$BIN_DIR/pipecast"
     rm -f "$APP_DIR/$DESKTOP_FILE"
+    # And the entry that starts it with the session, if there is one.
+    rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$DESKTOP_FILE"
     rm -rf "$DATA_DIR"
     find "$ICON_ROOT" -name 'pipecast.*' -delete 2>/dev/null || true
     refresh_caches

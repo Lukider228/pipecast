@@ -51,6 +51,14 @@ public:
     }
     Motion lit{this, 150};
     Motion shown{this, 200};
+    /// The colour runs through the words as they are said.
+    void setDone(qreal done)
+    {
+        if (int(done * width()) != int(m_done * width())) {
+            m_done = done;
+            update();
+        }
+    }
 
 protected:
     void enterEvent(QEnterEvent *event) override { m_hover.to(1); QAbstractButton::enterEvent(event); }
@@ -62,12 +70,27 @@ protected:
         painter.setOpacity(shown.value());
         painter.translate(0, (1 - shown.value()) * 12);
         const Look &l = Theme::now();
-        Draw::round(painter, rect(), 8,
-                    Theme::mix(Theme::mix(l.tile, l.hover, m_hover.value()), l.accent, lit.value()));
-        painter.setFont(Theme::text(17));
-        painter.setPen(Theme::mix(l.text, l.ink, lit.value()));
-        painter.drawText(rect().adjusted(16, 0, -14, 0),
-                         int(Qt::AlignLeft | Qt::AlignVCenter) | Qt::TextWordWrap, text());
+        const auto words = [&](const QColor &ink) {
+            painter.setFont(Theme::text(17));
+            painter.setPen(ink);
+            painter.drawText(rect().adjusted(16, 0, -14, 0),
+                             int(Qt::AlignLeft | Qt::AlignVCenter) | Qt::TextWordWrap, text());
+        };
+        const QColor idle = Theme::mix(l.tile, l.hover, m_hover.value());
+        // What is still to be said is lit as well, only less.
+        Draw::round(painter, rect(), 8, Theme::accentFill(rect(), [&](const QColor &colour) {
+            return Theme::mix(idle, colour, lit.value() * 0.22);
+        }));
+        words(l.text);
+        if (lit.value() > 0) {
+            painter.save();
+            painter.setClipRect(QRectF(0, 0, width() * m_done, height()));
+            Draw::round(painter, rect(), 8, Theme::accentFill(rect(), [&](const QColor &colour) {
+                return Theme::faded(colour, lit.value());
+            }));
+            words(Theme::mix(l.text, l.ink, lit.value()));
+            painter.restore();
+        }
         if (hasFocus()) {
             Draw::focus(painter, rect(), 8);
         }
@@ -75,6 +98,7 @@ protected:
 
 private:
     Motion m_hover{this};
+    qreal  m_done = 0;
 };
 
 } // namespace
@@ -104,11 +128,18 @@ public:
         }
         setSpeaking(m_speaking);
     }
-    void setSpeaking(const QStringList &phrases)
+    void setSpeaking(const QList<SpeechPage::Saying> &phrases)
     {
         m_speaking = phrases;
         for (PhraseBubble *bubble : std::as_const(m_bubbles)) {
-            bubble->lit.to(phrases.contains(bubble->text()) ? 1 : 0);
+            const SpeechPage::Saying *now = nullptr;
+            for (const SpeechPage::Saying &one : phrases) {
+                now = one.phrase == bubble->text() ? &one : now; // the one begun last
+            }
+            bubble->lit.to(now ? 1 : 0);
+            if (now) {
+                bubble->setDone(now->done);
+            }
         }
     }
     void setRoom(const QSize &room) { m_room = room; arrange(); }
@@ -146,7 +177,7 @@ private:
     }
 
     QList<PhraseBubble *> m_bubbles;
-    QStringList m_speaking;
+    QList<SpeechPage::Saying> m_speaking;
     QSize   m_room;
 };
 
@@ -265,7 +296,7 @@ SpeechPage::SpeechPage(Speech *speech, Settings *settings, QWidget *parent)
 }
 
 void SpeechPage::takeFocus() { m_input->setFocus(); }
-void SpeechPage::setSpeaking(const QStringList &phrases) { m_list->setSpeaking(phrases); }
+void SpeechPage::setSpeaking(const QList<Saying> &phrases) { m_list->setSpeaking(phrases); }
 
 void SpeechPage::say(const QString &text)
 {

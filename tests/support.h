@@ -15,6 +15,8 @@
 #include "ui/Timeline.h"
 
 #include <QApplication>
+#include <QBuffer>
+#include <QImage>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QMenu>
@@ -53,6 +55,36 @@ inline void writeWav(const QString &path, int ms, const std::function<double(dou
     QFile file(path);
     QVERIFY(file.open(QIODevice::WriteOnly));
     file.write(out);
+}
+
+inline QByteArray pngOf(const QImage &picture)
+{
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    picture.save(&buffer, "PNG");
+    return bytes;
+}
+
+/// Put a picture into such a file, the way the programs that make music do.
+inline void addCover(const QString &wav, const QImage &picture)
+{
+    const QByteArray png = pngOf(picture);
+    const auto big = [](quint32 v) { return QByteArray::fromRawData("", 0) + char(v >> 24) + char(v >> 16) + char(v >> 8) + char(v); };
+    const auto seven = [](quint32 v) { return QByteArray() + char(v >> 21 & 127) + char(v >> 14 & 127) + char(v >> 7 & 127) + char(v & 127); };
+    const QByteArray body = QByteArray(1, 0) + "image/png" + QByteArray(1, 0) + char(3) + QByteArray(1, 0) + png;
+    const QByteArray frame = "APIC" + big(quint32(body.size())) + QByteArray(2, 0) + body;
+    QByteArray tag = "ID3" + QByteArray::fromHex("030000") + seven(quint32(frame.size())) + frame;
+    tag.append(tag.size() % 2, char(0));
+    const auto little = [](quint32 v) { return QByteArray(reinterpret_cast<const char *>(&v), 4); };
+    QFile file(wav);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QByteArray all = file.readAll();
+    file.close();
+    all.insert(36, "id3 " + little(quint32(tag.size())) + tag); // before the sound itself
+    all.replace(4, 4, little(quint32(all.size() - 8)));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(all);
 }
 
 inline std::function<double(double)> tone(double hertz, double amplitude)
@@ -119,7 +151,8 @@ struct FakeSite {
             QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
         });
     }
-    ~FakeSite() { qunsetenv("PIPECAST_CATALOG_URL"); }
+    // Nobody lives there: without an address the next test would go to the real one.
+    ~FakeSite() { qputenv("PIPECAST_CATALOG_URL", "http://127.0.0.1:9"); }
     QString address() const { return QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()); }
 
     static QString nameOf(int hit)
@@ -178,6 +211,56 @@ private:
                       + type + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
         socket->disconnectFromHost();
     }
+};
+
+/// Stands in for Tenor: a page with its finds in a script, and their pictures.
+struct FakePictures {
+    QTcpServer  server;
+    int         status = 200;
+    bool        newLayout = false;
+    int         hits = 50;
+    QStringList asked;
+
+    FakePictures()
+    {
+        server.listen(QHostAddress::LocalHost);
+        qputenv("PIPECAST_PICTURE_SITE", address().toUtf8());
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [this] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            QObject::connect(socket, &QTcpSocket::readyRead, &server, [this, socket] {
+                const QUrl url(address() + QString::fromUtf8(socket->readLine()).split(QLatin1Char(' ')).value(1));
+                socket->readAll();
+                asked << url.path();
+                QByteArray type = "text/html; charset=utf-8";
+                QByteArray body = "Not for programs";
+                int code = status;
+                if (url.path().startsWith(QLatin1String("/still/"))) {
+                    QImage picture(320, 200, QImage::Format_RGB32);
+                    picture.fill(colourOf(url.path().section(QLatin1Char('-'), -1).section(QLatin1Char('.'), 0, 0).toInt()));
+                    body = pngOf(picture);
+                    type = "image/png";
+                    code = 200;
+                } else if (code == 200) {
+                    QStringList found;
+                    for (int i = 0; i < (url.path().contains(QLatin1String("nothing")) ? 0 : hits); ++i) {
+                        found << QStringLiteral("{\"id\":\"%1\",\"media_formats\":{\"gif\":{\"url\":\"%2/moving/%1.gif\"},"
+                                                "\"gifpreview\":{\"url\":\"%2/still/p-%1.png\",\"dims\":[320,200]}},"
+                                                "\"content_description\":\"picture %1\"}").arg(i).arg(address());
+                    }
+                    body = newLayout ? QByteArray("<html><body><main></main></body></html>")
+                                     : "<html><head><script id=\"store-cache\" type=\"text/x-cache\" nonce=\"x\">{\"universal\":{\"search\":{\"q\":{\"results\":["
+                                           + found.join(QLatin1Char(',')).toUtf8() + "]}}}}</script></head></html>";
+                }
+                socket->write("HTTP/1.1 " + QByteArray::number(code) + " X\r\nConnection: close\r\nContent-Type: " + type
+                              + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+            QObject::connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+        });
+    }
+    ~FakePictures() { qputenv("PIPECAST_PICTURE_SITE", "http://127.0.0.1:9"); }
+    QString address() const { return QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()); }
+    static QColor colourOf(int hit) { return QColor::fromHsv(hit * 37 % 360, 200, 220); }
 };
 
 /// The whole program over a temporary folder.

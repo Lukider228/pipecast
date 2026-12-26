@@ -27,8 +27,10 @@ public:
 
     /// Put the cursor into the field.
     void takeFocus();
-    /// The phrases being spoken; several when they may overlap.
-    void setSpeaking(const QStringList &phrases);
+    /// A phrase being spoken, and how much of it has been, 0…1.
+    struct Saying { QString phrase; qreal done = 0; };
+    /// Several of them when they may overlap.
+    void setSpeaking(const QList<Saying> &phrases);
 
 Q_SIGNALS:
     /// A phrase has been sent off; the synthesiser is working on it.

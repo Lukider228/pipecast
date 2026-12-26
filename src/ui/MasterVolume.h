@@ -16,7 +16,8 @@ class Slider;
 /// it.
 ///
 /// One slider for both, because that is how one hears how loud it has come out
-/// at the other end. The link divides it in two.
+/// at the other end. The link divides it in two: the second line comes in above,
+/// and the link and the line it belongs to stay where they are.
 class MasterVolume : public QWidget {
     Q_OBJECT
 

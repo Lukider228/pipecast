@@ -3,11 +3,17 @@
 
 #include "support.h"
 
+#include "audio/BroadcastMixer.h"
 #include "audio/BroadcastRouter.h"
 #include "audio/WaveCache.h"
 #include "input/KeyNames.h"
+#include "ui/AirPage.h"
+#include "ui/Equalizer.h"
+#include "ui/PlayerBar.h"
 
+#include <QElapsedTimer>
 #include <QProcess>
+#include <QScopeGuard>
 
 #include <algorithm>
 #include <vector>
@@ -213,12 +219,25 @@ private Q_SLOTS:
         player->applyVolumes();
         QVERIFY(near(heard([&] { player->play(path); }), 0.1));
 
-        // The overdrive throws both away except the common one, and nothing
-        // ever goes past the limit.
+        // The overdrive multiplies both, and nothing ever goes past the limit. It
+        // used to throw a sound's own volume away, and one at nothing was heard.
         player->setBoost(true);
-        const double dirty = heard([&] { player->play(path); });
+        QVERIFY(near(heard([&] { player->play(path); }), 0.6));
+        app.library.find(path)->setGain(0.05f);
+        QVERIFY(near(heard([&] { player->play(path); }), 0.075));
+        app.library.find(path)->setGain(0.0f);
+        QVERIFY(near(heard([&] { player->play(path); }), 0));
+        QVERIFY(player->isPlaying());
+        QCOMPARE(player->levelNow(), 0.0); // and nothing burns for it
+        app.library.find(path)->setGain(1.0f);
+        app.settings.setMicVolume(1.0f);
+        player->applyVolumes();
+        const double most = heard([&] { player->play(path); });
+        QVERIFY2(most > 0.98 && most <= 1.0, qPrintable(QString::number(most)));
+        app.settings.setMicVolume(0.0f);
+        player->applyVolumes();
+        QVERIFY(near(heard([&] { player->play(path); }), 0));
         player->setBoost(false);
-        QVERIFY2(dirty > 0.9 && dirty <= 1.0, qPrintable(QString::number(dirty)));
         app.settings.setMicVolume(1.0f);
         app.settings.setVolumesLinked(true);
     }
@@ -258,6 +277,49 @@ private Q_SLOTS:
 
     /// "It still plays one sound, and from the start." Measured at the other
     /// end: three presses are three times as loud, one at a time they are not.
+    /// Played by a key with the window in the tray, a mix used to stay in memory
+    /// for good, whether it had come to its end or had been stopped.
+    void whatHasBeenHeardIsLetGo()
+    {
+        NEEDS_SOUND;
+        App app(true, [](App &app) {
+            writeWav(app.file("mix.wav"), 20000);
+            writeWav(app.file("half.wav"), 5000);
+            app.decoder.setBudget(1u << 20);
+        });
+        Player *player = app.player();
+        const auto megabytes = [&app] { return double(app.decoder.usedBytes()) / (1 << 20); };
+        app.window->hide();
+
+        player->play(app.file("mix.wav"));
+        QTRY_VERIFY(megabytes() > 3);
+        QTest::qWait(300);
+        QVERIFY(player->find(app.file("mix.wav")));
+        QVERIFY(megabytes() > 3); // it is being heard
+        player->stopAll();
+        QTRY_VERIFY(megabytes() < 1);
+
+        // Paused, it is not followed any more, and stopped then it went unnoticed.
+        player->play(app.file("mix.wav"));
+        QTRY_VERIFY(player->find(app.file("mix.wav")) && player->find(app.file("mix.wav"))->positionMs > 100);
+        player->togglePauseAll();
+        QTRY_VERIFY(!player->isAwake());
+        QVERIFY(megabytes() > 3);
+        player->stopFile(app.file("mix.wav"));
+        QTRY_VERIFY(megabytes() < 1);
+        QTRY_VERIFY(!player->isAwake());
+
+        // And one that has come to its end by itself, with another still playing.
+        player->play(app.file("mix.wav"));
+        player->play(app.file("half.wav"), 4500);
+        QTRY_VERIFY(player->find(app.file("half.wav")));
+        QTRY_VERIFY(!player->find(app.file("half.wav")));
+        QVERIFY(player->find(app.file("mix.wav")));
+        QTRY_VERIFY(megabytes() < 4.5); // the mix alone
+        player->stopAll();
+        QTRY_VERIFY(megabytes() < 1);
+    }
+
     void overlapIsHeard()
     {
         NEEDS_SOUND;
@@ -334,6 +396,19 @@ private Q_SLOTS:
         const double half = heardByOthers([] {}, 500);
         QVERIFY2(std::abs(half - loud / 2) < 0.05, qPrintable(QString::number(half)));
 
+        // The overdrive is for them as well, and it does not go past the limit.
+        router->setLevel(25);
+        const double quiet = heardByOthers([] {}, 500);
+        router->setBoost(true);
+        const double driven = heardByOthers([] {}, 500);
+        QVERIFY2(std::abs(driven - quiet * 6) < 0.05, qPrintable(QStringLiteral("%1 → %2").arg(quiet).arg(driven)));
+        router->setLevel(100);
+        const double most = heardByOthers([] {}, 500);
+        QVERIFY2(most > 0.98 && most <= 1.0, qPrintable(QString::number(most)));
+        router->setBoost(false);
+        QVERIFY(std::abs(heardByOthers([] {}, 500) - loud) < 0.02);
+        router->setLevel(50);
+
         // The last one off is the end of it.
         router->setOnAir("Firefox", false);
         QVERIFY(!router->isEnabled());
@@ -352,6 +427,189 @@ private Q_SLOTS:
         router->setEnabled(false);
         QVERIFY(router->apps().isEmpty());
         router->setAllowed("Firefox", false);
+    }
+
+    /// What the lamps show is what goes out, and they are dark when nothing does.
+    void equaliserShowsWhatGoesOut()
+    {
+        NEEDS_SOUND;
+        App app(true);
+        auto *router = app.find<BroadcastRouter>();
+        auto *lamps = app.find<AirPage>()->findChild<Equalizer *>();
+        router->setLevel(100);
+        const auto brightest = [lamps] {
+            int best = 0;
+            for (int i = 0; i < lamps->columns(); ++i) {
+                best = lamps->levelOf(i) > lamps->levelOf(best) ? i : best;
+            }
+            return best;
+        };
+        const auto lit = [lamps, brightest] { return lamps->levelOf(brightest()) > 0.05f; };
+        app.window->openPlace(Place::Air);
+        QTest::qWait(60);
+        QVERIFY(!lit());
+        for (const double pitch : {220.0, 3000.0}) {
+            const QString file = app.dir.filePath(QStringLiteral("tone%1.wav").arg(pitch));
+            writeWav(file, 9000, tone(pitch, 0.5));
+            QProcess program;
+            program.start("pw-play", {"-P", "{ application.name = Firefox }", file});
+            QTRY_COMPARE(router->apps().size(), 1);
+            QTest::qWait(200);
+            QVERIFY(!lit()); // it plays, but it is not on the air
+            router->setOnAir("Firefox", true);
+            QTRY_VERIFY(lit());
+            QTest::qWait(250);
+            const double shown = lamps->spectrum().pitchOf(brightest());
+            QVERIFY2(shown > pitch / 1.25 && shown < pitch * 1.25, qPrintable(QStringLiteral("%1 for %2").arg(shown).arg(pitch)));
+            router->setOnAir("Firefox", false);
+            QTRY_VERIFY(!lit()); // it goes out by itself
+            program.terminate();
+            program.waitForFinished(2000);
+            QTRY_VERIFY(router->apps().isEmpty());
+        }
+        // The sound system lets go of our node in the middle of it. No silence
+        // comes after that, nothing comes at all, and the lamps must not be left
+        // standing as they were.
+        const QString file = app.dir.filePath(QStringLiteral("last.wav"));
+        writeWav(file, 9000, tone(700, 0.5));
+        QProcess program;
+        program.start("pw-play", {"-P", "{ application.name = Firefox }", file});
+        QTRY_COMPARE(router->apps().size(), 1);
+        router->setOnAir("Firefox", true);
+        QTRY_VERIFY(lit());
+        const quint32 node = app.graph.findNode(QLatin1String(BroadcastMixer::nodeName()));
+        QVERIFY(node);
+        QCOMPARE(QProcess::execute("pw-cli", {"destroy", QString::number(node)}), 0);
+        QTRY_VERIFY(!lit());
+        QVERIFY(router->isOnAir("Firefox"));
+        router->setOnAir("Firefox", false);
+        program.terminate();
+        program.waitForFinished(2000);
+        // Nobody looks: nothing is written down for the lamps, let alone counted.
+        app.window->openPlace(Place::Sounds);
+        router->setAllowed("Firefox", false);
+    }
+
+    /// The engine tells where it is once for every portion of sound. Drawn like
+    /// that, the playhead stood still for two frames and jumped in the third.
+    void playheadGlides()
+    {
+        NEEDS_SOUND;
+        App app(true);
+        const QString song = app.file("song.wav");
+        writeWav(song, 5000, tone(440, 0.3));
+        app.library.rescan();
+        QCOMPARE(QProcess::execute("pw-metadata", {"-n", "settings", "0", "clock.force-quantum", "2048"}), 0);
+        const auto restore = qScopeGuard([] { QProcess::execute("pw-metadata", {"-n", "settings", "0", "clock.force-quantum", "0"}); });
+        app.player()->play(song);
+        QTRY_VERIFY(app.player()->find(song)->positionMs > 400);
+        QElapsedTimer clock;
+        clock.start();
+        const qint64 from = app.player()->find(song)->positionMs;
+        qint64 before = from;
+        qint64 last = 0;
+        int stood = 0;
+        int jumped = 0;
+        int steps = 0;
+        while (clock.elapsed() < 1500) {
+            QTest::qWait(8);
+            app.player()->step();
+            const qint64 now = clock.elapsed();
+            const qint64 at = app.player()->find(song)->positionMs;
+            stood += at <= before;
+            jumped += std::abs((at - before) - (now - last)) > 6;
+            before = at;
+            last = now;
+            ++steps;
+        }
+        QVERIFY(steps > 80);
+        QVERIFY2(stood == 0 && jumped < steps / 20, qPrintable(QStringLiteral("%1 steps, stood %2, jumped %3").arg(steps).arg(stood).arg(jumped)));
+        QVERIFY2(std::abs((before - from) - last) < 60, qPrintable(QStringLiteral("%1 in %2").arg(before - from).arg(last)));
+        // Sent to another place it goes there at once, and does not look back.
+        app.player()->seek(song, 4000);
+        for (int i = 0; i < 12; ++i) {
+            QTest::qWait(8);
+            app.player()->step();
+            QVERIFY2(app.player()->find(song)->positionMs >= 3990, qPrintable(QString::number(app.player()->find(song)->positionMs)));
+        }
+    }
+
+    /// The sound comes in portions, and between two of them there is nothing to be
+    /// found. The stripe in the slider showed exactly that, and flickered.
+    void steadySoundHasASteadyLevel()
+    {
+        NEEDS_SOUND;
+        App app(true);
+        auto *router = app.find<BroadcastRouter>();
+        router->setLevel(100);
+        const QString music = app.file("music.wav");
+        writeWav(music, 9000, tone(300, 0.5));
+        app.window->openPlace(Place::Air);
+        QProcess program;
+        program.start("pw-play", {"-P", "{ application.name = Firefox }", music});
+        QTRY_COMPARE(router->apps().size(), 1);
+        // As large as the portions are on a real system with a microphone in it.
+        // Here they would follow our own streams, which ask for small ones, and
+        // every glance would find something.
+        const auto portions = [](const char *frames) {
+            return QProcess::execute("pw-metadata", {"-n", "settings", "0", "clock.force-quantum", frames});
+        };
+        QCOMPARE(portions("2048"), 0);
+        const auto restore = qScopeGuard([&portions] { portions("0"); });
+        std::vector<float> levels;
+        connect(router, &BroadcastRouter::levelChanged, this, [&levels](float level) { levels.push_back(level); });
+        router->setOnAir("Firefox", true);
+        QTRY_VERIFY(!levels.empty() && levels.back() > 0.45f);
+        levels.clear();
+        QTest::qWait(1500);
+        QVERIFY(levels.size() > 40);
+        const auto [least, most] = std::minmax_element(levels.begin(), levels.end());
+        QVERIFY2(*least > *most * 0.9f, qPrintable(QStringLiteral("%1…%2").arg(*least).arg(*most)));
+        // Steady, and still not stuck.
+        program.terminate();
+        program.waitForFinished(2000);
+        QTRY_VERIFY(levels.back() < 0.01f);
+        router->setOnAir("Firefox", false);
+        router->setAllowed("Firefox", false);
+    }
+
+    /// The strip in the bar shows what Pipecast plays, by the recording: turned
+    /// down to four per cent there is as much to see. It goes out with the sound
+    /// and lets the program sleep.
+    void lampsInTheBarFollowTheSound()
+    {
+        NEEDS_SOUND;
+        App app(true);
+        app.window->resize(1500, 820);
+        QTest::qWait(50);
+        Equalizer *lamps = app.find<PlayerBar>()->lamps();
+        const auto brightest = [lamps] {
+            int best = 0;
+            for (int i = 0; i < lamps->columns(); ++i) {
+                best = lamps->levelOf(i) > lamps->levelOf(best) ? i : best;
+            }
+            return best;
+        };
+        const auto lit = [lamps, brightest] { return lamps->levelOf(brightest()) > 0.05f; };
+        QVERIFY(lamps->isVisible() && !lit());
+        const QString song = app.file("song.wav");
+        writeWav(song, 6000, tone(440, 0.5));
+        app.library.rescan();
+        app.library.find(song)->setGain(0.04f);
+        app.player()->play(song);
+        QTRY_VERIFY(lit());
+        QTest::qWait(300);
+        QVERIFY(lamps->levelOf(brightest()) > 0.6f);
+        const double shown = lamps->spectrum().pitchOf(brightest());
+        QVERIFY2(shown > 440 / 1.25 && shown < 440 * 1.25, qPrintable(QString::number(shown)));
+        app.player()->setPaused(song, true);
+        QTRY_VERIFY(!lit());
+        QTRY_VERIFY(!app.player()->isAwake());
+        app.player()->setPaused(song, false);
+        QTRY_VERIFY(lit());
+        app.player()->stopAll();
+        QTRY_VERIFY(!lit());
+        QTRY_VERIFY(!app.player()->isAwake());
     }
 
     /// Adding a sound used to consist mostly of turning it down.

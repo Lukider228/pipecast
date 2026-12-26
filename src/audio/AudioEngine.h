@@ -104,9 +104,10 @@ public:
     bool micStreamConnected() const { return m_streams[0].connected.load(std::memory_order_relaxed); }
     bool monitorStreamConnected() const { return m_streams[1].connected.load(std::memory_order_relaxed); }
 
-    /// Frees the memory of voices that have finished. Call it from the
-    /// interface thread: free() must not happen in the realtime thread.
-    void collectGarbage();
+    /// Lets go of the sounds whose voices have finished, and tells whether there
+    /// were any. Call it from the interface thread: free() must not happen in the
+    /// realtime thread.
+    bool collectGarbage();
 
 private:
     struct Command {

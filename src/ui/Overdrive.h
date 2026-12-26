@@ -13,7 +13,7 @@ class Button;
 ///
 /// The button used to turn red, and that was all: a mode that deafens a whole
 /// conversation looked like any other switch. Now the theme gives way to a red
-/// one, see Theme::setNuclear(), and these three do the rest.
+/// one, see Theme::setNuclear(), and these two and the Blast do the rest.
 
 /// The tape across the top: what is going on, and the way out of it.
 class HazardTape : public QWidget {
@@ -56,31 +56,6 @@ private:
     void place();
     Edge  m_edge;
     qreal m_level = 0;
-};
-
-/// The switching over: the red spreads from the button as a wave of an
-/// explosion and shakes the window. Back again it falls in on itself, quicker
-/// and without the noise.
-///
-/// Two pictures, before and after, are moved about over the live window: it is
-/// drawn twice in all and not at every frame. Without animations in the system
-/// nothing of this is shown.
-class Blast : public QWidget {
-public:
-    /// Take the picture now, change everything, then start().
-    explicit Blast(QWidget *over);
-    void start(const QPoint &centre, bool on);
-
-protected:
-    void paintEvent(QPaintEvent *event) override;
-
-private:
-    QPixmap m_before;
-    QPixmap m_after;
-    QPointF m_centre;
-    qreal   m_reach = 0;
-    qreal   m_time = 0;
-    bool    m_on = true;
 };
 
 } // namespace sp

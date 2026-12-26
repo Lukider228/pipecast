@@ -7,18 +7,31 @@
 
 namespace sp {
 
+QPixmap pictureOf(const QWidget *widget)
+{
+    QWidget *window = widget->window();
+    return window->grab(QRect(widget->mapTo(window, QPoint(0, 0)), widget->size()));
+}
+
 Dissolve::Dissolve(QWidget *over)
     : QWidget(over)
 {
     setAttribute(Qt::WA_TransparentForMouseEvents);
     if (over->isVisible() && Motion::speed() > 0) {
-        m_picture = over->grab();
+        m_picture = pictureOf(over);
     }
     setGeometry(over->rect());
 }
 
 void Dissolve::start(int durationMs)
 {
+    // One at a time: the one before is in this picture as far as it has come.
+    for (QWidget *child : parentWidget()->findChildren<QWidget *>(Qt::FindDirectChildrenOnly)) {
+        if (auto *before = dynamic_cast<Dissolve *>(child); before && before != this) {
+            before->hide();
+            before->deleteLater();
+        }
+    }
     if (m_picture.isNull()) {
         deleteLater();
         return;

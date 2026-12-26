@@ -41,6 +41,11 @@ QIcon windowIcon();
 /// not the one of its window, so the task bar went on showing a colour the
 /// window had not had for a long time.
 void publish();
+/// The same a little later and aside from the window. Nine files, each waiting for
+/// the disk, held the window still for up to seven tenths of a second, which was
+/// longer than the whole wave of a new theme; and with several themes tried in a
+/// row the desktop was made to read all its icons again for every one of them.
+void publishSoon();
 
 } // namespace Icons
 } // namespace sp

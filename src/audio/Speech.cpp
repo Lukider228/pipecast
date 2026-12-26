@@ -237,7 +237,7 @@ bool Speech::canSoundBetter() const
 QString Speech::upgradeHint() const
 {
     if (m_rhvoiceWithoutVoices) {
-        return tr("RHVoice is installed but has no voices — the language package "
+        return tr("RHVoice is installed but has no voices: the language package "
                   "does not contain any. Install one:\n"
                   "sudo pacman -S rhvoice-voice-elena\n"
                   "(there are also anna, irina, aleksandr, pavel, artemiy, marianna)");
@@ -245,8 +245,8 @@ QString Speech::upgradeHint() const
 
     if (m_engine.isEmpty()) {
         return tr("No speech synthesis is installed. Install an engine:\n"
-                  "sudo pacman -S espeak-ng   — simple, sounds like a robot\n"
-                  "sudo pacman -S rhvoice rhvoice-language-russian   — a better voice");
+                  "sudo pacman -S espeak-ng   # simple, sounds like a robot\n"
+                  "sudo pacman -S rhvoice rhvoice-language-russian   # a better voice");
     }
     // SAM knows no Russian at all, and that is not a fault to be fixed but
     // what it is. If it is the only thing installed, say so plainly rather
@@ -254,8 +254,8 @@ QString Speech::upgradeHint() const
     if (m_engineName == QLatin1String("SAM")) {
         return tr("Only SAM is installed, and it speaks English alone.\n"
                   "For Russian and for the other voices install an engine:\n"
-                  "sudo pacman -S espeak-ng   — simple, sounds like a robot\n"
-                  "sudo pacman -S rhvoice rhvoice-language-russian   — a better voice");
+                  "sudo pacman -S espeak-ng   # simple, sounds like a robot\n"
+                  "sudo pacman -S rhvoice rhvoice-language-russian   # a better voice");
     }
     if (m_engineName.startsWith(QLatin1String("eSpeak"))) {
         return tr("%1 is speaking right now, and it sounds like a robot. A better voice:\n"

@@ -53,6 +53,10 @@ public:
     /// into. Returns it, or null.
     QString highlightDropTarget(const QPoint &globalPos);
     void clearDropTarget();
+    /// Where the colour of a category stands, on the screen; and something has
+    /// just landed there.
+    QPoint spotOf(const QString &category) const;
+    void land(const QString &category);
 
     QSize sizeHint() const override { return {188, 400}; }
 

@@ -68,25 +68,33 @@ and the one link between sibling modules is `BroadcastRouter` → `Settings`.
 | | `SoundGrid`, `SoundTile` | Tile layout, dragging, both styles |
 | | `SoundPanel` | Everything about the selected sound, beside the grid in a wide window; the bar gives its volume up to it |
 | | `Timeline`, `PlayerBar` | The wave with its marks; the buttons, the name, the own volume, the list of what is sounding |
-| | `HazardTape`, `Glow`, `Blast` | What the window does under the overdrive; the colours come from `Theme::setNuclear` |
+| | `HazardTape`, `Glow` | What the window does under the overdrive; the colours come from `Theme::setNuclear` |
 | | `CatalogPage`, `SpeechPage`, `AirPage` | One place each |
+| | `Equalizer` | A sound by pitch: the wall on the page of the relay is what the others hear from the programs, the strip in the bar is what Pipecast plays |
+| | `KeyPrompt` | "Press a key", for every key there is; holds the keyboard until the press that ended it has passed |
+| | `Blast`, `Flight` | One look giving way to another, one wave at a time, with what moves by itself drawn anew under it; a sound on its way into a category |
 | | `SettingsPage`, `ColourPicker` | The settings, over the whole window but the bar; choosing a colour |
 | | `VoiceWay` | The way of the voice, drawn, and where it is broken |
 | | `Controls` | Everything one presses: button, switch, slider, list, key, toast |
 | | `Theme`, `Icons`, `Motion`, `PageStack` | Colours and fonts; icons and the program's mark; animation; the change of pages |
+| | `Frames` | The pace of everything that moves: one step for every frame of the monitor |
+| | `PicturePicker`, `Pictures` | Where a sound gets its picture; pictures read, cut and kept aside from the window |
 | | `TrayIcon` | The icon and its menu; the green dot while on air |
 | `playback/` | `Player` | What is sounding, how many times over, who hears it, repeat, pause, the end of a sound |
 | `audio/` | `AudioEngine` | Two output streams, 32 voices each, mixing |
 | | `DecodeManager`, `Decoder`, `AudioData` | Decoding, cache, memory budget, waveform peaks |
 | | `BroadcastRouter` | Who is allowed on the air |
-| | `BroadcastMixer`, `PipeWireGraph` | The filter node; the live mirror of the PipeWire graph |
+| | `BroadcastMixer`, `PipeWireGraph` | The filter node, which also remembers its last 8192 samples while somebody looks; the live mirror of the PipeWire graph |
+| | `Spectrum` | From samples to the height of the columns of the equaliser |
 | | `VirtualMic` | Status, source choice and installation of the microphone |
 | | `Speech` | Finds a synthesiser and produces a WAV |
 | | `WaveCache`, `LoudnessMeter` | The small wave and the loudness of every file, kept on disk |
+| | `CoverCache` | The picture that lies inside a sound file |
 | `core/` | `SoundLibrary`, `Sound` | Files on disk plus per-sound settings |
 | | `Settings` | Typed access to `pipecastrc` |
 | | `Search` | Whether a name answers a query, in either keyboard layout |
 | | `SingleInstance` | A second start asks the first copy for its window |
+| | `Autostart` | The entry in `~/.config/autostart`, which is also where its state is kept |
 | `input/` | `HotkeyClient`, `KeyNames` | The socket to `hotkeyd`; key names |
 | `net/` | `SoundCatalog` | The Myinstants client |
 | | `UpdateChecker` | Asks GitHub for the latest release, only when told to |
@@ -116,6 +124,10 @@ Three contracts hold this together:
   second queue, and `collectGarbage()` releases them.
 - **A decoded buffer never moves.** The decoder writes samples first and
   advances the counter after, so playback starts before decoding ends.
+- **A sound is in memory for somebody.** A voice holds it, and so does the
+  timeline of a window that is to be seen. When the cache is the only one left
+  holding it, nobody needs it, and of such sounds only a small budget is kept.
+  Whoever lets go of a sound calls `DecodeManager::trim`.
 
 ## Main paths
 
@@ -132,11 +144,35 @@ runtime directory, a file of its own for every phrase → `Player::playPhrase`. 
 separate audio path. With overlapping allowed, a phrase asked for while another
 one is being made waits its turn instead of taking its place.
 
-**The colour of the icon changes.** `Theme::setIconColour` →
-`QApplication::setWindowIcon` for the title bar and the tray →
-`Icons::publish` writes `~/.local/share/icons/hicolor/*/apps/pipecast.*` for the
-task bar, which shows the icon of the installed program, and tells Plasma to read
-its icons again.
+**The accent or the colour of the icon changes.** `Theme::setAccent` →
+`Theme::applyInside`: a new palette, and everything is painted again. The sheet for
+the ready-made controls names places of the palette and no colours, so it is handed
+out once; worked into four hundred widgets at every change, it held the window for a
+tenth of a second. → `MainWindow::tellDesktop` →
+`QApplication::setWindowIcon` for the title bar and the tray, eight times a second at
+the most →
+`Icons::publishSoon` writes `~/.local/share/icons/hicolor/*/apps/pipecast.*` for
+the task bar, which shows the icon of the installed program, and tells Plasma to
+read its icons again. In a thread of its own and a second and a half later: nine
+files, each waiting for the disk, used to hold the window still for longer than the
+wave of a new theme lasts.
+
+**Another theme is chosen.** `Blast` takes a picture → `Theme::applyInside` (the
+window itself) → everything that is still moving is brought to its end
+(`Motion::settleAll`) → a second picture → the wave → once it has reached the upper
+edge, `Theme::applyOutside`: the title bar and the icon belong to the desktop, and
+all that can be chosen about them is the moment.
+
+**Themes are pressed one after another.** `MainWindow::showLook` shows the first at
+once and then rests for 160 ms; of all that has been pressed in the meantime it shows
+the last. Drawn one by one they queued up, and the window went on changing for as long
+again after the last press.
+
+**A sound gets a picture.** By itself: `CoverCache` takes it out of the file. By hand:
+`PicturePicker` → `PictureSearch` reads one of Tenor's ordinary pages, whose interface
+for programs was closed in June 2026, and fetches the still pictures that are in sight
+→ `Pictures::keep` → `Sound::setImagePath`. The tile asks `Pictures` for a cut of its
+own size and shows it when it has come.
 
 **An application starts playing.** `PipeWireGraph::changed` →
 `BroadcastRouter::rebuild` → link it if it is on the air (`setOnAir`, one switch
@@ -160,10 +196,13 @@ been set to by hand.
 | Volumes, theme, accent, colour of the icon, language, window, order and colours of categories, relay permissions | `~/.config/pipecastrc` | — |
 | Global keys | `~/.config/pipecastrc` | `sound:<path>` |
 | Cue points, own volume, order, picture | `~/.config/pipecast/sounds.json` | `<path>` |
+| Pictures chosen by hand | `~/.local/share/pipecast/pictures` | Their contents |
+| Pictures out of the files | `~/.cache/pipecast/covers` | `<path>`, size and time of the file |
 | Microphone source | `~/.config/pipecast/micsource` | — |
 | The sounds and categories themselves | The sounds folder; subfolder = category | `<path>` |
 | Decoded audio | Memory, `DecodeManager` | `<path>` |
 | Waves and loudness | `~/.cache/pipecast/waves` | `<path>`, size and time of the file |
+| Whether it starts with the session | `~/.config/autostart/io.github.pipecast.desktop` | — |
 
 **The path is the identity of a sound, and it is stored in several places.**
 Whoever remembers a path listens to `SoundLibrary::pathsMoved`; whoever moves
@@ -174,10 +213,11 @@ valid only until the next `libraryChanged`.
 
 | Where | Interval | Runs while |
 |---|---|---|
-| `Player::m_tick` | 16 ms, or 60 ms with the window hidden | Something plays |
+| `Player::m_tick` | 60 ms, to notice the end of a sound | Something plays |
 | `Timeline`, growing wave | 60 ms | The shown file is still being decoded |
-| `Motion`, `QPropertyAnimation` | Every frame | Something on the screen is moving |
-| `BroadcastRouter::m_meterTick` | 60 ms | The relay is on the air and its page is visible |
+| `Frames` | Every frame of the monitor; every 60 ms if the window is not to be seen | Something on the screen is moving: an animation, the playhead, an equaliser |
+| `MainWindow::m_lookRest`, `m_desktopRest` | 160 and 120 ms, once | After a change of the look, so that the next one waits for its turn |
+| `MainWindow::startInTray` | 25 s, once | After a start without a window, to say if the microphone is missing |
 | `HotkeyClient::m_retry` | 300 ms, at most 10 times | The socket has just appeared |
 | `SoundLibrary::m_rescanTimer` | 400 ms, once | After the folder changed |
 | `SoundLibrary::m_saveTimer`, `Settings::m_storeTimer` | 400 and 300 ms, once | After the last change |

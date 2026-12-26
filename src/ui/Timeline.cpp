@@ -145,8 +145,9 @@ void Timeline::refreshWhileLoading()
     if (!isLoading()) {
         return;
     }
-    QTimer::singleShot(60, this, [this, data = m_data] {
-        if (data != m_data) {
+    // Looked at and not held: a sound that is held by somebody stays in memory.
+    QTimer::singleShot(60, this, [this, loading = std::weak_ptr(m_data)] {
+        if (loading.lock() != m_data) {
             return; // another sound has been opened meanwhile
         }
         m_shape.clear();
@@ -342,7 +343,8 @@ const QPixmap &Timeline::wave(bool played)
 
     const Look &l = Theme::now();
     const QColor own = l.dark ? QColor(l.own) : l.mute;
-    painter.fillPath(outline, played ? (m_private ? own : l.accent) : m_color);
+    painter.fillPath(outline, !played ? QBrush(m_color)
+                              : m_private ? QBrush(own) : Theme::accentFill(QRectF(QPointF(0, 0), size)));
     painter.end();
     pixmap.setDevicePixelRatio(ratio);
     return pixmap;

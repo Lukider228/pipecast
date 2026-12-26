@@ -2,9 +2,11 @@
 
 #include "audio/BroadcastRouter.h"
 #include "ui/Controls.h"
+#include "ui/Equalizer.h"
+#include "ui/Frames.h"
 #include "ui/Theme.h"
 
-#include <QHBoxLayout>
+#include <QLabel>
 #include <QPainter>
 #include <QScrollArea>
 #include <QSet>
@@ -12,9 +14,12 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <vector>
 
 namespace sp {
 namespace {
+
+constexpr int kEmpty = 96; ///< the height of "nothing is playing"
 
 /// The programs people talk through. Only what is known for certain: which
 /// program carries a conversation is written nowhere, but these do nothing
@@ -116,70 +121,54 @@ AirPage::AirPage(BroadcastRouter *router, QWidget *parent)
     : QWidget(parent)
     , m_router(router)
 {
-    auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(0, 14, 0, 0);
-    root->setSpacing(0);
-
-    auto *top = new QHBoxLayout;
-    top->setContentsMargins(16, 0, 16, 0);
-    top->setSpacing(10);
-    auto *title = new Label(tr("What else the others hear"), this);
-    title->setFont(Theme::title(23));
-    top->addWidget(title, 1);
+    m_title = new Label(tr("What else the others hear"), this);
+    m_title->setFont(Theme::title(23));
     m_stop = new Button(tr("Switch everything off"), this);
-    // It has a place whether it is there or not: the rows below must not move
-    // under the hand that has just pressed one.
-    QSizePolicy keep = m_stop->sizePolicy();
-    keep.setRetainSizeWhenHidden(true);
-    m_stop->setSizePolicy(keep);
     m_stop->hide();
     connect(m_stop, &QAbstractButton::clicked, this, [this] { m_router->setEnabled(false); });
-    top->addWidget(m_stop);
-    root->addLayout(top);
-
     m_note = new Label({}, this);
     m_note->setFont(Theme::text(16));
-    auto *note = new QHBoxLayout;
-    note->setContentsMargins(16, 2, 16, 14);
-    note->addWidget(m_note, 1);
-    root->addLayout(note);
 
-    auto *scroll = new QScrollArea(this);
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    auto *body = new QWidget(scroll);
-    scroll->setWidget(body);
-    root->addWidget(scroll, 1);
+    m_scroll = new QScrollArea(this);
+    m_scroll->setWidgetResizable(true);
+    m_scroll->setFrameShape(QFrame::NoFrame);
+    m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto *body = new QWidget(m_scroll);
+    m_scroll->setWidget(body);
     auto *inside = new QVBoxLayout(body);
-    inside->setContentsMargins(16, 0, 16, 12);
+    inside->setContentsMargins(16, 0, 16, 0);
     m_list = new QVBoxLayout;
     m_list->setSpacing(4);
     inside->addLayout(m_list);
-    m_empty = new Label(tr("Nothing is playing now. Start some music or a video, and it will be here"), body);
-    m_empty->setColor([] { return Theme::now().mute; });
+    const auto words = [this](const QString &text, int px, QWidget *parent) {
+        auto *label = new QLabel(text, parent);
+        label->setForegroundRole(QPalette::PlaceholderText);
+        label->setFont(Theme::text(px));
+        label->setWordWrap(true);
+        return label;
+    };
+    m_empty = words(tr("Nothing is playing now. Start some music or a video, and it will be here"), 16, body);
     m_empty->setAlignment(Qt::AlignCenter);
-    m_empty->setFixedHeight(120);
+    m_empty->setFixedHeight(kEmpty);
     inside->addWidget(m_empty);
     inside->addStretch(1);
 
-    // Below the list and always in one place. How loud it is at this moment
-    // runs inside the slider: that is what it is being turned by.
-    auto *foot = new QHBoxLayout;
-    foot->setContentsMargins(16, 10, 16, 14);
-    foot->setSpacing(14);
-    auto *caption = new Label(tr("Volume of the programs"), this);
-    caption->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-    foot->addWidget(caption);
+    m_equalizer = new Equalizer(Equalizer::Kind::Wall, this);
+
+    // In one place whatever is above it. How loud it is at this moment runs
+    // inside the slider: that is what it is being turned by.
+    m_caption = new Label(tr("Volume of the programs"), this);
     m_level = new Slider(0, 150, BroadcastRouter::kDefaultLevel, tr("Volume of the programs"), this);
-    m_level->setToolTip(tr("How loud the others hear them. Your own speakers do not change"));
     m_level->setValue(m_router->level());
-    foot->addWidget(m_level, 1);
     m_levelText = new Label({}, this);
     m_levelText->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    m_levelText->setFixedWidth(50);
-    foot->addWidget(m_levelText);
-    root->addLayout(foot);
+    // Measured rather than believed: at 100 % they get to the last sample what
+    // the program sends to one's own headphones. Turned down in the program it
+    // is quieter for them too; the volume of the system comes after that, so
+    // the words speak of how the program plays and not of how one hears it.
+    // Under the overdrive one's own headphones stay as they were, and that has to
+    // be said: nothing else would tell how loud it is over there.
+    m_about = words({}, 14, this);
 
     connect(m_level, &QAbstractSlider::valueChanged, this, [this](int percent) {
         m_router->setLevel(percent);
@@ -187,8 +176,62 @@ AirPage::AirPage(BroadcastRouter *router, QWidget *parent)
     });
     connect(m_router, &BroadcastRouter::appsChanged, this, &AirPage::refresh);
     connect(m_router, &BroadcastRouter::enabledChanged, this, &AirPage::refresh);
-    connect(m_router, &BroadcastRouter::levelChanged, m_level, &Slider::setLevel);
+    connect(m_router, &BroadcastRouter::levelChanged, this, [this](float level) {
+        if (!m_router->isEnabled()) {
+            return;
+        }
+        // Up at once, down in its own time: the eye wants to follow it.
+        const auto n = float(Frames::sixtieths());
+        m_loud = std::max(level, m_loud - 0.03f * n);
+        m_level->setLevel(m_loud);
+        std::vector<float> heard(Spectrum::kFrames);
+        m_router->lastHeard(heard.data(), Spectrum::kFrames);
+        m_equalizer->feed(heard.data(), n);
+    });
     refresh();
+}
+
+void AirPage::resizeEvent(QResizeEvent *) { arrange(); }
+
+void AirPage::arrange()
+{
+    constexpr int edge = 16;
+    const bool wide = width() >= 1000;
+    m_column = wide ? std::clamp(width() * 34 / 100, 440, 600) : width() - edge * 2;
+
+    const int stop = m_stop->sizeHint().width();
+    m_title->setGeometry(edge, 14, m_column - stop - 10, 40);
+    m_stop->setGeometry(edge + m_column - stop, 14, stop, 40);
+    m_note->setGeometry(edge, 55, m_column, 24);
+    const int top = 92;
+
+    const int about = m_about->heightForWidth(m_column);
+    const int foot = height() - 14 - about - 30 - 26;
+    m_caption->setGeometry(edge, foot, m_column - 64, 24);
+    m_levelText->setGeometry(edge + m_column - 60, foot, 60, 24);
+    m_level->setGeometry(edge, foot + 26, m_column, 26);
+    m_about->setGeometry(edge, foot + 56, m_column, about);
+    m_line = foot - 12;
+
+    const int room = m_line - 12 - top;
+    if (wide) {
+        m_scroll->setGeometry(0, top, m_column + edge * 2, room);
+        const int left = m_column + edge * 2 + 8;
+        m_equalizer->setGeometry(left, edge, width() - left - edge, height() - edge * 2);
+        m_equalizer->show();
+    } else {
+        // The list comes first; the lamps get what it leaves, and nothing at all
+        // in a window with no room for them.
+        const int list = m_rows.isEmpty() ? kEmpty : int(m_rows.size()) * 56 - 4;
+        int lamps = std::min(room - list - 12, 300);
+        if (lamps < 90) {
+            lamps = room >= 90 + 12 + 108 ? 90 : 0;
+        }
+        m_scroll->setGeometry(0, top, width(), room - (lamps ? lamps + 12 : 0));
+        m_equalizer->setGeometry(edge, m_line - 12 - lamps, m_column, lamps);
+        m_equalizer->setVisible(lamps > 0);
+    }
+    update();
 }
 
 void AirPage::refresh()
@@ -232,19 +275,27 @@ void AirPage::refresh()
     if (heard.isEmpty()) {
         m_note->setText(tr("Switch a program on, and they hear it together with your voice"));
         m_note->setColor([] { return Theme::now().mute; });
+        m_loud = 0;
         m_level->setLevel(-1);
+        m_equalizer->rest();
+        m_equalizer->setHint(apps.isEmpty() ? QString() : tr("What they hear will be seen here"));
     } else {
+        m_equalizer->setHint({});
         m_note->setText(tr("They hear: %1").arg(heard.join(QStringLiteral(", "))));
         m_note->setColor([] { return Theme::now().air; });
     }
     m_stop->setVisible(!heard.isEmpty());
     m_levelText->setText(QStringLiteral("%1 %").arg(m_level->value()));
+    m_about->setText(m_router->boost()
+        ? tr("×6 is on: for them the programs are six times louder than for you")
+        : tr("Relative to how loud the program plays for you"));
+    arrange();
 }
 
 void AirPage::paintEvent(QPaintEvent *)
 {
     QPainter painter(this);
-    painter.fillRect(QRect(16, m_level->geometry().top() - 14, width() - 32, 1), Theme::now().line);
+    painter.fillRect(QRect(16, m_line, m_column, 1), Theme::now().line);
 }
 
 } // namespace sp

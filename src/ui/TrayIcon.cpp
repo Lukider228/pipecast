@@ -82,7 +82,7 @@ TrayIcon::TrayIcon(QObject *parent)
 
     setOnAir(false);
     m_icon->show();
-    connect(Theme::notifier(), &Theme::Notifier::changed, this, [this] { setOnAir(m_relay->isChecked()); });
+    connect(Theme::notifier(), &Theme::Notifier::changedOutside, this, [this] { setOnAir(m_relay->isChecked()); });
 }
 
 TrayIcon::~TrayIcon()

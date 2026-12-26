@@ -4,12 +4,21 @@
 #include "support.h"
 
 #include "audio/WaveCache.h"
+#include "audio/BroadcastRouter.h"
+#include "audio/Speech.h"
+#include "core/Autostart.h"
 #include "input/KeyNames.h"
 #include "ui/AirPage.h"
 #include "ui/CatalogPage.h"
 #include "ui/ColourPicker.h"
+#include "ui/Effects.h"
+#include "ui/Equalizer.h"
+#include "ui/Frames.h"
+#include "ui/KeyPrompt.h"
 #include "ui/MasterVolume.h"
 #include "ui/Overdrive.h"
+#include "ui/PageStack.h"
+#include "ui/PicturePicker.h"
 #include "ui/PlayerBar.h"
 #include "ui/SearchField.h"
 #include "ui/SettingsPage.h"
@@ -27,11 +36,28 @@
 #include <QMimeData>
 #include <QScopeGuard>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QWheelEvent>
 
+#include <vector>
+
 using namespace sp;
+
+/// Stands in for what Plasma puts into every program: it looks where the
+/// colours of the title bar lie when the palette changes, and only then.
+struct Desktop : QObject {
+    QString shown = qApp->property("KDE_COLOR_SCHEME_PATH").toString();
+    Desktop() { qApp->installEventFilter(this); }
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched == qApp && event->type() == QEvent::ApplicationPaletteChange) {
+            shown = qApp->property("KDE_COLOR_SCHEME_PATH").toString();
+        }
+        return false;
+    }
+};
 
 class Window : public QObject {
     Q_OBJECT
@@ -195,11 +221,12 @@ private Q_SLOTS:
         QWidget *chips = nullptr;
         for (QWidget *w : bar->findChildren<QWidget *>(Qt::FindDirectChildrenOnly)) {
             if (w->isVisible() && !qobject_cast<QAbstractButton *>(w) && !qobject_cast<Slider *>(w)
-                && !qobject_cast<QLineEdit *>(w)) {
+                && !qobject_cast<QLineEdit *>(w) && !qobject_cast<Equalizer *>(w)) {
                 chips = w;
             }
         }
         QVERIFY(chips);
+        QVERIFY(bar->lamps()->isVisible() && !bar->lamps()->geometry().intersects(chips->geometry()));
         App::press(chips, {8, chips->height() / 2});
         QCOMPARE(chosen.size(), 1);
         QCOMPARE(app.grid()->selectedPath(), app.file("long.wav"));
@@ -270,6 +297,35 @@ private Q_SLOTS:
                   memes->mapToGlobal(memes->rect().center()));
         QVERIFY(QFile::exists(app.file("Memes/short.wav")));
         QVERIFY(!QFile::exists(app.file("short.wav")));
+        // It is seen flying there, and nothing is left of it afterwards.
+        const auto flying = [&app] {
+            const auto all = app.window->centralWidget()->findChildren<QWidget *>(Qt::FindDirectChildrenOnly);
+            return std::count_if(all.begin(), all.end(), [](QWidget *w) { return dynamic_cast<Flight *>(w); });
+        };
+        QCOMPARE(flying(), 1);
+        QTRY_COMPARE(flying(), 0);
+    }
+
+    /// The colour runs through a phrase as it is being said.
+    void phraseFillsAsItIsSaid()
+    {
+        App app;
+        app.settings.setSpeechHistory({QStringLiteral("one long enough phrase to look at")});
+        SpeechPage page(app.find<Speech>(), &app.settings);
+        page.resize(600, 400);
+        page.show();
+        page.setSpeaking({{QStringLiteral("one long enough phrase to look at"), 0.5}});
+        QTest::qWait(300);
+        QWidget *bubble = nullptr;
+        for (QAbstractButton *b : page.findChildren<QAbstractButton *>()) {
+            bubble = b->text().startsWith(QLatin1String("one long")) ? b : bubble;
+        }
+        QVERIFY(bubble);
+        const QImage shot = bubble->grab().toImage();
+        const QColor accent = Theme::now().accent;
+        QCOMPARE(shot.pixelColor(6, shot.height() / 2).rgb(), accent.rgb());
+        QVERIFY(shot.pixelColor(shot.width() - 7, shot.height() / 2).rgb() != accent.rgb());
+        app.settings.setSpeechHistory({});
     }
 
     /// Deleting by the key and taking it back. The name was handed on as a
@@ -452,8 +508,8 @@ private Q_SLOTS:
     {
         App app;
         auto *bar = app.find<Sidebar>();
-        QVERIFY(button(bar, "Create a category"));
-        button(bar, "Create a category")->click();
+        QVERIFY(button(bar, "New category"));
+        button(bar, "New category")->click();
         auto *field = bar->findChild<QLineEdit *>();
         QVERIFY(field->isVisible());
         field->setText("Voices");
@@ -527,7 +583,7 @@ private Q_SLOTS:
             App::chooseFromMenu(QStringLiteral("Key: Num 6"));
             App::press(app.tile(app.file("short.wav")), {40, 40}, Qt::RightButton);
             QTRY_VERIFY(keys.heard.contains(QStringLiteral("LEARN")));
-            QVERIFY(app.find<Toast>()->isVisible());
+            QVERIFY(app.find<KeyPrompt>()->isAsking());
         };
         const std::function<void()> ways[] = {
             [&] { app.window->openPlace(Place::Settings); app.window->openPlace(Place::Sounds); },
@@ -558,8 +614,101 @@ private Q_SLOTS:
         App::press(app.tile(app.file("short.wav")), {40, 40}, Qt::RightButton);
         QTRY_VERIFY(keys.heard.contains(QStringLiteral("LEARN")));
         keys.say("LEARNED 1 0");
-        QTRY_VERIFY(!app.find<Toast>()->isVisible());
+        QTRY_VERIFY(!app.find<KeyPrompt>()->isAsking());
         QCOMPARE(app.settings.hotkeyBindings().value(action), QStringLiteral("77"));
+    }
+
+    /// "I pressed Esc to cancel, and the settings simply closed." The service
+    /// hears of the key first and withdraws the question; the window hears of it
+    /// next, with nothing being asked any more. Or the other way round.
+    void escTakesTheQuestionBackAndNothingElse_data()
+    {
+        QTest::addColumn<bool>("serviceFirst");
+        QTest::newRow("the service is first") << true;
+        QTest::newRow("the window is first") << false;
+    }
+    void escTakesTheQuestionBackAndNothingElse()
+    {
+        if (!qEnvironmentVariableIsSet("PIPECAST_HOTKEYD_SOCKET")) {
+            QSKIP("needs tests/with-private-pipewire.sh");
+        }
+        QFETCH(bool, serviceFirst);
+        FakeKeyService keys;
+        App app;
+        QTRY_VERIFY(!keys.heard.isEmpty());
+        const QString action = QLatin1String(kSoundActionPrefix) + app.file("short.wav");
+        app.settings.setHotkeyBindings({{action, "77"}});
+        auto *page = app.find<SettingsPage>();
+        auto *prompt = app.find<KeyPrompt>();
+        app.window->openPlace(Place::Settings);
+        page->openSection(SettingsPage::Keys);
+        QCoreApplication::processEvents();
+        QWidget *key = named(page, "Num 6");
+        QVERIFY(key);
+        const auto esc = [&] {
+            // To whatever has the keyboard, as it comes from the desktop.
+            QWidget *to = QApplication::focusWidget();
+            QTest::keyClick(to ? to : app.window.get(), Qt::Key_Escape);
+        };
+        App::press(key, key->rect().center());
+        QVERIFY(prompt->isAsking() && prompt->isVisible());
+        QTRY_VERIFY(keys.heard.contains(QStringLiteral("LEARN")));
+        if (serviceFirst) {
+            keys.say("LEARNED 1 0");
+            QTRY_VERIFY(!prompt->isAsking());
+            esc();
+        } else {
+            esc();
+            QVERIFY(!prompt->isAsking());
+            keys.say("LEARNED 1 0");
+            QTest::qWait(60);
+        }
+        QVERIFY(page->isVisible()); // and that is the whole point
+        QCOMPARE(app.settings.hotkeyBindings(), (QHash<QString, QString>{{action, "77"}}));
+        QTRY_VERIFY(!prompt->isVisible());
+
+        // Pressed beside the card: the same. On its button: the key goes.
+        App::press(named(page, "Num 6"), {10, 10});
+        QVERIFY(prompt->isAsking());
+        App::press(prompt, {4, 4});
+        QVERIFY(!prompt->isAsking());
+        QCOMPARE(app.settings.hotkeyBindings().size(), 1);
+        App::press(named(page, "Num 6"), {10, 10});
+        for (QAbstractButton *b : prompt->findChildren<QAbstractButton *>()) {
+            if (b->text() == QStringLiteral("Take Num 6 away")) {
+                b->click();
+            }
+        }
+        QVERIFY(app.settings.hotkeyBindings().isEmpty());
+        QVERIFY(page->isVisible());
+
+        // Once it is over Esc is itself again.
+        QTRY_VERIFY(prompt->isOver() && !prompt->isVisible());
+        esc();
+        QVERIFY(!page->isVisible());
+    }
+
+    /// A key given in the settings to an action and not to a sound.
+    void actionGetsAKeyToo()
+    {
+        if (!qEnvironmentVariableIsSet("PIPECAST_HOTKEYD_SOCKET")) {
+            QSKIP("needs tests/with-private-pipewire.sh");
+        }
+        FakeKeyService keys;
+        App app;
+        QTRY_VERIFY(!keys.heard.isEmpty());
+        auto *page = app.find<SettingsPage>();
+        app.window->openPlace(Place::Settings);
+        page->openSection(SettingsPage::Keys);
+        QCoreApplication::processEvents();
+        QWidget *none = named(page, "none");
+        QVERIFY(none);
+        App::press(none, none->rect().center());
+        QTRY_VERIFY(keys.heard.contains(QStringLiteral("LEARN")));
+        keys.say("LEARNED 82 0");
+        QTRY_COMPARE(app.settings.hotkeyBindings().value(QStringLiteral("stop-all")), QStringLiteral("82"));
+        QVERIFY(named(page, "Num 0"));
+        QVERIFY(app.find<Toast>()->message().contains(QStringLiteral("Num 0")));
     }
 
     /// A mark pressed while listening alone used to start the sound for all.
@@ -617,12 +766,293 @@ private Q_SLOTS:
         const QString path = app.file("short.wav");
         app.library.find(path)->setImagePath(picture);
         app.grid()->updateImage(path, picture);
-        QVERIFY(app.tile(path)->hasImage());
-        const QImage shown = app.tile(path)->grab().toImage();
-        QVERIFY(shown.pixelColor(shown.width() - 12, shown.height() / 2).red() > 150);
+        SoundTile *tile = app.tile(path);
+        QVERIFY(tile->hasImage());
+        const auto red = [tile] { return tile->grab().toImage().pixelColor(tile->width() - 12, tile->height() / 2).red(); };
+        QVERIFY(red() < 60); // it is being read somewhere else, and nobody waits for it
+        QTRY_VERIFY(red() > 100);
+        // From then on it is at hand, for another tile and after another category.
+        app.grid()->updateImage(path, QString());
+        app.grid()->updateImage(path, picture);
+        QVERIFY(red() > 100);
+        // What is written on it can be read even on snow.
+        big.fill(Qt::white);
+        QVERIFY(big.save(app.file("snow.png")));
+        app.grid()->updateImage(path, app.file("snow.png"));
+        QTRY_VERIFY(tile->grab().toImage().pixelColor(tile->width() - 4, tile->height() / 2).saturation() < 10
+                    && red() > 90);
+        QTest::qWait(300); // it has come in all the way
+        const QImage snow = tile->grab().toImage();
+        QVERIFY(Theme::contrast(Qt::white, snow.pixelColor(8, tile->height() / 2)) > 7);
+        QVERIFY(Theme::contrast(Qt::white, snow.pixelColor(tile->width() - 8, tile->height() / 2)) > 3.5);
         // Moved away or deleted: the tile is an ordinary one again.
         app.grid()->updateImage(path, app.file("no such picture.png"));
-        QVERIFY(app.tile(path)->grab().toImage().pixelColor(shown.width() - 12, shown.height() / 2).red() < 100);
+        QVERIFY(red() < 60);
+    }
+
+    static QImage plainPicture(const QColor &colour, const QSize &size = {640, 360})
+    {
+        QImage picture(size, QImage::Format_RGB32);
+        picture.fill(colour);
+        return picture;
+    }
+    /// The colour a tile has in its upper right, where nothing is written.
+    static QColor colourOn(const SoundTile *tile)
+    {
+        return const_cast<SoundTile *>(tile)->grab().toImage().pixelColor(tile->width() - 12, tile->height() / 2);
+    }
+
+    /// A record brings its cover along, and that is its picture without anybody
+    /// doing anything. It can be taken away, and brought back.
+    void pictureInTheFileIsShown()
+    {
+        App app(false, [](App &a) {
+            writeWav(a.file("plain.wav"), 300);
+            writeWav(a.file("record.wav"), 300);
+            addCover(a.file("record.wav"), plainPicture(QColor(230, 20, 20)));
+        });
+        SoundTile *tile = app.tile(app.file("record.wav"));
+        QTRY_VERIFY(tile->hasImage());
+        QTRY_VERIFY(colourOn(tile).red() > 95 && colourOn(tile).green() < 60);
+        QVERIFY(!app.tile(app.file("plain.wav"))->hasImage());
+        QVERIFY(app.library.find(tile->path())->imagePath().isEmpty()); // nothing has been chosen
+        QTRY_COMPARE(app.library.find(tile->path())->durationMs(), 300); // and it is still a sound
+
+        App::chooseFromMenu(QStringLiteral("Take the picture away"));
+        App::press(tile, {40, 40}, Qt::RightButton);
+        QVERIFY(!tile->hasImage());
+        app.library.save();
+        app.library.rescan();
+        QVERIFY(!app.tile(app.file("record.wav"))->hasImage()); // for good
+
+        auto *picker = app.find<PicturePicker>();
+        App::chooseFromMenu(QStringLiteral("Picture…"));
+        App::press(tile, {40, 40}, Qt::RightButton);
+        QVERIFY(picker->isVisible());
+        press(picker, "From its file");
+        QVERIFY(!picker->isVisible());
+        QTRY_VERIFY(colourOn(tile).red() > 95);
+        // Another file under the same name has another cover.
+        writeWav(app.file("record.wav"), 400);
+        addCover(app.file("record.wav"), plainPicture(QColor(20, 30, 230)));
+        app.library.rescan();
+        QTRY_VERIFY(colourOn(app.tile(app.file("record.wav"))).blue() > 95);
+    }
+
+    static void press(QWidget *in, const char *text)
+    {
+        for (QAbstractButton *b : in->findChildren<QAbstractButton *>()) {
+            if (b->isVisible() && b->text() == QString::fromUtf8(text)) {
+                App::press(b, b->rect().center());
+                return;
+            }
+        }
+        QFAIL(text);
+    }
+
+    /// Found on the web, chosen with one press, kept on the disk.
+    void pictureIsFoundAndChosen()
+    {
+        FakePictures site;
+        App app(false, [](App &a) {
+            writeWav(a.file("Vine boom (slowed) [HD].wav"), 300);
+            writeWav(a.file("other.wav"), 300);
+        });
+        app.window->resize(1500, 900);
+        QTest::qWait(30);
+        const QString path = app.file("Vine boom (slowed) [HD].wav");
+        App::press(app.tile(path), {40, 40});
+        auto *panel = app.find<SoundPanel>();
+        auto *picker = app.find<PicturePicker>();
+        QVERIFY(!picker->isVisible());
+        press(panel, "Picture…");
+        QVERIFY(picker->isVisible());
+        QVERIFY(!named(picker, "From its file")); // it has none
+        // It looks at once, for what the sound is called and not for its brackets.
+        QTRY_VERIFY(!site.asked.isEmpty());
+        QCOMPARE(site.asked.first(), QStringLiteral("/search/Vine-boom-gifs"));
+        QTRY_VERIFY(named(picker, "picture 0"));
+        QTRY_VERIFY(site.asked.filter(QStringLiteral("/still/")).size() >= 8);
+        QTest::qWait(100);
+        // Only what is in sight is fetched, and nothing that moves.
+        const auto stills = site.asked.filter(QStringLiteral("/still/")).size();
+        QVERIFY2(stills < 40, qPrintable(QString::number(stills)));
+        QVERIFY(site.asked.filter(QStringLiteral("/moving/")).isEmpty());
+        auto *scroll = picker->findChild<QScrollArea *>()->verticalScrollBar();
+        scroll->setValue(scroll->maximum());
+        QTRY_VERIFY(site.asked.contains(QStringLiteral("/still/p-49.png")));
+
+        // Another word; the letters and the space are not for the sounds.
+        auto *field = picker->findChild<QLineEdit *>();
+        QVERIFY(field->hasFocus());
+        site.asked.clear();
+        field->selectAll();
+        QTest::keyClicks(field, QStringLiteral("a cat"));
+        QCOMPARE(field->text(), QStringLiteral("a cat"));
+        QVERIFY(!app.player()->isPlaying());
+        field->setText(QStringLiteral("кот в шляпе"));
+        QTest::keyClick(field, Qt::Key_Return);
+        QVERIFY(!app.player()->isPlaying());
+        QTRY_VERIFY(!site.asked.isEmpty());
+        QCOMPARE(site.asked.first(), QStringLiteral("/search/кот-в-шляпе-gifs"));
+        QTRY_VERIFY(site.asked.contains(QStringLiteral("/still/p-3.png")));
+        QWidget *third = named(picker, "picture 3");
+        QTRY_VERIFY(alike(third->grab().toImage().pixelColor(20, 20), FakePictures::colourOf(3), 12)); // it has come
+        App::press(third, third->rect().center());
+        QVERIFY(!picker->isVisible());
+        const QString kept = app.library.find(path)->imagePath();
+        QVERIFY(QFile::exists(kept));
+        QVERIFY(!kept.startsWith(app.dir.path())); // not among the sounds
+        const QColor wanted = FakePictures::colourOf(3);
+        QTRY_VERIFY(std::abs(colourOn(app.tile(path)).hue() - wanted.hue()) < 12);
+        QTRY_COMPARE(panel->shown().imagePath, kept);
+
+        // Replaced, the old one does not stay behind for nothing. Taken away, neither.
+        const QString own = app.file("mine.png");
+        QVERIFY(plainPicture(QColor(20, 200, 40)).save(own));
+        press(panel, "Picture…");
+        drop(app, picker->mapTo(app.window.get(), picker->rect().center()), own);
+        QVERIFY(!picker->isVisible());
+        QVERIFY(!QFile::exists(kept));
+        const QString second = app.library.find(path)->imagePath();
+        QVERIFY(QFile::exists(second) && second != own);
+        QFile::remove(own); // it has been kept, and does not need the original
+        QTRY_VERIFY(colourOn(app.tile(path)).green() > 80 && colourOn(app.tile(path)).red() < 60);
+        press(panel, "Picture…");
+        press(picker, "No picture");
+        QVERIFY(!app.tile(path)->hasImage());
+        QVERIFY(!QFile::exists(second));
+    }
+
+    static void drop(App &app, const QPoint &at, const QString &file)
+    {
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(file)});
+        QDragEnterEvent enter(QPointF(at), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(app.window.get(), &enter);
+        QVERIFY(enter.isAccepted());
+        QDropEvent event(QPointF(at), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(app.window.get(), &event);
+    }
+
+    void pictureIsDroppedOnItsSound()
+    {
+        App app;
+        const QString path = app.file("short.wav");
+        const QString picture = app.file("mine.png");
+        QVERIFY(plainPicture(QColor(230, 20, 20)).save(picture));
+        SoundTile *tile = app.tile(path);
+        const QStringList before = app.grid()->order();
+        drop(app, tile->mapTo(app.window.get(), QPoint(30, 30)), picture);
+        QTRY_VERIFY(colourOn(tile).red() > 95);
+        QCOMPARE(app.grid()->order(), before);
+        QVERIFY(!app.tile(app.file("long.wav"))->hasImage());
+        // Beside the tiles it is no sound, as before.
+        drop(app, QPoint(300, 560), picture);
+        QCOMPARE(app.grid()->order(), before);
+    }
+
+    void pictureSearchTellsWhatIsWrong()
+    {
+        FakePictures site;
+        App app;
+        const QString path = app.file("short.wav");
+        auto *picker = app.find<PicturePicker>();
+        const auto says = [picker] {
+            for (Label *label : picker->findChildren<Label *>()) {
+                if (label->isVisible()) {
+                    return label->text();
+                }
+            }
+            return QString();
+        };
+        const auto ask = [&] { picker->dismiss(); picker->ask({path, QStringLiteral("short")}); };
+        site.status = 403;
+        ask();
+        QTRY_COMPARE(says(), QStringLiteral("Tenor does not let programs in just now"));
+        site.status = 200;
+        site.newLayout = true;
+        ask();
+        QTRY_VERIFY(says().startsWith(QStringLiteral("Tenor has changed its pages")));
+        site.newLayout = false;
+        picker->search(QStringLiteral("nothing"));
+        QTRY_VERIFY(says().startsWith(QStringLiteral("Nothing found")));
+        site.server.close();
+        ask();
+        QTRY_VERIFY(says().startsWith(QStringLiteral("No answer")));
+        // Pressed beside it, or Esc: it closes, and nothing else does.
+        app.player()->play(app.file("long.wav"));
+        QTest::keyClick(picker->findChild<QLineEdit *>(), Qt::Key_Escape);
+        QVERIFY(!picker->isVisible() && app.player()->isPlaying());
+        ask();
+        App::press(picker, {3, 3});
+        QVERIFY(!picker->isVisible());
+        // As narrow as the window can be, everything is still inside.
+        app.window->resize(430, 460);
+        QTest::qWait(30);
+        ask();
+        for (QWidget *w : picker->findChildren<QWidget *>(Qt::FindDirectChildrenOnly)) {
+            QVERIFY(!w->isVisible() || picker->rect().contains(w->geometry()));
+        }
+    }
+
+    /// From sound to sound nothing in the panel moves: a name of two lines used to
+    /// push everything below it down.
+    void nothingLiesInTheTray()
+    {
+        App app(false, [](App &app) {
+            writeWav(app.file("mix.wav"), 20000);
+            writeWav(app.file("short.wav"), 300);
+            app.decoder.setBudget(1u << 20);
+        });
+        const QString mix = app.file("mix.wav");
+        const auto megabytes = [&app] { return double(app.decoder.usedBytes()) / (1 << 20); };
+        App::press(app.tile(mix), {40, 20});
+        app.player()->stopAll();
+        QTRY_COMPARE(app.timeline()->durationMs(), 20000);
+        QVERIFY(megabytes() > 3);
+
+        // Another one is selected: the first is of no use to anybody.
+        App::press(app.tile(app.file("short.wav")), {40, 20});
+        app.player()->stopAll();
+        QTRY_COMPARE(app.timeline()->durationMs(), 300);
+        QTRY_VERIFY(megabytes() < 1);
+
+        // Nor is one that is selected in a window nobody sees. It is there again
+        // together with the window.
+        App::press(app.tile(mix), {40, 20});
+        app.player()->stopAll();
+        QTRY_VERIFY(megabytes() > 3);
+        app.window->hide();
+        QTRY_VERIFY(megabytes() < 1);
+        app.window->show();
+        QTRY_COMPARE(app.timeline()->durationMs(), 20000);
+        QTRY_VERIFY(megabytes() > 3);
+    }
+
+    void panelStaysPutFromSoundToSound()
+    {
+        App app(false, [](App &a) {
+            writeWav(a.file("spy.wav"), 300);
+            writeWav(a.file("This arsonist is a spy, and nobody has noticed it.wav"), 300);
+        });
+        app.window->resize(1500, 820);
+        QTest::qWait(30);
+        auto *panel = app.find<SoundPanel>();
+        const auto places = [panel] {
+            QList<QRect> all;
+            for (QWidget *w : panel->findChildren<QWidget *>(Qt::FindDirectChildrenOnly)) {
+                if (w->isVisible()) {
+                    all << w->geometry();
+                }
+            }
+            return all;
+        };
+        App::press(app.tile(app.file("spy.wav")), {40, 40});
+        const QList<QRect> before = places();
+        QVERIFY(before.size() > 6);
+        App::press(app.tile(app.file("This arsonist is a spy, and nobody has noticed it.wav")), {40, 40});
+        QCOMPARE(places(), before);
     }
 
     void nameIsChangedInTheBar()
@@ -981,15 +1411,27 @@ private Q_SLOTS:
         QVERIFY(std::abs(app.settings.micVolume() - 0.4f) < 0.001f);
         QVERIFY(std::abs(app.settings.monitorVolume() - 0.4f) < 0.001f);
 
-        // Set apart, and together again.
-        button(volume, "Set it apart")->click();
+        // Set apart, and together again. The link stays under the mouse, and so
+        // does the line it stands in: the other one comes in above.
+        app.window->openPlace(Place::Sounds);
+        QTest::qWait(30);
+        QAbstractButton *link = button(volume, "Set it apart");
+        const QPoint held = link->mapToGlobal(QPoint(0, 0));
+        const QPoint line = theirs->mapToGlobal(QPoint(0, 0));
+        link->click();
+        QTest::qWait(30);
+        QCOMPARE(link->mapToGlobal(QPoint(0, 0)), held);
+        QCOMPARE(mine->mapToGlobal(QPoint(0, 0)), line);
         QVERIFY(mine->isVisible());
         mine->setValue(90);
         QCOMPARE(theirs->value(), 40);
         QVERIFY(std::abs(app.settings.micVolume() - 0.4f) < 0.001f);
         QVERIFY(std::abs(app.settings.monitorVolume() - 0.9f) < 0.001f);
         button(volume, "One volume")->click();
+        QTest::qWait(30);
+        QCOMPARE(link->mapToGlobal(QPoint(0, 0)), held);
         QCOMPARE(mine->value(), 40); // yours follows theirs
+        app.window->openPlace(Place::Settings);
 
         // A narrow window has no sidebar, and the volume comes along.
         app.window->resize(430, 620);
@@ -1127,7 +1569,8 @@ private Q_SLOTS:
         for (const Look &look : Theme::looks()) {
             Theme::set(QLatin1String(look.id));
             Theme::apply(*qApp);
-            QCOMPARE(mark().pixelColor(32, 4).rgb(), look.accent.rgb());
+            QVERIFY(alike(mark().pixelColor(5, 32), look.shines() ? look.from : look.accent, 14));
+            QVERIFY(alike(mark().pixelColor(58, 32), look.shines() ? look.to : look.accent, 14));
         }
         Theme::setIconColour(QColor(0x58, 0xB4, 0xFF));
         for (const Look &look : Theme::looks()) {
@@ -1151,7 +1594,9 @@ private Q_SLOTS:
         Icons::publish();
         QVERIFY(!QDir(root).exists()); // the shipped one is right as it is
         Theme::setIconColour(QColor(0xFF, 0x64, 0x64));
-        Icons::publish();
+        Icons::publishSoon(); // and that aside from the window
+        QVERIFY(!QDir(root).exists());
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(root + QStringLiteral("scalable/apps/pipecast.svg")), 5000);
         for (const int size : {16, 48, 256}) {
             const QImage png(root + QStringLiteral("%1x%1/apps/pipecast.png").arg(size));
             QCOMPARE(png.size(), QSize(size, size));
@@ -1168,7 +1613,17 @@ private Q_SLOTS:
         Theme::setNuclear(false);
         Theme::setIconColour({});
         Icons::publish(); // and back to what it was shipped as
-        QCOMPARE(QImage(root + "48x48/apps/pipecast.png").pixelColor(24, 6).rgb(), Theme::usualAccent().rgb());
+        const auto side = [&root](int x) { return QImage(root + "48x48/apps/pipecast.png").pixelColor(x, 24); };
+        QCOMPARE(side(5).rgb(), Theme::usualAccent().rgb());
+        QCOMPARE(side(42).rgb(), Theme::usualAccent().rgb());
+        // Gold is gold on the desktop as well.
+        Theme::set(QStringLiteral("lboard"));
+        Icons::publish();
+        QVERIFY(alike(side(5), Theme::now().from, 14));
+        QVERIFY(alike(side(42), Theme::now().to, 14));
+        Theme::setIconColour(Theme::now().from); // one colour, though it is one of those two
+        Icons::publish();
+        QCOMPARE(side(42).rgb(), side(5).rgb());
     }
 
     void everyThemeCanBeRead()
@@ -1194,6 +1649,12 @@ private Q_SLOTS:
                 QVERIFY2(p.value >= p.least, qPrintable(QStringLiteral("%1: %2 is %3")
                              .arg(name, QLatin1String(p.what)).arg(p.value)));
             }
+            // From one end of a tile to the other.
+            for (const QColor &end : {l.from, l.to}) {
+                QVERIFY2(!l.shines() || (Theme::contrast(l.ink, end) >= 4.5 && Theme::contrast(end, l.tile) >= 2.5
+                                         && Theme::contrast(end, l.well) >= 2.5),
+                         qPrintable(QStringLiteral("%1: the light at %2").arg(name, end.name())));
+            }
             for (const QColor &hue : l.hues) {
                 QVERIFY2(Theme::contrast(hue, l.tile) >= 3 && Theme::contrast(hue, l.well) >= 3,
                          qPrintable(QStringLiteral("%1: wave %2").arg(name, hue.name())));
@@ -1210,6 +1671,70 @@ private Q_SLOTS:
         }
         Theme::setNuclear(true);
         check(Theme::now(), QStringLiteral("nuclear"));
+    }
+
+    /// A card of the colour of the buttons on it: "Cancel" was a word with nothing
+    /// around it, and in every light theme at that.
+    void buttonsOnCardsAreButtons()
+    {
+        App app;
+        const auto restore = qScopeGuard(&plainLook);
+        auto *prompt = app.find<KeyPrompt>();
+        prompt->ask(QStringLiteral("a sound"), QStringLiteral("Num 3"));
+        QTest::qWait(300);
+        Button *cancel = nullptr;
+        for (Button *b : prompt->findChildren<Button *>()) {
+            cancel = b->isVisible() && b->text() == QStringLiteral("Cancel") ? b : cancel;
+        }
+        QVERIFY(cancel);
+        for (const Look &look : Theme::looks()) {
+            Theme::set(QLatin1String(look.id));
+            Theme::apply(*qApp);
+            const QImage shot = seen(app);
+            const QPoint inside = cancel->mapTo(app.window.get(), QPoint(7, cancel->height() / 2));
+            const QColor ground = shot.pixelColor(inside.x() - 12, inside.y());
+            QVERIFY2(alike(ground, look.popup), look.id);
+            QVERIFY2(Theme::contrast(shot.pixelColor(inside), ground) > 1.12,
+                     qPrintable(QStringLiteral("%1: %2").arg(QLatin1String(look.id))
+                                    .arg(Theme::contrast(shot.pixelColor(inside), ground))));
+        }
+        prompt->dismiss();
+    }
+
+    /// What is filled with the accent of such a theme passes from one colour into
+    /// another; in the others it is plain, and so is what one hears alone.
+    void lightPassesAcrossTheAccent()
+    {
+        const auto restore = qScopeGuard(&plainLook);
+        const auto ends = [](SoundTile::Playing playing) {
+            SoundTile tile;
+            tile.setItem({QStringLiteral("x"), QStringLiteral(" "), 1000, {}, {}, 0});
+            tile.resize(230, 86);
+            tile.setPlaying(playing, 0);
+            QTest::qWait(500); // it is alight
+            const QImage shot = tile.grab().toImage();
+            return std::pair(shot.pixelColor(5, 60), shot.pixelColor(224, 60));
+        };
+        int shining = 0;
+        for (const char *id : {"lboard", "neon", "blurple", "pine", "day"}) {
+            Theme::set(QLatin1String(id));
+            Theme::apply(*qApp);
+            const Look &l = Theme::now();
+            const auto all = ends(SoundTile::Playing::ForAll);
+            QVERIFY2(alike(all.first, l.shines() ? l.from : l.accent, 12), id);
+            QVERIFY2(alike(all.second, l.shines() ? l.to : l.accent, 12), id);
+            const auto mine = ends(SoundTile::Playing::ForMe);
+            QVERIFY2(alike(mine.first, l.own) && alike(mine.second, l.own), id);
+            shining += l.shines();
+        }
+        QCOMPARE(shining, 2);
+        // In a colour of one's own the light plays as well, and is not that of the theme.
+        Theme::set(QStringLiteral("lboard"));
+        Theme::setAccent(QColor(0xFF, 0x72, 0xB0));
+        QVERIFY(Theme::now().shines() && !alike(Theme::now().from, Theme::now().to, 40));
+        QVERIFY(Theme::now().from.hslHue() > 300 && Theme::now().to.hslHue() > 300);
+        Theme::setNuclear(true);
+        QVERIFY(!Theme::now().shines());
     }
 
     /// Two themes that look the same are one theme. The grounds or the accents
@@ -1272,6 +1797,27 @@ private Q_SLOTS:
         }
     }
 
+    /// The last of the dark ones stood in a line all by itself.
+    void themesStandInTwoLines()
+    {
+        App app;
+        app.window->openPlace(Place::Settings);
+        auto *page = app.find<SettingsPage>();
+        page->openSection(SettingsPage::Looks);
+        for (const int width : {1100, 1200, 1920}) {
+            app.window->resize(width, 760);
+            QTest::qWait(50);
+            QMap<int, int> lines;
+            for (QAbstractButton *b : page->findChildren<QAbstractButton *>()) {
+                if (b->isVisible() && b->width() == 64) {
+                    ++lines[b->mapTo(page, QPoint(0, 0)).y()];
+                }
+            }
+            const int all = int(Theme::looks().size());
+            QCOMPARE(lines.values(), QList<int>({(all + 1) / 2, all / 2}));
+        }
+    }
+
     // --- the settings ------------------------------------------------------
 
     void settingsCoverTheWindowAndClose()
@@ -1313,6 +1859,583 @@ private Q_SLOTS:
         QVERIFY(named(page, "Accent colour"));
     }
 
+    /// Everything below the preview used to jump at every change of the view.
+    void choosingTheViewMovesNothing()
+    {
+        App app;
+        auto *page = app.find<SettingsPage>();
+        app.window->openPlace(Place::Settings);
+        page->openSection(SettingsPage::Looks);
+        QTest::qWait(30);
+        QWidget *view = named(page, "Show the sounds as");
+        QVERIFY(view);
+        const QPoint before = view->mapToGlobal(QPoint(0, 0));
+        for (const int x : {view->width() - 20, 20, view->width() - 20}) {
+            App::press(view, {x, 18});
+            // Nor do the three samples pass through each other on the way.
+            for (int i = 0; i < 4; ++i) {
+                const QList<SoundTile *> samples = page->findChildren<SoundTile *>();
+                QCOMPARE(samples.size(), 3);
+                for (int k = 0; k < 3; ++k) {
+                    QVERIFY(!samples.at(k)->geometry().intersects(samples.at((k + 1) % 3)->geometry()));
+                }
+                QTest::qWait(25);
+            }
+            QTest::qWait(300);
+            QCOMPARE(view->mapToGlobal(QPoint(0, 0)), before);
+        }
+        QCOMPARE(app.settings.soundView(), QStringLiteral("rows"));
+        app.settings.setSoundView(QStringLiteral("tiles"));
+    }
+
+    /// While it is checking the button says so in a shorter word, and it used to
+    /// shrink away from under the mouse.
+    void updateButtonKeepsItsWidth()
+    {
+        App app;
+        auto *page = app.find<SettingsPage>();
+        app.window->openPlace(Place::Settings);
+        page->openSection(SettingsPage::Program);
+        QTest::qWait(30);
+        const auto at = [page] {
+            for (QAbstractButton *b : page->findChildren<QAbstractButton *>()) {
+                if (b->isVisible() && (b->text() == QStringLiteral("Check for updates") || b->text() == QStringLiteral("Checking…"))) {
+                    return QRect(b->mapToGlobal(QPoint(0, 0)), b->size());
+                }
+            }
+            return QRect();
+        };
+        const QRect before = at();
+        QVERIFY(before.isValid());
+        for (const bool on : {true, false, true, false}) {
+            page->setCheckingForUpdates(on);
+            QTest::qWait(30);
+            QCOMPARE(at(), before);
+        }
+    }
+
+    // --- one look giving way to another ------------------------------------
+
+    static int waves(const App &app)
+    {
+        int count = 0;
+        for (QWidget *w : app.window->centralWidget()->findChildren<QWidget *>(Qt::FindDirectChildrenOnly)) {
+            count += w->isVisible() && dynamic_cast<Blast *>(w) != nullptr;
+        }
+        return count;
+    }
+    static QImage seen(const App &app) { return app.window->grab().toImage(); }
+    static bool alike(const QColor &a, const QColor &b, int by = 6)
+    {
+        return std::abs(a.red() - b.red()) <= by && std::abs(a.green() - b.green()) <= by && std::abs(a.blue() - b.blue()) <= by;
+    }
+    /// The words in the labels, as they are to be seen in this picture.
+    static QList<QImage> wordsIn(QWidget *page, const App &app, const QImage &picture)
+    {
+        QList<QImage> all;
+        for (QLabel *label : page->findChildren<QLabel *>()) {
+            const QRect where(label->mapTo(app.window.get(), QPoint(0, 0)), label->size());
+            if (label->isVisible() && !label->text().isEmpty() && where.bottom() < 560) {
+                all << picture.copy(where);
+            }
+        }
+        return all;
+    }
+    /// Whether this point of the window has this colour already under the wave,
+    /// and not only once the wave is gone.
+    static bool turnsUnderTheWave(const App &app, const QPoint &at, const QColor &colour, int by = 6)
+    {
+        while (waves(app) > 0) {
+            if (alike(seen(app).pixelColor(at), colour, by)) {
+                return true;
+            }
+            QTest::qWait(8);
+        }
+        return false;
+    }
+
+    /// Every new wave photographed the one before it. After a few themes in a
+    /// row the window was full of rings and showed none of them.
+    void themesCanBeTriedInARow()
+    {
+        App app;
+        const auto restore = qScopeGuard(&plainLook);
+        auto *page = app.find<SettingsPage>();
+        app.window->openPlace(Place::Settings);
+        page->openSection(SettingsPage::Looks);
+        QTest::qWait(300);
+        for (const char *name : {"Night", "Peach", "Cherry", "Mint"}) {
+            QWidget *swatch = named(page, QLatin1String(name));
+            QVERIFY2(swatch, name);
+            App::press(swatch, swatch->rect().center());
+            QCOMPARE(waves(app), 1);
+            // Beside the swatch, where there is nothing but the ground.
+            const QPoint beside = swatch->mapTo(app.window.get(), QPoint(-4, swatch->height() / 2));
+            QVERIFY2(turnsUnderTheWave(app, beside, Theme::now().ground), name);
+            QCOMPARE(waves(app), 1);
+        }
+        QTRY_COMPARE(waves(app), 0);
+        // What the wave uncovers is what is there when it has gone, every word of
+        // it. The new ground used to come with the words of the old theme on it.
+        for (const char *name : {"Peach", "Night"}) {
+            App::press(named(page, QLatin1String(name)), {30, 30});
+            QImage last;
+            while (waves(app) > 0) {
+                last = seen(app);
+                QTest::qWait(4);
+            }
+            const QList<QImage> uncovered = wordsIn(page, app, last);
+            const QList<QImage> there = wordsIn(page, app, seen(app));
+            QVERIFY(there.size() > 4);
+            for (int i = 0; i < there.size(); ++i) {
+                int differ = 0;
+                for (int y = 0; y < there.at(i).height(); ++y) {
+                    for (int x = 0; x < there.at(i).width(); ++x) {
+                        differ += !alike(uncovered.at(i).pixelColor(x, y), there.at(i).pixelColor(x, y), 24);
+                    }
+                }
+                QVERIFY2(differ < 12, qPrintable(QStringLiteral("%1, label %2: %3 pixels").arg(QLatin1String(name)).arg(i).arg(differ)));
+            }
+        }
+    }
+
+    /// An accent and the colour of the icon simply change. They used to come with a
+    /// wave over the whole window, and a quick hand had to wait for all of them.
+    void coloursChangeWithoutAWave()
+    {
+        App app;
+        const auto restore = qScopeGuard([&] {
+            app.settings.setAccent({});
+            app.settings.setIconColour({});
+            plainLook();
+        });
+        auto *page = app.find<SettingsPage>();
+        app.window->openPlace(Place::Settings);
+        page->openSection(SettingsPage::Looks);
+        QTest::qWait(300);
+        Desktop desktop;
+        const auto rows = page->findChildren<ColourRow *>();
+        QCOMPARE(rows.size(), 2);
+        QElapsedTimer clock;
+        clock.start();
+        int presses = 0;
+        for (int round = 0; round < 5; ++round) {
+            for (ColourRow *row : rows) {
+                for (const QColor &colour : ColourRow::offered()) {
+                    QWidget *dot = named(row, colour.name());
+                    App::press(dot, dot->rect().center());
+                    App::press(dot, dot->rect().center()); // the same again is nothing at all
+                    QCOMPARE(waves(app), 0);
+                    QCOMPARE(row == rows.first() ? Theme::chosenAccent() : Theme::chosenIconColour(), colour);
+                    QCoreApplication::processEvents(); // and it is drawn
+                    presses += 2;
+                }
+            }
+        }
+        // A tenth of a second each it was, in a quicker build than this one.
+        const qint64 each = clock.elapsed() / presses;
+        QVERIFY2(each < 40, qPrintable(QStringLiteral("%1 presses, %2 ms each").arg(presses).arg(each)));
+        // Whatever other programs draw has caught up with the last of them.
+        QTRY_VERIFY(desktop.shown.contains(Theme::now().accent.name().mid(1)));
+        QTRY_COMPARE(app.window->windowIcon().pixmap(64).toImage().pixelColor(32, 4), Theme::iconColour());
+        // A wave that is still passing does not go on over a colour chosen in it.
+        QWidget *peach = named(page, "Peach");
+        App::press(peach, peach->rect().center());
+        QCOMPARE(waves(app), 1);
+        QWidget *dot = named(rows.first(), "#58b4ff");
+        App::press(dot, dot->rect().center());
+        QCOMPARE(waves(app), 0);
+    }
+
+    /// Pressed as fast as a machine can press. The window keeps up, shows a few of
+    /// them and ends with the last one, at once and not when it has gone through
+    /// all of them.
+    void hammeredThemesDoNotPileUp()
+    {
+        App app;
+        const auto restore = qScopeGuard([&] { app.settings.setTheme({}); plainLook(); });
+        auto *page = app.find<SettingsPage>();
+        app.window->openPlace(Place::Settings);
+        page->openSection(SettingsPage::Looks);
+        QTest::qWait(300);
+        int looks = 0;
+        connect(Theme::notifier(), &Theme::Notifier::changed, page, [&looks] { ++looks; });
+        const QStringList names{"Night", "Peach", "Cherry", "Mint", "Black", "Day", "Plum"};
+        QElapsedTimer clock;
+        clock.start();
+        for (int i = 0; i < 140; ++i) {
+            QWidget *swatch = named(page, names.at(i % names.size()));
+            App::press(swatch, swatch->rect().center());
+            QVERIFY(waves(app) <= 1);
+            QTest::qWait(4);
+        }
+        const qint64 took = clock.elapsed();
+        QCOMPARE(app.settings.theme(), QStringLiteral("plum")); // the last of them
+        QVERIFY2(looks >= 2 && looks <= took / 160 + 2, qPrintable(QStringLiteral("%1 looks in %2 ms").arg(looks).arg(took)));
+        QTRY_COMPARE_WITH_TIMEOUT(Theme::currentId(), QStringLiteral("plum"), 400);
+        QTRY_COMPARE(waves(app), 0);
+        // The overdrive too: the sound follows every press, the eyes the last.
+        QAbstractButton *six = button(app.find<PlayerBar>(), "Everything six times louder");
+        for (int i = 0; i < 41; ++i) {
+            six->click();
+            QCOMPARE(app.player()->boost(), i % 2 == 0);
+            QVERIFY(waves(app) <= 1);
+        }
+        QTRY_VERIFY(Theme::nuclear());
+        QTRY_COMPARE(waves(app), 0);
+        six->click();
+        QTRY_VERIFY(!Theme::nuclear());
+        QCOMPARE(Theme::currentId(), QStringLiteral("plum"));
+    }
+
+    /// The sheet of the ready-made controls is handed out once, and after that only
+    /// the palette changes. A window that has been through a few themes has to look
+    /// like one that was opened in the last of them.
+    void changedThemeLooksLikeAFreshOne()
+    {
+        const auto restore = qScopeGuard(&plainLook);
+        const auto pictures = [](App &app) {
+            QList<QImage> all;
+            app.window->openPlace(Place::Settings);
+            auto *page = app.find<SettingsPage>();
+            for (const int section : {SettingsPage::Microphone, SettingsPage::Keys, SettingsPage::Looks, SettingsPage::Program}) {
+                page->openSection(section);
+                QTest::qWait(320);
+                all << app.window->grab().toImage();
+            }
+            app.window->openPlace(Place::Speech);
+            QTest::qWait(320);
+            app.window->setFocus();
+            all << app.window->grab().toImage();
+            QLineEdit field(QStringLiteral("words"));
+            field.resize(200, 40);
+            QMenu menu;
+            menu.addAction(QStringLiteral("one"));
+            menu.addSeparator();
+            menu.addAction(QStringLiteral("two"))->setEnabled(false);
+            all << field.grab().toImage() << menu.grab().toImage();
+            return all;
+        };
+        for (const char *id : {"Mint", "Cherry"}) {
+            QList<QImage> changed;
+            {
+                App app;
+                (void)pictures(app); // everything has been on the screen in the old look
+                app.window->openPlace(Place::Settings);
+                app.find<SettingsPage>()->openSection(SettingsPage::Looks);
+                for (const char *through : {"Peach", "Night", id}) {
+                    QWidget *swatch = named(app.find<SettingsPage>(), QLatin1String(through));
+                    App::press(swatch, swatch->rect().center());
+                    QTRY_COMPARE(waves(app), 0);
+                }
+                changed = pictures(app);
+                app.settings.setTheme({});
+            }
+            App fresh;
+            const QList<QImage> wanted = pictures(fresh);
+            for (int i = 0; i < wanted.size(); ++i) {
+                QCOMPARE(changed.at(i).size(), wanted.at(i).size());
+                int differ = 0;
+                for (int y = 0; y < wanted.at(i).height(); ++y) {
+                    for (int x = 0; x < wanted.at(i).width(); ++x) {
+                        differ += !alike(changed.at(i).pixelColor(x, y), wanted.at(i).pixelColor(x, y), 3);
+                    }
+                }
+                if (differ >= 60 && qEnvironmentVariableIsSet("PIPECAST_PICTURES")) {
+                    changed.at(i).save(qEnvironmentVariable("PIPECAST_PICTURES") + QStringLiteral("/changed.png"));
+                    wanted.at(i).save(qEnvironmentVariable("PIPECAST_PICTURES") + QStringLiteral("/fresh.png"));
+                }
+                QVERIFY2(differ < 60, qPrintable(QStringLiteral("%1, picture %2: %3 pixels").arg(QLatin1String(id)).arg(i).arg(differ)));
+            }
+            plainLook();
+        }
+    }
+
+    /// Everything moves with the frames of the monitor, and with nothing moving
+    /// nobody asks for frames.
+    void nothingAsksForFramesAtRest()
+    {
+        App app;
+        QTest::qWait(700);
+        QTRY_VERIFY(Frames::pace().isResting());
+        QTest::qWait(300);
+        QVERIFY(Frames::pace().isResting());
+        int steps = 0;
+        Frames::pace().every(app.window.get(), [&steps] { return ++steps < 15; });
+        Frames::pace().every(app.window.get(), [&steps] { steps += 1000; return true; }); // one owner, one step
+        QElapsedTimer clock;
+        clock.start();
+        QTRY_COMPARE(steps, 15);
+        QVERIFY2(clock.elapsed() > 150 && clock.elapsed() < 600, qPrintable(QString::number(clock.elapsed())));
+        QTRY_VERIFY(Frames::pace().isResting());
+        // With no window to be seen what has set out arrives all the same.
+        app.window->hide();
+        steps = 0;
+        Frames::pace().every(app.window.get(), [&steps] { return ++steps < 4; });
+        QTRY_COMPARE(steps, 4);
+        QTRY_VERIFY(Frames::pace().isResting());
+    }
+
+    /// The picture that dissolves had been taken without the ground under it: at
+    /// every change of section a darker rectangle flashed up.
+    void sectionsChangeWithoutAFlash()
+    {
+        App app;
+        auto *page = app.find<SettingsPage>();
+        app.window->openPlace(Place::Settings);
+        QTest::qWait(300);
+        QWidget *stack = nullptr;
+        for (QWidget *w : page->findChildren<QWidget *>()) {
+            stack = dynamic_cast<PageStack *>(w) ? w : stack;
+        }
+        QVERIFY(stack);
+        const QRect where(stack->mapTo(app.window.get(), QPoint(0, 0)), stack->size());
+        const QPoint corner = where.bottomRight() - QPoint(6, 6);
+        QColor ground;
+        for (const int section : {SettingsPage::Keys, SettingsPage::Looks, SettingsPage::Program}) {
+            const QImage before = seen(app).copy(where);
+            if (!ground.isValid()) {
+                ground = seen(app).pixelColor(corner);
+            }
+            page->openSection(section);
+            QCOMPARE(seen(app).copy(where), before); // it begins with what was there
+            for (int i = 0; i < 4; ++i) {
+                QCOMPARE(seen(app).pixelColor(corner), ground);
+                // One at a time: what is left of the page before the last one
+                // would be a ghost over the new one.
+                int pictures = 0;
+                for (QWidget *w : page->findChildren<QWidget *>()) {
+                    pictures += w->isVisible() && dynamic_cast<Dissolve *>(w) != nullptr;
+                }
+                QVERIFY(pictures <= 1);
+                QTest::qWait(10);
+            }
+        }
+    }
+
+    /// The title bar belongs to the desktop, and all we can choose is the moment
+    /// when it changes. It used to change first, over a window that had not.
+    void titleBarChangesWithTheWave()
+    {
+        App app;
+        const auto restore = qScopeGuard(&plainLook);
+        auto *page = app.find<SettingsPage>();
+        app.window->openPlace(Place::Settings);
+        page->openSection(SettingsPage::Looks);
+        QTest::qWait(300);
+        Desktop desktop;
+        QString before = desktop.shown;
+        QVERIFY(QFile::exists(before));
+        for (const char *name : {"Night", "Peach"}) {
+            QWidget *swatch = named(page, QLatin1String(name));
+            App::press(swatch, swatch->rect().center());
+            QCOMPARE(desktop.shown, before);
+            while (desktop.shown == before && waves(app) > 0) {
+                QTest::qWait(5);
+            }
+            QVERIFY2(waves(app) == 1, name);
+            QVERIFY2(desktop.shown.contains(QLatin1String(name), Qt::CaseInsensitive), qPrintable(desktop.shown));
+            QVERIFY(QFile::exists(desktop.shown));
+            QVERIFY(QFile::exists(before)); // the desktop may still be reading it
+            before = desktop.shown;
+            QTRY_COMPARE(waves(app), 0);
+        }
+        // A second theme chosen before the first one has arrived: the title bar
+        // goes from the old look to the last one, and with the last wave.
+        QWidget *swatch = named(page, "Night");
+        App::press(swatch, swatch->rect().center());
+        App::press(named(page, "Mint"), {20, 20});
+        QCOMPARE(desktop.shown, before);
+        QTRY_COMPARE(waves(app), 0);
+        QVERIFY(desktop.shown.contains(QStringLiteral("mint")));
+        QVERIFY(QDir(QFileInfo(desktop.shown).path()).entryList({QStringLiteral("*.colors")}).size() <= 2); // they do not pile up
+        // And the overdrive, there and back.
+        QAbstractButton *six = button(app.find<PlayerBar>(), "Everything six times louder");
+        six->click();
+        QTRY_COMPARE(waves(app), 0);
+        QVERIFY(!desktop.shown.contains(QStringLiteral("mint")));
+        six->click();
+        QTRY_COMPARE(waves(app), 0);
+        QVERIFY(desktop.shown.contains(QStringLiteral("mint")));
+    }
+
+    /// The window under the wave is the window as it will be. The button of the
+    /// overdrive was caught half way to its colour and jumped to it in the end.
+    void waveShowsWhatWillBeThere()
+    {
+        App app;
+        const auto restore = qScopeGuard(&plainLook);
+        app.window->resize(1500, 820);
+        QTest::qWait(300);
+        auto *bar = app.find<PlayerBar>();
+        QAbstractButton *six = button(bar, "Everything six times louder");
+        const QPoint edge = six->mapTo(app.window.get(), QPoint(six->width() - 6, six->height() / 2));
+        six->click();
+        QCOMPARE(waves(app), 1);
+        QVERIFY(turnsUnderTheWave(app, edge, Theme::now().accent, 30));
+        QTRY_COMPARE(waves(app), 0);
+        six->click();
+        QVERIFY(turnsUnderTheWave(app, edge, Theme::now().tile, 30) || alike(seen(app).pixelColor(edge), Theme::now().tile, 30));
+
+        // What moves by itself goes on under it. It stood still until the end.
+        Equalizer *lamps = bar->lamps();
+        QVERIFY(lamps->isVisible());
+        QTRY_COMPARE(waves(app), 0);
+        six->click();
+        const QRect strip(lamps->mapTo(app.window.get(), QPoint(0, 0)), lamps->size());
+        QTest::qWait(700); // the fire has passed over it
+        QCOMPARE(waves(app), 1);
+        std::vector<float> loud(Spectrum::kFrames);
+        for (size_t i = 0; i < loud.size(); ++i) {
+            loud[i] = float(0.8 * std::sin(double(i) * 0.05));
+        }
+        const auto bright = [&] {
+            const QImage picture = seen(app).copy(strip);
+            int count = 0;
+            for (int y = 0; y < picture.height(); ++y) {
+                for (int x = 0; x < picture.width(); ++x) {
+                    count += picture.pixelColor(x, y).lightness() > 110;
+                }
+            }
+            return count;
+        };
+        const int dark = bright();
+        for (int i = 0; i < 12; ++i) {
+            lamps->feed(loud.data());
+        }
+        const int lit = bright();
+        QCOMPARE(waves(app), 1);
+        QVERIFY2(lit > dark + 60, qPrintable(QStringLiteral("%1 → %2").arg(dark).arg(lit)));
+        // As many as there are when it is over: one wall in two places.
+        QTRY_COMPARE(waves(app), 0);
+        QVERIFY(std::abs(bright() - lit) < lit / 5);
+    }
+
+    /// In a wide window the middle of the bar was empty. A narrow one has none,
+    /// and a sound that joins in does not put the lamps out.
+    void lampsAreInTheMiddleOfAWideBar()
+    {
+        App app;
+        app.settings.setSingleSoundMode(false);
+        auto *bar = app.find<PlayerBar>();
+        Equalizer *lamps = bar->lamps();
+        QVERIFY(!lamps->isVisible());
+        app.window->resize(1600, 820);
+        QTest::qWait(30);
+        QVERIFY(lamps->isVisible() && lamps->width() > 500);
+        std::vector<float> hum(Spectrum::kFrames);
+        for (size_t i = 0; i < hum.size(); ++i) {
+            hum[i] = float(0.7 * std::sin(double(i) * 0.02) + 0.2 * std::sin(double(i) * 0.4));
+        }
+        const auto brightest = [lamps] {
+            float best = 0;
+            for (int i = 0; i < lamps->columns(); ++i) {
+                best = std::max(best, lamps->levelOf(i));
+            }
+            return best;
+        };
+        for (int i = 0; i < 12; ++i) {
+            lamps->feed(hum.data());
+        }
+        const float lit = brightest();
+        QVERIFY(lit > 0.5f);
+        const int wide = lamps->width();
+        app.player()->play(app.file("long.wav"));
+        app.player()->play(app.file("short.wav"));
+        QVERIFY(lamps->isVisible() && lamps->width() < wide);
+        QVERIFY2(brightest() > lit * 0.7f, qPrintable(QString::number(brightest())));
+        app.window->resize(880, 700);
+        QTest::qWait(30);
+        QVERIFY(!lamps->isVisible());
+    }
+
+    /// The switch, the file behind it, and the system settings, which change the
+    /// file without asking us.
+    void startsWithTheSessionWhenAsked()
+    {
+        QFile::remove(Autostart::filePath());
+        App app;
+        auto *page = app.find<SettingsPage>();
+        app.window->openPlace(Place::Settings);
+        page->openSection(SettingsPage::Program);
+        QCoreApplication::processEvents();
+        auto *autostart = qobject_cast<Switch *>(named(page, "Start together with the system"));
+        QVERIFY(autostart && !autostart->isChecked());
+        autostart->click();
+        QVERIFY(Autostart::isOn());
+        QFile entry(Autostart::filePath());
+        QVERIFY(entry.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(entry.readAll());
+        entry.close();
+        QVERIFY2(text.contains(Autostart::quoted(QCoreApplication::applicationFilePath()) + QStringLiteral(" --tray\n")),
+                 qPrintable(text));
+        // Switched off in the settings of the desktop.
+        QVERIFY(entry.open(QIODevice::Append));
+        entry.write("Hidden=true\n");
+        entry.close();
+        QVERIFY(!Autostart::isOn());
+        app.window->openPlace(Place::Sounds);
+        app.window->openPlace(Place::Settings);
+        QVERIFY(!autostart->isChecked());
+        autostart->click();
+        QVERIFY(Autostart::isOn());
+        autostart->click();
+        QVERIFY(!QFile::exists(Autostart::filePath()));
+
+        // It names a copy that has been taken away since. Another one, still
+        // there, is left alone: it is not for us to choose between them.
+        const auto pointAt = [](const QString &program) {
+            QFile file(Autostart::filePath());
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(QStringLiteral("[Desktop Entry]\nType=Application\nExec=%1 --tray\nTryExec=%1\n").arg(program).toUtf8());
+        };
+        const auto names = [](const QString &program) {
+            QFile file(Autostart::filePath());
+            return file.open(QIODevice::ReadOnly) && file.readAll().contains(program.toUtf8());
+        };
+        pointAt(QStringLiteral("/bin/sh"));
+        Autostart::repair();
+        QVERIFY(names(QStringLiteral("/bin/sh")));
+        pointAt(QStringLiteral("/nowhere/pipecast"));
+        Autostart::repair();
+        QVERIFY(names(QCoreApplication::applicationFilePath()));
+        QFile::remove(Autostart::filePath());
+        Autostart::repair();
+        QVERIFY(!QFile::exists(Autostart::filePath())); // not asked for, not made
+        QCOMPARE(Autostart::quoted(QStringLiteral("/a b/$c 100%")), QStringLiteral("\"/a b/\\\\$c 100%%\""));
+    }
+
+    /// Without a window: the keys have to work all the same.
+    void worksWithoutAWindow()
+    {
+        if (!qEnvironmentVariableIsSet("PIPECAST_HOTKEYD_SOCKET")) {
+            QSKIP("needs tests/with-private-pipewire.sh");
+        }
+        FakeKeyService keys;
+        QTemporaryDir dir;
+        writeWav(dir.filePath("long.wav"), 3000);
+        Settings settings;
+        settings.setHotkeyBindings({{QLatin1String(kSoundActionPrefix) + dir.filePath("long.wav"), "77"}, {"stop-all", "82"}});
+        SoundLibrary library;
+        library.setRootPath(dir.path());
+        DecodeManager decoder{64u << 20};
+        PipeWireGraph graph;
+        VirtualMic mic{&graph};
+        AudioEngine engine;
+        MainWindow window(&settings, &library, &engine, &decoder, &mic, &graph);
+        window.startInTray();
+        QTRY_VERIFY(!keys.heard.isEmpty());
+        QTest::qWait(150);
+        QVERIFY(!window.isVisible());
+        keys.say("DOWN 77 0 1");
+        QTRY_VERIFY(window.player()->isPlaying());
+        QVERIFY(!window.isVisible());
+        keys.say("DOWN 82 0 1");
+        QTRY_VERIFY(!window.player()->isPlaying());
+        window.reveal();
+        QVERIFY(window.isVisible());
+    }
+
     void accentAndIconAreChosenApart()
     {
         App app;
@@ -1347,7 +2470,7 @@ private Q_SLOTS:
         QCOMPARE(Theme::chosenAccent().name(), QStringLiteral("#58b4ff")); // one's own stays
         choose("Accent colour", "The one of the theme");
         QVERIFY(app.settings.accent().isEmpty());
-        QCOMPARE(Theme::now().accent, Theme::themeAccent());
+        QCOMPARE(Theme::now().accent, Theme::chosen().accent);
 
         // Any colour at all. While it is being dragged it is shown, and written
         // down once it has been let go.
@@ -1458,6 +2581,19 @@ private Q_SLOTS:
         app.player()->stopAll();
         app.player()->play(app.file("long.wav"));
         QTRY_VERIFY(burning());
+        // It is for the programs on the air as well, and there it has to be told:
+        // one's own headphones do not get any louder.
+        QVERIFY(app.find<BroadcastRouter>()->boost());
+        app.window->openPlace(Place::Air);
+        const auto told = [&app] {
+            for (QLabel *label : app.find<AirPage>()->findChildren<QLabel *>()) {
+                if (label->text().startsWith(QStringLiteral("×6 is on"))) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        QVERIFY(told());
         // From any page and in any window there is a way out of it.
         app.window->resize(430, 620);
         app.window->openPlace(Place::Speech);
@@ -1465,11 +2601,13 @@ private Q_SLOTS:
         QAbstractButton *off = tape->findChild<QAbstractButton *>();
         QVERIFY(off->isVisible());
         App::press(off, off->rect().center());
-        QVERIFY(!app.player()->boost() && !Theme::nuclear() && !tape->isVisible());
+        QVERIFY(!app.player()->boost());
+        QTRY_VERIFY(!Theme::nuclear() && !tape->isVisible());
         QVERIFY(!six->isChecked());
+        QVERIFY(!app.find<BroadcastRouter>()->boost() && !told());
         QVERIFY(!burning());
         QCOMPARE(Theme::now().ground, ground);
-        QTRY_VERIFY(app.window->centralWidget()->findChildren<QWidget *>(Qt::FindDirectChildrenOnly).size() < 9);
+        QTRY_VERIFY(app.window->centralWidget()->findChildren<QWidget *>(Qt::FindDirectChildrenOnly).size() < 10);
     }
 };
 

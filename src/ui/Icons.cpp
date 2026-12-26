@@ -3,6 +3,7 @@
 #include "ui/Theme.h"
 
 #include <QBuffer>
+#include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDir>
@@ -14,6 +15,8 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QSvgRenderer>
+#include <QThreadPool>
+#include <QTimer>
 
 namespace sp {
 namespace {
@@ -137,7 +140,7 @@ void Icons::logo(QPainter &painter, const QRectF &where)
 {
     const qreal side = where.width();
     painter.setPen(Qt::NoPen);
-    painter.setBrush(Theme::iconColour());
+    painter.setBrush(Theme::iconFill(where));
     painter.drawRoundedRect(where, side * 0.2, side * 0.2);
     // Larger where there are only a few pixels to draw it with.
     const qreal mic = side * (side <= 24 ? 0.82 : 0.667);
@@ -185,37 +188,56 @@ QIcon Icons::windowIcon()
     return result;
 }
 
-void Icons::publish()
-{
-    if (Theme::nuclear()) {
-        return; // that passes, and the menu is not to be rewritten for it
+namespace {
+
+/// The mark in the colours it is to have on the desktop.
+struct Mark {
+    QColor from;
+    QColor to; ///< the same as the first, unless it shines
+    QColor ink;
+
+    static Mark now()
+    {
+        const Look &l = Theme::now();
+        const QColor ground = Theme::iconColour();
+        const bool shines = l.shines() && !Theme::chosenIconColour().isValid();
+        return {shines ? l.from : ground, shines ? l.to : ground, Theme::inkOn(ground)};
     }
+};
+
+/// Needs nothing of the window, and can be done in any thread.
+void publishAs(const Mark &mark, const QColor &usual)
+{
     const QString root = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
                        + QStringLiteral("/icons/hicolor/");
-    const QColor ground = Theme::iconColour();
-    const QColor ink = Theme::inkOn(ground);
-    QFile known(root + QStringLiteral("scalable/apps/pipecast.svg"));
-    if (known.open(QIODevice::ReadOnly)) {
-        if (QString::fromUtf8(known.readAll()).contains(ground.name(), Qt::CaseInsensitive)) {
-            return;
-        }
-        known.close();
-    } else if (ground == Theme::usualAccent()) {
-        return; // the one the package has brought is the same
-    }
 
     // The drawing of the mark, once with air around it and once for the sizes
     // where every pixel counts. The same proportions as in data/icons.
+    const bool plain = mark.from == mark.to;
+    const QString light = QStringLiteral(
+        "<linearGradient id='light' gradientUnits='userSpaceOnUse' x1='16' y1='0' x2='240' y2='0'>"
+        "<stop offset='0' stop-color='%1'/><stop offset='1' stop-color='%2'/></linearGradient>")
+                              .arg(mark.from.name(), mark.to.name());
     const auto drawing = [&](bool small) {
         return QStringLiteral(
-            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256' width='256' height='256'>"
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256' width='256' height='256'>%10"
             "<rect x='%1' y='%1' width='%2' height='%2' rx='%3' fill='%4'/>"
             "<g transform='translate(%5 %5) scale(%6)' fill='none' stroke='%7' stroke-width='%8' "
             "stroke-linecap='round' stroke-linejoin='round'>%9</g></svg>")
-            .arg(small ? 8 : 16).arg(small ? 240 : 224).arg(small ? 48 : 45).arg(ground.name())
-            .arg(small ? 48.0 : 53.33).arg(small ? 8.0 : 7.4667).arg(ink.name()).arg(small ? 2.0 : 1.7)
-            .arg(QLatin1String(shape(Icon::Mic))).toUtf8();
+            .arg(small ? 8 : 16).arg(small ? 240 : 224).arg(small ? 48 : 45)
+            .arg(plain ? mark.from.name() : QStringLiteral("url(#light)"))
+            .arg(small ? 48.0 : 53.33).arg(small ? 8.0 : 7.4667).arg(mark.ink.name()).arg(small ? 2.0 : 1.7)
+            .arg(QLatin1String(shape(Icon::Mic)), plain ? QString() : light).toUtf8();
     };
+    QFile known(root + QStringLiteral("scalable/apps/pipecast.svg"));
+    if (known.open(QIODevice::ReadOnly)) {
+        if (known.readAll() == drawing(false)) {
+            return;
+        }
+        known.close();
+    } else if (plain && mark.from == usual) {
+        return; // the one the package has brought is the same
+    }
     const auto put = [&root](const QString &where, const QByteArray &what) {
         const QString path = root + where;
         QDir().mkpath(QFileInfo(path).path());
@@ -247,6 +269,35 @@ void Icons::publish()
         news << group;
         QDBusConnection::sessionBus().send(news);
     }
+}
+
+} // namespace
+
+void Icons::publish()
+{
+    if (Theme::nuclear()) {
+        return; // that passes, and the menu is not to be rewritten for it
+    }
+    publishAs(Mark::now(), Theme::usualAccent());
+}
+
+void Icons::publishSoon()
+{
+    static QTimer *later = [] {
+        auto *timer = new QTimer(qApp);
+        auto *aside = new QThreadPool(timer);
+        aside->setMaxThreadCount(1); // one after the other, the newest last
+        timer->setSingleShot(true);
+        timer->setInterval(1500);
+        QObject::connect(timer, &QTimer::timeout, timer, [aside] {
+            if (Theme::nuclear()) {
+                return;
+            }
+            aside->start([mark = Mark::now(), usual = Theme::usualAccent()] { publishAs(mark, usual); });
+        });
+        return timer;
+    }();
+    later->start(); // anew with every change: only the last one counts
 }
 
 QIcon Icons::icon(Icon icon, const QColor &color, int size)

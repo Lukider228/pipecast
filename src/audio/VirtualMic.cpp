@@ -229,7 +229,7 @@ bool VirtualMic::install(const QString &realMicSource, QString *error)
         return fail(tr("The microphone could not be determined: PipeWire is not answering."));
     }
     if (source == QLatin1String(kMicSource)) {
-        return fail(tr("Pipecast's own virtual microphone has been chosen as the source — "
+        return fail(tr("Pipecast's own virtual microphone has been chosen as the source, and "
                        "that would make a loop. Point at a real microphone."));
     }
 

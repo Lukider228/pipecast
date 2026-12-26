@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QEasingCurve>
+#include <QSet>
 #include <QVariantAnimation>
 #include <QWidget>
 
@@ -23,7 +24,11 @@ public:
             m_value = value.toReal();
             m_host->update();
         });
+        QObject::connect(&m_animation, &QVariantAnimation::finished, host, [this] { running().remove(this); });
     }
+    ~Motion() { running().remove(this); }
+    Motion(const Motion &) = delete;
+    Motion &operator=(const Motion &) = delete;
 
     qreal value() const { return m_value; }
     qreal target() const { return m_target; }
@@ -45,11 +50,13 @@ public:
         m_animation.setStartValue(m_value);
         m_animation.setEndValue(target);
         m_animation.start();
+        running().insert(this);
     }
 
     void jump(qreal value)
     {
         m_animation.stop();
+        running().remove(this);
         m_value = m_target = value;
         m_host->update();
     }
@@ -58,7 +65,15 @@ public:
     /// person's decision for the whole system rather than for one program.
     static qreal speed();
 
+    /// Bring everything that is moving to where it is going. For whoever takes a
+    /// picture of the window as it is about to be: it used to catch a button half
+    /// way to its new colour, and the button jumped when the picture was taken
+    /// away.
+    static void settleAll();
+
 private:
+    static QSet<Motion *> &running();
+
     QWidget          *m_host;
     QVariantAnimation m_animation;
     int               m_duration;

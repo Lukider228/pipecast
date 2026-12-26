@@ -136,11 +136,22 @@ void BroadcastMixer::stop()
     m_in[0] = m_in[1] = nullptr;
     m_out[0] = m_out[1] = nullptr;
     m_peak.store(0.0f, std::memory_order_relaxed);
+    for (auto &sample : m_heard) {
+        sample.store(0.0f, std::memory_order_relaxed);
+    }
 }
 
-void BroadcastMixer::setLevel(int percent)
+void BroadcastMixer::lastHeard(float *out, int count) const
 {
-    m_gain.store(std::clamp(percent, 0, 150) / 100.0f, std::memory_order_relaxed);
+    const uint32_t end = m_heardAt.load(std::memory_order_acquire);
+    for (int i = 0; i < count; ++i) {
+        out[i] = m_heard[(end - uint32_t(count) + uint32_t(i)) & (kHeard - 1)].load(std::memory_order_relaxed);
+    }
+}
+
+void BroadcastMixer::setLevel(int percent, float times)
+{
+    m_gain.store(std::clamp(percent, 0, 150) / 100.0f * times, std::memory_order_relaxed);
 }
 
 float BroadcastMixer::takePeak()
@@ -157,6 +168,14 @@ void BroadcastMixer::onProcess(void *data, ::spa_io_position *position)
 
     const float gain = self->m_gain.load(std::memory_order_relaxed);
     float peak = 0.0f;
+    const bool observed = self->m_observed.load(std::memory_order_relaxed);
+    const uint32_t at = self->m_heardAt.load(std::memory_order_relaxed);
+    // Half of each channel: the left one is put down, the right one added to it.
+    const auto note = [self, at](int channel, uint32_t i, float sample) {
+        auto &place = self->m_heard[(at + i) & (kHeard - 1)];
+        place.store((channel ? place.load(std::memory_order_relaxed) : 0.0f) + sample * 0.5f,
+                    std::memory_order_relaxed);
+    };
 
     for (int channel = 0; channel < 2; ++channel) {
         auto *in  = static_cast<float *>(
@@ -173,15 +192,22 @@ void BroadcastMixer::onProcess(void *data, ::spa_io_position *position)
         // left holding the previous audio.
         if (!in) {
             std::fill_n(out, frames, 0.0f);
+            for (uint32_t i = 0; observed && i < frames; ++i) {
+                note(channel, i, 0.0f);
+            }
             continue;
         }
 
         for (uint32_t i = 0; i < frames; ++i) {
-            const float sample = in[i] * gain;
+            const float sample = std::clamp(in[i] * gain, -1.0f, 1.0f);
             out[i] = sample;
             peak = std::max(peak, std::fabs(sample));
+            if (observed) {
+                note(channel, i, sample);
+            }
         }
     }
+    self->m_heardAt.store(at + frames, std::memory_order_release);
 
     // We publish the maximum rather than the last value: dozens of quanta
     // pass between two glances from the interface, and a spike must not be

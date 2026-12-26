@@ -2,6 +2,7 @@
 #include "audio/DecodeManager.h"
 #include "audio/PipeWireGraph.h"
 #include "audio/VirtualMic.h"
+#include "core/Autostart.h"
 #include "core/Settings.h"
 #include "core/SingleInstance.h"
 #include "core/SoundLibrary.h"
@@ -10,11 +11,13 @@
 #include "ui/Theme.h"
 
 #include <cstdio>
+#include <malloc.h>
 
 #include <KAboutData>
 #include <KLocalizedString>
 
 #include <QApplication>
+#include <QCommandLineParser>
 #include <QDir>
 #include <QLibraryInfo>
 #include <QLocale>
@@ -56,14 +59,38 @@ void installTranslations(QApplication &app, const QString &code)
     }
 }
 
+/// Large blocks come straight from the system and go straight back to it.
+///
+/// That is what the C library does at the start, too. But as soon as one is
+/// freed it takes blocks of that size for something ordinary and keeps them to
+/// itself: after an evening of sounds and pictures of the window it was holding
+/// ninety megabytes with nothing in them.
+void giveMemoryBack()
+{
+#ifdef __GLIBC__
+    mallopt(M_MMAP_THRESHOLD, 512 * 1024);
+    mallopt(M_TRIM_THRESHOLD, 4 * 1024 * 1024);
+#endif
+}
+
 } // namespace
 
 int main(int argc, char **argv)
 {
+    giveMemoryBack();
     QApplication app(argc, argv);
     // Closing the window may mean going into the tray. MainWindow decides, and
     // says so itself when it is the end.
     QApplication::setQuitOnLastWindowClosed(false);
+
+    QCoreApplication::setApplicationVersion(QStringLiteral(PIPECAST_VERSION));
+    QCommandLineParser arguments;
+    arguments.addHelpOption();
+    arguments.addVersionOption();
+    arguments.addOption({QString::fromLatin1(sp::Autostart::kTrayOption),
+                         QStringLiteral("Start in the tray, without a window.")});
+    arguments.process(app);
+    const bool inTray = arguments.isSet(QString::fromLatin1(sp::Autostart::kTrayOption));
 
     // Settings come before everything else because the language lives in
     // them, and the language has to be in place before the first window —
@@ -90,6 +117,9 @@ int main(int argc, char **argv)
     const QString instanceSocket = runtimeDir + QStringLiteral("/pipecast.sock");
 
     if (!lock.tryLock(100)) {
+        if (inTray) {
+            return 0; // it is there already, and nobody has asked for a window
+        }
         // The usual case: the window is in the tray, and this is someone who
         // wants it back.
         if (sp::SingleInstance::askToShow(instanceSocket)) {
@@ -106,7 +136,7 @@ int main(int argc, char **argv)
         // goes to the system journal and never reaches the terminal —
         // checked, nothing there.
         std::fputs(qUtf8Printable(QCoreApplication::translate(
-                       "main", "Pipecast is already running — a second copy is not needed.")),
+                       "main", "Pipecast is already running, a second copy is not needed.")),
                    stderr);
         std::fputs("\n", stderr);
         QMessageBox::information(
@@ -163,16 +193,21 @@ int main(int argc, char **argv)
     const bool engineOk = engine.start(false, &engineError);
 
     sp::MainWindow window(&settings, &library, &engine, &decoder, &virtualMic, &graph);
-    window.show();
+    if (inTray) {
+        window.startInTray();
+    } else {
+        window.show();
+    }
+    sp::Autostart::repair();
     // An update has put the shipped icon back over the chosen one.
-    QTimer::singleShot(0, &window, [] { sp::Icons::publish(); });
+    sp::Icons::publishSoon();
 
     sp::SingleInstance instance;
     QObject::connect(&instance, &sp::SingleInstance::showRequested,
                      &window, &sp::MainWindow::reveal);
     instance.listen(instanceSocket);
 
-    if (!engineOk) {
+    if (!engineOk && !inTray) { // in the tray its own notice will say so
         QMessageBox::critical(&window, QObject::tr("Audio unavailable"),
             QObject::tr("The audio engine failed to start:\n%1\n\n"
                         "Check that PipeWire is running: systemctl --user status pipewire")

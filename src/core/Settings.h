@@ -9,6 +9,10 @@
 
 namespace sp {
 
+/// How many times louder the overdrive makes everything: the sounds and the
+/// programs on the air alike.
+inline constexpr float kBoost = 6.0f;
+
 /// The application's settings. They live in ~/.config/pipecastrc and are
 /// written straight away, so that a crash or a killed process does not eat
 /// a volume that was just set.
@@ -39,7 +43,8 @@ public:
     bool volumesLinked() const;
     void setVolumesLinked(bool linked);
 
-    /// How much memory is given over to decoded sounds, in megabytes.
+    /// How much memory is given over to decoded sounds that nobody needs at the
+    /// moment, in megabytes. See DecodeManager.
     int memoryBudgetMb() const;
     void setMemoryBudgetMb(int mb);
 

@@ -13,24 +13,26 @@
     <p>
       Pipecast plays your sounds into a virtual microphone, so the people you
       talk to hear them as if you were speaking. It also relays the audio of
-      chosen applications into the same microphone — per application, so the
+      chosen applications into the same microphone, one by one, so that the
       voice chat itself is never sent back and nobody hears their own echo.
     </p>
     <p>Highlights:</p>
     <ul>
-      <li>Global hotkeys that keep typing — a key bound to a sound still types</li>
+      <li>Global hotkeys that keep typing: a key bound to a sound still types</li>
       <li>One sound at a time, or as many on top of each other as you like</li>
-      <li>A catalog to find new sounds in, and an interface with twelve themes</li>
+      <li>A catalog to find new sounds in, and an interface with fifteen themes</li>
       <li>Named start points, so a long track begins where you want it</li>
+      <li>A picture on every sound: out of its own file, from the web or yours</li>
       <li>Separate volumes for the microphone and for yourself</li>
       <li>Per-application relay of system audio</li>
       <li>Text to speech straight into the microphone</li>
+      <li>Starts with the session if you like, quietly in the tray</li>
     </ul>
     <p xml:lang="ru">
-      Pipecast играет твои звуки в виртуальный микрофон, так что собеседники
-      слышат их как твой голос. Он же умеет отправлять туда звук выбранных
-      приложений — поимённо, чтобы сам голосовой чат в эфир не попадал и никто
-      не слышал собственное эхо.
+      Pipecast играет ваши звуки в виртуальный микрофон, так что собеседники
+      слышат их как ваш голос. Он же умеет отправлять туда звук выбранных
+      приложений, каждого по отдельности: сам голосовой чат в эфир не попадает,
+      и никто не слышит собственное эхо.
     </p>
   </description>
 
@@ -65,9 +67,19 @@
       <image>https://raw.githubusercontent.com/Lukider228/pipecast/main/data/screenshots/main.png</image>
     </screenshot>
     <screenshot>
-      <caption>Twelve themes, an accent and an icon of any colour</caption>
-      <caption xml:lang="ru">Двенадцать тем, акцент и иконка любого цвета</caption>
+      <caption>One window in five of the fifteen themes</caption>
+      <caption xml:lang="ru">Одно окно в пяти темах из пятнадцати</caption>
+      <image>https://raw.githubusercontent.com/Lukider228/pipecast/main/data/screenshots/themes.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Fifteen themes, an accent and an icon of any colour</caption>
+      <caption xml:lang="ru">Пятнадцать тем, акцент и иконка любого цвета</caption>
       <image>https://raw.githubusercontent.com/Lukider228/pipecast/main/data/screenshots/settings.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>A browser on the air, and what the others hear of it</caption>
+      <caption xml:lang="ru">Браузер в эфире и то, что слышат собеседники</caption>
+      <image>https://raw.githubusercontent.com/Lukider228/pipecast/main/data/screenshots/relay.png</image>
     </screenshot>
     <screenshot>
       <caption>The ×6 button</caption>
@@ -88,7 +100,7 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
-    <release version="0.1.0" date="2026-12-26">
+    <release version="1.0.0" date="2026-12-26">
       <description>
         <p>First public release.</p>
         <p xml:lang="ru">Первый публичный выпуск.</p>

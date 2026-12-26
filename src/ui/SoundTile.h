@@ -63,6 +63,13 @@ public:
     /// How many times it is sounding at once, one on top of another.
     void setCopies(int copies);
     int  copies() const { return m_copies; }
+    /// It has been started from this point: the light spreads out of it. One that
+    /// is lit already answers with a ring, or in overlap mode nothing would be
+    /// seen of the second press.
+    void strike(const QPoint &from);
+    /// Its key has been pressed, perhaps in the middle of a game: the cap on the
+    /// tile goes down with it, and the light comes from there.
+    void strikeKey();
     /// The theme has changed, and the wave may have to be drawn otherwise.
     void refreshWave() { rebuildBars(); }
 
@@ -88,17 +95,19 @@ protected:
 private:
     QRect  waveRect() const;
     QRect  toolRect(Tool tool) const;
+    QRect  capRect() const;
+    qreal  reachFrom(const QPointF &point) const;
     int    barCount() const;
     void   rebuildBars();
     void   paintWave(QPainter &painter, const QColor &done, const QColor &left);
     void   paintTime(QPainter &painter, const QRect &where, const QColor &ink, const QColor &lamp);
-    const QPixmap &picture();
+    void   paintCap(QPainter &painter, const QString &key, const QColor &ink);
+    void   fetchPicture();
 
     GridItem     m_item;
     WaveThumbPtr m_wave;
     std::vector<float> m_bars;
-    QPixmap      m_image;
-    QPixmap      m_scaled;
+    QPixmap      m_picture; ///< cut to size; null while there is none
     bool         m_row = false;
     int          m_nameWidth = 200;
     int          m_copies = 0;
@@ -112,10 +121,14 @@ private:
 
     Motion m_hover{this};
     Motion m_light{this, 150};
+    Motion m_ripple{this, 460};
+    Motion m_cap{this, 240};
+    QPointF m_origin;
     Motion m_ring{this, 120};
     Motion m_lift{this, 120};
     Motion m_grow{this, 260};
     Motion m_appear{this, 170};
+    Motion m_pictureIn{this, 220};
 };
 
 } // namespace sp

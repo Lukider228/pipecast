@@ -1,6 +1,7 @@
 #include "ui/SettingsPage.h"
 
 #include "audio/VirtualMic.h"
+#include "core/Autostart.h"
 #include "core/Settings.h"
 #include "input/HotkeyClient.h"
 #include "input/KeyNames.h"
@@ -19,7 +20,7 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPainterPath>
-#include <QPointer>
+#include <QPropertyAnimation>
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QTimer>
@@ -57,7 +58,7 @@ QLabel *words(const QString &text, QWidget *parent, bool mute = false, int px = 
     label->setFont(Theme::text(px));
     label->setWordWrap(true);
     if (mute) {
-        label->setObjectName(QStringLiteral("mute"));
+        label->setForegroundRole(QPalette::PlaceholderText);
     }
     label->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
     return label;
@@ -74,7 +75,9 @@ public:
         setFocusPolicy(Qt::TabFocus);
         setText(QCoreApplication::translate("Theme", look.name));
         setAccessibleName(text());
-        connect(this, &QAbstractButton::toggled, this, [this](bool on) { m_on.to(on ? 1 : 0); });
+        // At once: the wave that spreads from here is the animation, and it shows
+        // the window as it was at its very beginning.
+        connect(this, &QAbstractButton::toggled, this, [this](bool on) { m_on.jump(on ? 1 : 0); });
     }
     QSize sizeHint() const override { return {64, 86}; }
     const Look &look;
@@ -96,8 +99,8 @@ protected:
         painter.fillRect(card, look.ground);
         painter.fillRect(QRectF(card.left(), card.top(), 15, card.height()), look.side);
         for (int i = 0; i < 4; ++i) {
-            Draw::round(painter, QRectF(card.left() + 21 + i % 2 * 15, card.top() + 13 + i / 2 * 16, 12, 13), 3,
-                        i == 1 ? look.accent : look.tile);
+            const QRectF tile(card.left() + 21 + i % 2 * 15, card.top() + 13 + i / 2 * 16, 12, 13);
+            Draw::round(painter, tile, 3, i == 1 ? Theme::accentFill(look, tile) : QBrush(look.tile));
         }
         painter.restore();
         // On its own ground a card would have no edge at all.
@@ -110,7 +113,7 @@ protected:
             const QRectF badge(44, 0, 20, 20);
             painter.setOpacity(m_on.value());
             painter.setPen(QPen(l.ground, 2));
-            painter.setBrush(l.accent);
+            painter.setBrush(Theme::accentFill(badge));
             painter.drawEllipse(badge.adjusted(1, 1, -1, -1));
             Icons::paint(painter, Icon::Check, QRectF(badge.left() + 3, badge.top() + 3, 14, 14), l.ink);
             painter.setOpacity(1);
@@ -345,7 +348,9 @@ public:
             m_tiles.append(tile);
             ++index;
         }
-        setFixedHeight(SoundTile::kTileHeight);
+        // As high as the higher of the two ways of showing them: everything below
+        // used to jump at every change from tiles to rows.
+        setFixedHeight(kTall);
         connect(Theme::notifier(), &Theme::Notifier::changed, this, [this] {
             for (SoundTile *tile : std::as_const(m_tiles)) {
                 tile->refreshWave();
@@ -354,28 +359,38 @@ public:
     }
     void setRows(bool rows)
     {
-        m_rows = rows;
-        setFixedHeight(rows ? SoundTile::kRowHeight * 3 + 8 : SoundTile::kTileHeight);
-        for (SoundTile *tile : std::as_const(m_tiles)) {
-            tile->setRow(rows);
+        if (m_rows == rows) {
+            return;
         }
-        arrange();
+        // One picture into the other. The three used to travel to their new
+        // places, all at once and right through each other.
+        auto *old = new Dissolve(this);
+        m_rows = rows;
+        for (int i = 0; i < m_tiles.size(); ++i) {
+            m_tiles.at(i)->setRow(rows);
+            m_tiles.at(i)->setGeometry(placeOf(i));
+        }
+        old->start(220);
     }
 
 protected:
-    void resizeEvent(QResizeEvent *) override { arrange(); }
+    void resizeEvent(QResizeEvent *) override
+    {
+        for (int i = 0; i < m_tiles.size(); ++i) {
+            m_tiles.at(i)->setGeometry(placeOf(i));
+        }
+    }
 
 private:
-    void arrange()
+    static constexpr int kTall = SoundTile::kRowHeight * 3 + 8;
+
+    QRect placeOf(int index) const
     {
-        const int wide = (width() - 20) / 3;
-        for (int i = 0; i < m_tiles.size(); ++i) {
-            if (m_rows) {
-                m_tiles.at(i)->setGeometry(0, i * (SoundTile::kRowHeight + 4), width(), SoundTile::kRowHeight);
-            } else {
-                m_tiles.at(i)->setGeometry(i * (wide + 10), 0, wide, SoundTile::kTileHeight);
-            }
+        if (m_rows) {
+            return {0, index * (SoundTile::kRowHeight + 4), width(), SoundTile::kRowHeight};
         }
+        const int wide = (width() - 20) / 3;
+        return {index * (wide + 10), (kTall - SoundTile::kTileHeight) / 2, wide, SoundTile::kTileHeight};
     }
     QList<SoundTile *> m_tiles;
     bool m_rows = false;
@@ -470,18 +485,7 @@ SettingsPage::SettingsPage(Settings *settings, VirtualMic *mic, HotkeyClient *ho
     connect(m_settings, &Settings::hotkeysChanged, this, &SettingsPage::refreshKeys);
     if (m_hotkeys) {
         connect(m_hotkeys, &HotkeyClient::connected, this, &SettingsPage::refreshKeys);
-        connect(m_hotkeys, &HotkeyClient::disconnected, this, [this] {
-            stopWaiting(); // nobody is left to say which key it was
-            refreshKeys();
-        });
-        connect(m_hotkeys, &HotkeyClient::learnTimedOut, this, &SettingsPage::stopWaiting);
-        connect(m_hotkeys, &HotkeyClient::keyLearned, this, [this](int code, int mods) {
-            if (!m_waiting.isEmpty()) {
-                const QString action = m_waiting;
-                stopWaiting();
-                m_settings->bindKey(action, comboToString(code, mods));
-            }
-        });
+        connect(m_hotkeys, &HotkeyClient::disconnected, this, &SettingsPage::refreshKeys);
     }
     refreshMicrophone();
     refreshKeys();
@@ -491,6 +495,7 @@ void SettingsPage::refresh()
 {
     m_folder->setNote(m_settings->soundFolder());
     m_mode->setCurrent(m_settings->singleSoundMode() ? 0 : 1);
+    m_autostart->setChecked(Autostart::isOn()); // the system settings switch it too
     refreshSources();
     refreshMicrophone();
     refreshKeys();
@@ -498,7 +503,6 @@ void SettingsPage::refresh()
 
 void SettingsPage::openSection(int index)
 {
-    stopWaiting();
     for (int i = 0; i < m_sections.size(); ++i) {
         m_sections.at(i)->setLit(i == index);
     }
@@ -611,15 +615,16 @@ QWidget *SettingsPage::soundsPage()
     connect(m_mode, &Segmented::chosen, this,
             [this](int index) { m_settings->setSingleSoundMode(index == 0); });
 
-    auto *level = new Switch(tr("Fit the volume of new sounds"));
+    auto *level = new Switch(tr("Even out the volume of new sounds"));
     level->setChecked(m_settings->levelNewSounds());
     connect(level, &QAbstractButton::toggled, this,
             [this](bool on) { m_settings->setLevelNewSounds(on); });
 
     return sheetOf({m_folder,
                     new SettingRow(tr("When another sound is started"), {}, {m_mode}, this),
-                    new SettingRow(tr("Fit the volume of new sounds"),
-                                   tr("At once as loud as the others of its category"), {level}, this)});
+                    new SettingRow(tr("Even out the volume of new sounds"),
+                                   tr("One that is added gets the volume its neighbours have. The old ones stay as they are"),
+                                   {level}, this)});
 }
 
 QWidget *SettingsPage::microphonePage()
@@ -667,7 +672,8 @@ QWidget *SettingsPage::keysPage()
     for (const Action &action : kActions) {
         const QString id = QString::fromLatin1(action.id);
         auto *key = new KeyButton;
-        connect(key, &QAbstractButton::clicked, this, [this, id, key] { waitForKey(id, key); });
+        connect(key, &QAbstractButton::clicked, this,
+                [this, id, name = tr(action.name)] { Q_EMIT keyRequested(id, name); });
         auto *clear = new Button(Icon::Close, tr("Take the key away"));
         clear->setHeight(34);
         // Its place is kept while it is hidden: the key must not move away
@@ -714,25 +720,27 @@ QWidget *SettingsPage::lookPage()
     m_preview = new LookPreview;
     m_preview->setRows(m_settings->soundView() == QLatin1String("rows"));
 
-    auto *themes = new Flow(6); // eight in a line of the usual window
-    bool dark = true;
-    for (const Look &look : Theme::looks()) {
-        if (dark && !look.dark) {
+    // Two lines of one length. Left to the width of the window, the last of the
+    // dark ones used to stand in a line all by itself.
+    auto *themes = new Flow(6);
+    const QList<Look> &looks = Theme::looks();
+    for (qsizetype i = 0; i < looks.size(); ++i) {
+        if (i == (looks.size() + 1) / 2) {
             themes->breakLine();
-            dark = false;
         }
+        const Look &look = looks.at(i);
         auto *swatch = new ThemeSwatch(look, themes);
         swatch->setChecked(Theme::currentId() == QLatin1String(look.id));
-        connect(swatch, &QAbstractButton::clicked, this, [this, id = QString::fromLatin1(look.id)] {
-            Q_EMIT themeChosen(id);
+        connect(swatch, &QAbstractButton::clicked, this, [this, swatch, id = QString::fromLatin1(look.id)] {
+            Q_EMIT themeChosen(id, swatch->mapToGlobal(QPoint(32, 32)));
         });
         themes->add(swatch);
     }
 
-    auto *accent = new ColourRow(tr("Accent colour"), tr("The one of the theme"), [] { return Theme::themeAccent(); });
+    auto *accent = new ColourRow(tr("Accent colour"), tr("The one of the theme"), &Theme::chosen);
     accent->setChosen(Theme::chosenAccent());
     connect(accent, &ColourRow::chosen, this, &SettingsPage::accentChosen);
-    auto *icon = new ColourRow(tr("Colour of the icon"), tr("The same as the accent"), [] { return Theme::now().accent; });
+    auto *icon = new ColourRow(tr("Colour of the icon"), tr("The same as the accent"), &Theme::now);
     icon->setChosen(Theme::chosenIconColour());
     connect(icon, &ColourRow::chosen, this, &SettingsPage::iconColourChosen);
 
@@ -768,10 +776,21 @@ QWidget *SettingsPage::programPage()
     auto *tray = new Switch(tr("Keep running when the window is closed"));
     tray->setChecked(m_settings->keepInTray());
     connect(tray, &QAbstractButton::toggled, this, [this](bool on) { m_settings->setKeepInTray(on); });
+    m_autostart = new Switch(tr("Start together with the system"));
+    m_autostart->setChecked(Autostart::isOn());
+    connect(m_autostart, &QAbstractButton::clicked, this, [this](bool on) {
+        QString error;
+        if (!Autostart::set(on, &error)) {
+            m_autostart->setChecked(!on);
+            Q_EMIT message(error);
+        }
+    });
     m_updates = new Button(tr("Check for updates"));
     m_updates->setHeight(38);
     connect(m_updates, &QAbstractButton::clicked, this, &SettingsPage::updateCheckRequested);
     return sheetOf({new SettingRow(tr("Language"), {}, {language}, this),
+                    new SettingRow(tr("Start together with the system"),
+                                   tr("Without a window, in the tray. The keys work at once"), {m_autostart}, this),
                     new SettingRow(tr("Keep running when the window is closed"),
                                    tr("The keys go on working; the icon in the tray brings the window back"),
                                    {tray}, this),
@@ -898,9 +917,6 @@ void SettingsPage::refreshKeys()
         }
         delete item;
     }
-    if (m_waitingButton && !m_actionKeys.values().contains(m_waitingButton)) {
-        stopWaiting();
-    }
     struct Bound { QString id; QString name; QString combo; };
     QList<Bound> bound;
     const QString prefix = QString::fromLatin1(kSoundActionPrefix);
@@ -921,7 +937,8 @@ void SettingsPage::refreshKeys()
     for (const Bound &b : std::as_const(bound)) {
         auto *key = new KeyButton;
         key->setKey(keyText(b.combo));
-        connect(key, &QAbstractButton::clicked, this, [this, id = b.id, key] { waitForKey(id, key); });
+        connect(key, &QAbstractButton::clicked, this,
+                [this, id = b.id, name = b.name] { Q_EMIT keyRequested(id, name); });
         auto *clear = new Button(Icon::Close, tr("Take the key away"));
         clear->setHeight(34);
         connect(clear, &QAbstractButton::clicked, this, [this, id = b.id] {
@@ -933,37 +950,12 @@ void SettingsPage::refreshKeys()
     }
 }
 
-void SettingsPage::waitForKey(const QString &actionId, KeyButton *button)
-{
-    const bool same = m_waiting == actionId;
-    stopWaiting();
-    if (same || !m_hotkeys || !m_hotkeys->isConnected()) {
-        return;
-    }
-    m_waiting = actionId;
-    m_waitingButton = button;
-    button->setWaiting(true);
-    m_hotkeys->learnKey();
-}
-
-void SettingsPage::stopWaiting()
-{
-    if (m_waiting.isEmpty()) {
-        return;
-    }
-    m_waiting.clear();
-    if (m_waitingButton) {
-        m_waitingButton->setWaiting(false);
-        m_waitingButton = nullptr;
-    }
-    if (m_hotkeys) {
-        m_hotkeys->cancelLearn();
-    }
-}
-
 void SettingsPage::setCheckingForUpdates(bool on)
 {
     m_updates->setEnabled(!on);
+    // As wide as it was. It stands at the right edge, and with the shorter word
+    // in it it drew itself together and jumped.
+    m_updates->setMinimumWidth(on ? m_updates->width() : 0);
     m_updates->setText(on ? tr("Checking…") : tr("Check for updates"));
 }
 

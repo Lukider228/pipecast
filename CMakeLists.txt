@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(pipecast
-    VERSION 0.1.0
+    VERSION 1.0.0
     DESCRIPTION "Soundboard and system audio relay for PipeWire"
     LANGUAGES CXX
 )
@@ -52,6 +52,7 @@ qt_standard_project_setup()
 add_compile_options(-Wno-missing-field-initializers)
 
 set(PIPECAST_SOURCES
+    src/audio/CoverCache.cpp
     src/audio/Decoder.cpp
     src/audio/DecodeManager.cpp
     src/audio/AudioEngine.cpp
@@ -60,15 +61,18 @@ set(PIPECAST_SOURCES
     src/audio/BroadcastRouter.cpp
     src/audio/LoudnessMeter.cpp
     src/audio/PipeWireGraph.cpp
+    src/audio/Spectrum.cpp
     src/audio/Speech.cpp
     src/audio/WaveCache.cpp
 
+    src/core/Autostart.cpp
     src/core/Search.cpp
     src/core/Settings.cpp
     src/core/SingleInstance.cpp
     src/core/Sound.cpp
     src/core/SoundLibrary.cpp
 
+    src/net/PictureSearch.cpp
     src/net/SoundCatalog.cpp
     src/net/UpdateChecker.cpp
 
@@ -81,7 +85,13 @@ set(PIPECAST_SOURCES
     src/ui/CatalogPage.cpp
     src/ui/ColourPicker.cpp
     src/ui/Controls.cpp
+    src/ui/Effects.cpp
+    src/ui/Equalizer.cpp
+    src/ui/Frames.cpp
+    src/ui/Pictures.cpp
+    src/ui/PicturePicker.cpp
     src/ui/Icons.cpp
+    src/ui/KeyPrompt.cpp
     src/ui/MainWindow.cpp
     src/ui/MasterVolume.cpp
     src/ui/Overdrive.cpp
@@ -196,6 +206,7 @@ if(PIPECAST_TESTS)
     foreach(suite library window playback monkey)
         add_executable(test-${suite} tests/${suite}.cpp)
         target_link_libraries(test-${suite} PRIVATE pipecast_tested Qt6::Test)
+        target_compile_definitions(test-${suite} PRIVATE PIPECAST_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}")
         add_test(NAME ${suite}
             COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/tests/with-private-pipewire.sh"
                     "$<TARGET_FILE:test-${suite}>")

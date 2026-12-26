@@ -32,6 +32,8 @@ export XDG_CONFIG_HOME="$DIR/config" XDG_STATE_HOME="$DIR/state" XDG_DATA_HOME="
 export XDG_CACHE_HOME="$DIR/cache" HOME="$DIR/home"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$DIR/no-bus"
 export PIPECAST_HOTKEYD_SOCKET="$DIR/hotkeyd.sock"
+# Nothing here goes online by accident; whoever needs a site brings their own.
+export PIPECAST_CATALOG_URL=http://127.0.0.1:9 PIPECAST_PICTURE_SITE=http://127.0.0.1:9
 export PIPECAST_TEST_PIPEWIRE=1 QT_QPA_PLATFORM=offscreen
 unset PIPEWIRE_REMOTE PULSE_SERVER
 

@@ -8,6 +8,8 @@ class QLineEdit;
 
 namespace sp {
 
+class Equalizer;
+
 /// The row under the timeline: what is in the timeline, and everything one
 /// does to it while it plays.
 ///
@@ -58,6 +60,9 @@ public:
     /// Whether the volume of the sound is here to be seen; a narrow window has
     /// no room for it, and then it is in the menu.
     bool showsVolume() const { return m_gainLeft > 0; }
+    /// What is sounding, by pitch, in the middle of a wide window. Whoever knows
+    /// the sound has to feed it.
+    Equalizer *lamps() const { return m_lamps; }
     /// Where the overdrive is, for what comes out of it.
     QPoint boostCentre() const { return m_boost->geometry().center(); }
     /// Edit the name right where it stands.
@@ -102,6 +107,7 @@ private:
     Button     *m_add = nullptr;
     QLineEdit  *m_edit = nullptr;
     Voices     *m_voices = nullptr;
+    Equalizer  *m_lamps = nullptr;
     bool        m_panelShown = false;
     int         m_nameRight = 0;
     int         m_gainLeft = 0;

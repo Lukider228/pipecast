@@ -22,6 +22,7 @@
 #include <QAbstractSpinBox>
 #include <QDesktopServices>
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QRandomGenerator>
 #include <QScrollBar>
 #include <QWheelEvent>
@@ -339,6 +340,11 @@ class Monkey : public QObject {
     /// What has to be true whatever has been pressed.
     QString check(App &app)
     {
+        // A look is given the time to be seen before the next one takes its place.
+        // First of all, because anything may happen while we wait.
+        for (int i = 0; i < 40 && Theme::nuclear() != app.player()->boost(); ++i) {
+            QTest::qWait(10);
+        }
         const QStringList order = app.grid()->order();
         if (QSet<QString>(order.begin(), order.end()).size() != order.size()) {
             return QStringLiteral("a sound is shown twice");
@@ -360,7 +366,8 @@ class Monkey : public QObject {
         if (app.find<SoundPanel>()->isVisible() && app.find<PlayerBar>()->showsVolume()) {
             return QStringLiteral("two volumes of one sound");
         }
-        if (app.find<SearchField>()->text().trimmed().isEmpty()) {
+        // The one above the tiles; the card where a picture is chosen has another.
+        if (app.grid()->parentWidget()->findChild<SearchField *>()->text().trimmed().isEmpty()) {
             const QString open = app.find<Sidebar>()->currentCategory();
             QStringList expected;
             for (const Sound &s : app.library.sounds()) {
@@ -370,8 +377,15 @@ class Monkey : public QObject {
                 }
             }
             if (order != expected) {
-                return QStringLiteral("the tiles are not the sounds of \"%1\": %2 against %3")
-                    .arg(open).arg(order.size()).arg(expected.size());
+                const auto names = [](const QStringList &paths) {
+                    QStringList all;
+                    for (const QString &path : paths) {
+                        all << QFileInfo(path).fileName();
+                    }
+                    return all.join(QStringLiteral(", "));
+                };
+                return QStringLiteral("the tiles are not the sounds of \"%1\": \"%2\" against \"%3\"")
+                    .arg(open, names(order), names(expected));
             }
         }
         const PlayerBar::Shown shown = app.find<PlayerBar>()->shown();

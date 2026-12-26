@@ -295,7 +295,7 @@ Sidebar::Sidebar(QWidget *parent)
 
     m_add = new AddRow(m_list);
     m_add->setText(tr("Category"));
-    m_add->setToolTip(tr("Create a category — a folder for sounds"));
+    m_add->setToolTip(tr("New category (a folder for sounds)"));
     m_add->setCursor(Qt::PointingHandCursor);
     m_add->setFocusPolicy(Qt::TabFocus);
     connect(m_add, &QAbstractButton::clicked, this, [this] { beginEdit({}); });
@@ -569,6 +569,26 @@ void Sidebar::clearDropTarget()
 {
     for (CategoryRow *row : std::as_const(m_rows)) {
         row->target.to(0);
+    }
+}
+
+QPoint Sidebar::spotOf(const QString &category) const
+{
+    for (const CategoryRow *row : m_rows) {
+        if (row->category == category && row->real) {
+            return row->mapToGlobal(QPoint(18, row->height() / 2));
+        }
+    }
+    return {};
+}
+
+void Sidebar::land(const QString &category)
+{
+    for (CategoryRow *row : std::as_const(m_rows)) {
+        if (row->category == category && row->real) {
+            row->dot.jump(3);
+            row->dot.to(0, 380);
+        }
     }
 }
 

@@ -1,12 +1,13 @@
 #include "net/SoundCatalog.h"
 
+#include "net/Request.h"
+
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
-#include <QNetworkRequest>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -30,24 +31,6 @@ QUrl site()
 /// turns out to point at something else entirely, not to restrict
 /// anyone.
 constexpr qint64 kMaxBytes = 20 * 1024 * 1024;
-
-/// Without it a connection that has died silently leaves "searching…" on the
-/// screen for good.
-constexpr int kTimeoutMs = 20000;
-
-QNetworkRequest makeRequest(const QUrl &url)
-{
-    QNetworkRequest request(url);
-    // We introduce ourselves honestly: the name shows who came calling,
-    // and we can be told apart from a browser in their logs if anyone
-    // cares to.
-    request.setHeader(QNetworkRequest::UserAgentHeader,
-                      QStringLiteral("Pipecast/0.1 (+https://github.com/Lukider228/pipecast)"));
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                         QNetworkRequest::NoLessSafeRedirectPolicy);
-    request.setTransferTimeout(kTimeoutMs);
-    return request;
-}
 
 /// "Rock &amp; roll" as a person would write it.
 QString withoutEntities(QString text)
@@ -139,7 +122,7 @@ void SoundCatalog::fetch(int page)
         m_reply->abort();
         m_reply->deleteLater();
     }
-    QNetworkReply *reply = m_network->get(makeRequest(searchUrl(m_query, page)));
+    QNetworkReply *reply = m_network->get(politeRequest(searchUrl(m_query, page)));
     m_reply = reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply, page] { handle(reply, page); });
 }
@@ -271,7 +254,7 @@ void SoundCatalog::fetchSound(const Entry &entry, const std::function<QString()>
                               const std::function<void(const QString &)> &done,
                               const std::function<void(const QString &)> &gaveUp)
 {
-    QNetworkReply *reply = m_network->get(makeRequest(QUrl(entry.soundUrl)));
+    QNetworkReply *reply = m_network->get(politeRequest(QUrl(entry.soundUrl)));
     connect(reply, &QNetworkReply::downloadProgress, reply, [reply](qint64 got, qint64) {
         if (got > kMaxBytes) {
             reply->abort(); // whatever it is, it is no meme

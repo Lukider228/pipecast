@@ -361,21 +361,25 @@ int64_t AudioEngine::position(uint64_t id) const
 bool AudioEngine::isPlaying() const
 {
     for (int i = 0; i < kOutputCount; ++i) {
-        if (isServed(i) && m_streams[i].activeVoices.load(std::memory_order_relaxed) > 0) {
+        // Seen as silent, a stream has already handed over the last of its data.
+        if (isServed(i) && m_streams[i].activeVoices.load(std::memory_order_acquire) > 0) {
             return true;
         }
     }
     return false;
 }
 
-void AudioEngine::collectGarbage()
+bool AudioEngine::collectGarbage()
 {
+    bool any = false;
     AudioDataPtr dead;
     for (auto &s : m_streams) {
         while (s.garbage.pop(dead)) {
             dead.reset(); // the freeing happens here, not in the realtime thread
+            any = true;
         }
     }
+    return any;
 }
 
 // ---------------------------------------------------------------------------
@@ -604,7 +608,7 @@ void AudioEngine::processStream(Stream &s)
         // huge file, if at all.
     }
 
-    s.activeVoices.store(active, std::memory_order_relaxed);
+    s.activeVoices.store(active, std::memory_order_release);
 
     // Soft limiting: several simultaneous sounds at full volume easily
     // run past the limits, and clipping in the microphone reaches the

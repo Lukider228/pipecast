@@ -5,6 +5,8 @@
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <chrono>
+#include <tuple>
 #include <vector>
 
 namespace sp {
@@ -49,73 +51,91 @@ void DecodeManager::finish(Entry &e)
     }
 }
 
+void DecodeManager::seeOff(std::vector<Entry> &&entries)
+{
+    if (entries.empty()) {
+        return;
+    }
+    for (const Entry &e : entries) {
+        e.cancel->store(true, std::memory_order_relaxed);
+    }
+    std::lock_guard lock(m_mutex);
+    std::erase_if(m_leaving, [](const std::future<void> &one) {
+        return one.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    });
+    m_leaving.push_back(std::async(std::launch::async,
+        [entries = std::move(entries)]() mutable { finishAll(entries); }));
+}
+
 AudioDataPtr DecodeManager::acquire(const std::string &path)
 {
-    // Entries whose threads have to be joined. They are destroyed at the
-    // end of the function, once the mutex has been released.
-    std::vector<Entry> retired;
-    AudioDataPtr result;
-
-    {
-    std::lock_guard lock(m_mutex);
-
-    const Stamp stamp = stampOf(path);
-
-    auto it = m_entries.find(path);
-    if (it != m_entries.end()) {
-        // A failed decode is not cached: the file may have been fixed or
-        // finished off, and a second attempt should honestly try again.
-        //
-        // A fingerprint that no longer matches means a different file is
-        // sitting in that place — the sound was deleted and a new one put
-        // there under the same name. Without this check the button would
-        // play the previous recording until the application was
-        // restarted.
-        if (it->second.data->isFailed() || !(it->second.stamp == stamp)) {
-            retired.push_back(std::move(it->second));
-            m_entries.erase(it);
-        } else {
-            it->second.lastUse = ++m_clock;
-            return it->second.data;
-        }
-    }
-
-    Entry entry;
-    entry.data    = std::make_shared<AudioData>();
-    entry.cancel  = std::make_shared<std::atomic<bool>>(false);
-    entry.lastUse = ++m_clock;
-    entry.stamp   = stamp;
-
-    auto data   = entry.data;
-    auto cancel = entry.cancel;
-
-    entry.worker = std::thread([path, data, cancel] {
-        Decoder decoder;
-        if (!decoder.open(path)) {
-            data->m_failed.store(true, std::memory_order_release);
-            data->m_complete.store(true, std::memory_order_release);
-            return;
-        }
-        decoder.run(data, *cancel);
-    });
-
-    auto [inserted, ok] = m_entries.emplace(path, std::move(entry));
-    (void)ok;
-
-    // Room is freed only after the new sound has been taken on: throwing
-    // out the file that was just asked for would make no sense.
-    evictIfNeeded(retired);
-
-    result = inserted->second.data;
-    }
-
-    finishAll(retired);
-    return result;
+    return take(path, false);
 }
 
 void DecodeManager::preload(const std::string &path)
 {
-    acquire(path);
+    take(path, true);
+}
+
+AudioDataPtr DecodeManager::take(const std::string &path, bool hasKey)
+{
+    std::vector<Entry> retired;
+    AudioDataPtr result;
+
+    {
+        std::lock_guard lock(m_mutex);
+
+        const Stamp stamp = stampOf(path);
+
+        auto it = m_entries.find(path);
+        if (it != m_entries.end()) {
+            // A failed decode is not cached: the file may have been fixed or
+            // finished off, and a second attempt should honestly try again.
+            //
+            // A fingerprint that no longer matches means a different file is
+            // sitting in that place — the sound was deleted and a new one put
+            // there under the same name. Without this check the button would
+            // play the previous recording until the application was
+            // restarted.
+            if (it->second.data->isFailed() || !(it->second.stamp == stamp)) {
+                retired.push_back(std::move(it->second));
+                m_entries.erase(it);
+            } else {
+                it->second.lastUse = ++m_clock;
+                it->second.hasKey = it->second.hasKey || hasKey;
+                return it->second.data;
+            }
+        }
+
+        Entry entry;
+        entry.data    = std::make_shared<AudioData>();
+        entry.cancel  = std::make_shared<std::atomic<bool>>(false);
+        entry.lastUse = ++m_clock;
+        entry.stamp   = stamp;
+        entry.hasKey  = hasKey;
+
+        // The data is lent to the thread, not given to it: by how many hold a
+        // sound we tell whether anybody needs it. The entry outlives the thread.
+        entry.worker = std::thread([path, data = entry.data.get(), cancel = entry.cancel] {
+            Decoder decoder;
+            if (!decoder.open(path)) {
+                data->m_failed.store(true, std::memory_order_release);
+                data->m_complete.store(true, std::memory_order_release);
+                return;
+            }
+            decoder.run(AudioDataPtr(AudioDataPtr(), data), *cancel);
+        });
+
+        result = entry.data;
+        m_entries.emplace(path, std::move(entry));
+
+        // Room is made only after the new sound has been taken on: throwing
+        // out the file that was just asked for would make no sense.
+        makeRoom(retired, m_clock);
+    }
+
+    seeOff(std::move(retired));
+    return result;
 }
 
 void DecodeManager::forget(const std::string &path)
@@ -129,7 +149,17 @@ void DecodeManager::forget(const std::string &path)
             m_entries.erase(it);
         }
     }
-    finishAll(retired);
+    seeOff(std::move(retired));
+}
+
+void DecodeManager::trim()
+{
+    std::vector<Entry> retired;
+    {
+        std::lock_guard lock(m_mutex);
+        makeRoom(retired, 0);
+    }
+    seeOff(std::move(retired));
 }
 
 void DecodeManager::setBudget(size_t bytes)
@@ -138,9 +168,9 @@ void DecodeManager::setBudget(size_t bytes)
     {
         std::lock_guard lock(m_mutex);
         m_budget = bytes;
-        evictIfNeeded(retired);
+        makeRoom(retired, 0);
     }
-    finishAll(retired);
+    seeOff(std::move(retired));
 }
 
 size_t DecodeManager::budget() const
@@ -173,50 +203,42 @@ void DecodeManager::clear()
     finishAll(retired);
 }
 
-void DecodeManager::evictIfNeeded(std::vector<Entry> &retired)
+void DecodeManager::makeRoom(std::vector<Entry> &retired, uint64_t spared)
 {
+    // What somebody holds would not make any room: the memory would stay taken
+    // for as long as it is played, and the next press would decode it a second
+    // time beside the first.
     size_t total = 0;
-    for (const auto &[path, entry] : m_entries) {
-        total += entry.data->memoryBytes();
-    }
-    if (total <= m_budget) {
-        return;
+    std::vector<std::unordered_map<std::string, Entry>::iterator> idle;
+    for (auto it = m_entries.begin(); it != m_entries.end();) {
+        const Entry &e = it->second;
+        if (!e.isIdle() || e.lastUse == spared) {
+            ++it;
+        } else if (!e.hasKey && !e.data->isComplete()) {
+            // Passed by before it was even decoded. An hour-long mix used to be
+            // decoded to its end for nobody.
+            retired.push_back(std::move(it->second));
+            it = m_entries.erase(it);
+        } else {
+            total += e.data->memoryBytes();
+            idle.push_back(it++);
+        }
     }
 
-    // From the longest untouched to the freshest.
-    std::vector<const std::string *> order;
-    order.reserve(m_entries.size());
-    for (const auto &[path, entry] : m_entries) {
-        order.push_back(&path);
-    }
-    std::sort(order.begin(), order.end(), [this](const std::string *a, const std::string *b) {
-        return m_entries.at(*a).lastUse < m_entries.at(*b).lastUse;
+    const size_t longOne = m_budget / 4;
+    std::sort(idle.begin(), idle.end(), [longOne](const auto &a, const auto &b) {
+        const auto turn = [longOne](const Entry &e) {
+            return std::tuple(e.hasKey, e.data->memoryBytes() <= longOne, e.lastUse);
+        };
+        return turn(a->second) < turn(b->second);
     });
-
-    const uint64_t newest = m_clock;
-    for (const std::string *path : order) {
+    for (const auto &it : idle) {
         if (total <= m_budget) {
             break;
         }
-        auto it = m_entries.find(*path);
-        if (it == m_entries.end() || it->second.lastUse == newest) {
-            continue; // leave the one just asked for alone
-        }
-        // One that is still being decoded has only just been wanted, and is
-        // most likely playing. Thrown out now, its decoding would be cut short
-        // and the sound with it: an hour-long mix used to end where it had got
-        // to when some other key was pressed.
-        if (!it->second.data->isComplete()) {
-            continue;
-        }
-
-        const size_t freed = it->second.data->memoryBytes();
-        // The shared_ptr is released along with the entry outside the
-        // lock; if the sound is playing right now, the engine holds a copy
-        // of its own, and the data lives until playback ends.
+        total -= it->second.data->memoryBytes();
         retired.push_back(std::move(it->second));
         m_entries.erase(it);
-        total -= freed;
     }
 }
 

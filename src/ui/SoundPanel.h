@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio/WaveCache.h"
+#include "ui/Controls.h"
 #include "ui/Motion.h"
 
 #include <QPixmap>
@@ -12,11 +13,6 @@ class QLineEdit;
 
 namespace sp {
 
-class Button;
-class Choice;
-class KeyButton;
-class Label;
-class Slider;
 
 /// Everything about the selected sound, at the right of a wide window.
 ///
@@ -38,7 +34,6 @@ public:
         qint64  durationMs = 0;
         int     gainPercent = 100;
         QString key;
-        bool    waitingForKey = false;
         bool    onlyMe = false; ///< being listened to in the headphones
         QString imagePath;
         int     hue = 0;
@@ -49,6 +44,8 @@ public:
     void setCategories(const QStringList &categories);
     const Shown &shown() const { return m_shown; }
     void beginRename();
+    /// Where the picture is chosen, for what opens beside it.
+    QRect pictureButton() const { return m_choosePicture->geometry(); }
 
 Q_SIGNALS:
     void gainChanged(int percent);
@@ -65,6 +62,8 @@ Q_SIGNALS:
 protected:
     void paintEvent(QPaintEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
     void mouseDoubleClickEvent(QMouseEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
@@ -74,10 +73,10 @@ private:
     QRect cover() const;
     QRect nameRect() const;
     void  paintCover(QPainter &painter);
+    void  fetchPicture();
 
     Shown      m_shown;
-    QPixmap    m_picture;   ///< as it lies in the file
-    QPixmap    m_fitted;    ///< cut to the cover
+    QPixmap    m_picture; ///< cut to the cover
     Button    *m_rename = nullptr;
     Button    *m_listen = nullptr;
     Slider    *m_gain = nullptr;

@@ -142,7 +142,7 @@ void Settings::setVolumesLinked(bool linked)
 
 int Settings::memoryBudgetMb() const
 {
-    return std::max(64, KConfigGroup(m_config, kGroup).readEntry("MemoryBudgetMb", 1024));
+    return std::max(64, KConfigGroup(m_config, kGroup).readEntry("MemoryBudgetMb", 128));
 }
 
 void Settings::setMemoryBudgetMb(int mb)

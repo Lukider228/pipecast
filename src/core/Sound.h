@@ -37,10 +37,13 @@ public:
     qint64 durationMs() const { return m_durationMs; }
     void setDurationMs(qint64 ms) { m_durationMs = ms; }
 
-    /// A custom picture for the tile. An empty path means there is none,
-    /// and square tiles then draw the first letter of the name.
+    /// A picture chosen by hand. An empty path means that none has been: then the
+    /// one that lies in the file itself is shown, if it has one and if that has
+    /// not been taken away.
     const QString &imagePath() const { return m_imagePath; }
     void setImagePath(const QString &path) { m_imagePath = path; }
+    bool showsOwnImage() const { return m_showsOwnImage; }
+    void setShowsOwnImage(bool shows) { m_showsOwnImage = shows; }
 
     /// The sound's own volume, 0.0…2.0. It is there to pull quiet
     /// recordings up to the level of the rest without touching the overall
@@ -95,6 +98,7 @@ private:
     qint64 m_durationMs = 0;
     float  m_gain       = 1.0f;
     QString m_imagePath;
+    bool    m_showsOwnImage = true;
 
     QList<CuePoint> m_cuePoints;
     int             m_defaultCue = -1;
