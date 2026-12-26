@@ -345,7 +345,7 @@ The virtual microphone runs as its own service and stays in place when the progr
     <message>
         <location line="+3"/>
         <source>They hear: %1</source>
-        <translation>Слышат: %1</translation>
+        <translation>Слышно: %1</translation>
     </message>
 </context>
 <context>
@@ -585,17 +585,17 @@ In a browser it is open: download a sound there and drop the file on this window
     </message>
     <message>
         <location line="+1"/>
-        <location line="+809"/>
+        <location line="+810"/>
         <source>Settings</source>
         <translation>Настройки</translation>
     </message>
     <message>
-        <location line="-710"/>
+        <location line="-711"/>
         <source>Choose sounds</source>
         <translation>Выберите звуки</translation>
     </message>
     <message>
-        <location line="+532"/>
+        <location line="+533"/>
         <source>Pictures (*.png *.jpg *.jpeg *.webp *.gif *.bmp);;All files (*)</source>
         <translation>Картинки (*.png *.jpg *.jpeg *.webp *.gif *.bmp);;Все файлы (*)</translation>
     </message>
@@ -605,7 +605,7 @@ In a browser it is open: download a sound there and drop the file on this window
         <translation>Обновления Pipecast</translation>
     </message>
     <message>
-        <location line="-1906"/>
+        <location line="-1907"/>
         <source>Put it right</source>
         <translation>Починить</translation>
     </message>
@@ -653,18 +653,18 @@ In a browser it is open: download a sound there and drop the file on this window
     <message>
         <location line="+7"/>
         <location line="+397"/>
-        <location line="+36"/>
+        <location line="+37"/>
         <source>&quot;%1&quot; is now in &quot;%2&quot;</source>
         <translation>«%1» теперь в категории «%2»</translation>
     </message>
     <message>
-        <location line="-432"/>
-        <location line="+1455"/>
+        <location line="-433"/>
+        <location line="+1456"/>
         <source>Show</source>
         <translation>Показать</translation>
     </message>
     <message>
-        <location line="-1365"/>
+        <location line="-1366"/>
         <source>The first steps can be found in the settings, under &quot;Program&quot;</source>
         <translation>Первые шаги есть в настройках, в разделе «Программа»</translation>
     </message>
@@ -716,7 +716,7 @@ Choose another one in the settings</source>
         </translation>
     </message>
     <message>
-        <location line="+24"/>
+        <location line="+25"/>
         <source>&quot;%1&quot; already has a file with that name</source>
         <translation>В категории «%1» уже есть файл с таким именем</translation>
     </message>
@@ -1759,7 +1759,7 @@ The sound will not be interrupted: PipeWire is not restarted.</source>
 <context>
     <name>sp::SoundLibrary</name>
     <message>
-        <location filename="../src/core/SoundLibrary.cpp" line="+266"/>
+        <location filename="../src/core/SoundLibrary.cpp" line="+305"/>
         <source>Main folder</source>
         <translation>Основная</translation>
     </message>
@@ -2069,7 +2069,7 @@ sudo pacman -S rhvoice rhvoice-language-russian</translation>
 <context>
     <name>sp::Timeline</name>
     <message>
-        <location filename="../src/ui/Timeline.cpp" line="+372"/>
+        <location filename="../src/ui/Timeline.cpp" line="+378"/>
         <source>This file could not be read</source>
         <translation>Этот файл не удалось прочитать</translation>
     </message>
