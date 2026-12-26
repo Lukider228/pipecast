@@ -81,9 +81,13 @@ system. `SkipReview` is there because `paru` would otherwise show the whole sour
 for review; the recipe itself is [short](packaging/aur/pipecast/PKGBUILD). There
 is no package in the AUR yet.
 
-Start Pipecast from the menu: it says that there is no virtual microphone yet
-and offers to set it up. No root is needed for that, and PipeWire is not
-restarted. The [global keys](#hotkeys) are switched on apart.
+Then start Pipecast from the menu. The first time it leads you through its look,
+the microphone, the keys and the first sounds. The microphone needs no root, and
+PipeWire is not restarted; for the service of the [global keys](#hotkeys) the
+system asks for your password. Whatever you skip is found again in **Settings →
+Program → The first steps**.
+
+![The microphone step: a voice goes through, and Discord is listening](data/screenshots/first-steps.png)
 
 ### Without a package
 
@@ -103,15 +107,16 @@ Build and install into `~/.local`, no root needed:
 ./scripts/install.sh
 ```
 
-Then the virtual microphone, once; the program offers it as well:
+The rest is offered at the first start, as above. The microphone can be set up
+from a terminal as well:
 
 ```bash
 ./scripts/install-virtual-mic.sh
 ```
 
-The script takes the current default source. If you use EasyEffects, that
-will be its output, and all the processing is preserved. PipeWire is not
-restarted, and nothing is interrupted.
+The script takes the current default source, or the output of EasyEffects if you
+use it, and then all the processing is preserved. PipeWire is not restarted, and
+nothing is interrupted.
 
 After that, choose the input device **Pipecast Microphone** in Discord or in
 a game.
@@ -152,8 +157,8 @@ that stands in a panel at the right.
 
 **One at a time or overlapping** is chosen in the settings. Overlapping means
 the same sound too: pressed three times, it is heard three times, and its tile
-says ×3. What is sounding is listed at the bottom of a wide window, and any of
-it can be stopped apart. A coloured equaliser moves beside it.
+says ×3. One of several sounds is stopped with the right button on its tile. A
+coloured equaliser moves at the bottom of a wide window.
 
 The **timeline** draws the real loudness of the recording: where it is loud
 and where there is next to nothing. Click on it or drag along it while the
@@ -210,14 +215,15 @@ the desktop too.
 
 ### Hotkeys
 
-Global keys go through `pipecast-hotkeyd`, a small service of its own. The
-package brings it along, and it is switched on for you like this:
+Global keys go through `pipecast-hotkeyd`, a small service of its own. A button
+switches it on, at the first start or in **Settings → Keys**, and the system asks
+for your password. The same from a terminal, if you have installed a package:
 
 ```bash
 sudo systemctl enable --now pipecast-hotkeyd@$(id -u)
 ```
 
-Without a package:
+And without one:
 
 ```bash
 sudo ./scripts/install-hotkeyd.sh
@@ -354,6 +360,13 @@ connected and how fast the decoder outruns playback:
 g++ -std=c++20 -O2 -Isrc $(pkg-config --cflags --libs libpipewire-0.3 libavformat libavcodec libavutil libswresample) tests/engine_smoke.cpp src/audio/AudioEngine.cpp src/audio/Decoder.cpp -lpthread -o /tmp/engine_smoke
 /tmp/engine_smoke /path/to/sound.mp3 3
 ```
+
+## Saying thank you
+
+Pipecast is free, and stays the same whether you pay or not. If it has made your
+evenings louder, its author is glad of any support:
+[DonationAlerts](https://www.donationalerts.com/r/lukider228). The same button is in
+**Settings → Program**.
 
 ## Licence
 

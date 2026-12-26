@@ -35,9 +35,9 @@ die()   { printf '\033[1;31m==>\033[0m %s\n' "$*" >&2; exit 1; }
 
 # Installed for whoever called sudo rather than for root — otherwise the
 # service would wait for a connection from a user who will never start
-# Pipecast.
-TARGET_UID="${SUDO_UID:-}"
-TARGET_USER="${SUDO_USER:-}"
+# Pipecast. pkexec, by which the program itself calls us, tells it otherwise.
+TARGET_UID="${SUDO_UID:-${PKEXEC_UID:-}}"
+TARGET_USER="$(id -nu "$TARGET_UID" 2>/dev/null || true)"
 
 case "${1:-}" in
 --status)
@@ -65,7 +65,9 @@ esac
 
 [ -n "$TARGET_UID" ] || die "Run it through sudo as your own user, not as bare root."
 
-BINARY="$ROOT/build/bin/pipecast-hotkeyd"
+# Beside an installed copy, or in the source after a build.
+BINARY="$ROOT/bin/pipecast-hotkeyd"
+[ -x "$BINARY" ] || BINARY="$ROOT/build/bin/pipecast-hotkeyd"
 [ -x "$BINARY" ] || BINARY="$ROOT/build/pipecast-hotkeyd"
 [ -x "$BINARY" ] || die "Could not find a built pipecast-hotkeyd. First: cmake --build build"
 

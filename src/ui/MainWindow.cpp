@@ -11,6 +11,7 @@
 #include "core/SoundLibrary.h"
 #include "input/HotkeyClient.h"
 #include "input/KeyNames.h"
+#include "input/KeyService.h"
 #include "net/UpdateChecker.h"
 #include "net/Updater.h"
 #include "ui/AirPage.h"
@@ -34,6 +35,7 @@
 #include "ui/TimeFormat.h"
 #include "ui/Timeline.h"
 #include "ui/TrayIcon.h"
+#include "ui/Welcome.h"
 
 #include <QApplication>
 #include <QCloseEvent>
@@ -132,6 +134,7 @@ MainWindow::MainWindow(Settings *settings, SoundLibrary *library, AudioEngine *e
     m_speech = new Speech(this);
     m_router = new BroadcastRouter(m_settings, m_graph, this);
     m_hotkeys = new HotkeyClient(this);
+    m_keyService = new KeyService(this);
 
     buildUi();
     connectParts();
@@ -252,7 +255,7 @@ void MainWindow::buildUi()
     m_pages->addPage(m_speechPage);
     m_airPage = new AirPage(m_router);
     m_pages->addPage(m_airPage);
-    m_settingsPage = new SettingsPage(m_settings, m_virtualMic, m_hotkeys);
+    m_settingsPage = new SettingsPage(m_settings, m_virtualMic, m_hotkeys, m_keyService);
     m_updates = new UpdateChecker(this);
     m_updater = new Updater(QCoreApplication::applicationFilePath(), this);
     m_settingsPage->followUpdates(m_updates, m_updater);
@@ -273,7 +276,7 @@ void MainWindow::buildUi()
     m_picker = new PicturePicker(centralWidget());
     m_prompt = new KeyPrompt(central);
     m_toast = new Toast(central);
-    m_toast->setLift(Timeline::kHeight + m_bar->height() + 10);
+    placeToast();
 }
 
 void MainWindow::connectParts()
@@ -366,12 +369,7 @@ void MainWindow::connectParts()
             m_player->play(path);
         }
     });
-    connect(m_add, &QAbstractButton::clicked, this, [this] {
-        const QStringList files = QFileDialog::getOpenFileNames(
-            this, tr("Choose sounds"), QDir::homePath(),
-            tr("Audio (*.mp3 *.wav *.ogg *.opus *.flac *.m4a *.aac *.mp4 *.webm);;All files (*)"));
-        importFiles(files, m_sidebar->currentCategory());
-    });
+    connect(m_add, &QAbstractButton::clicked, this, &MainWindow::chooseFiles);
     connect(m_grid, &SoundGrid::selectionChanged, this, &MainWindow::select);
     connect(m_grid, &SoundGrid::activated, this, [this](const QString &path) { m_player->play(path); });
     connect(m_grid, &SoundGrid::listenRequested, this, &MainWindow::listenAlone);
@@ -477,14 +475,8 @@ void MainWindow::connectParts()
             tellDesktop();
         }
     });
-    connect(m_settingsPage, &SettingsPage::themeChosen, this, [this](const QString &id, const QPoint &from) {
-        if (id != m_theme) {
-            m_settings->setTheme(id);
-            m_theme = id;
-            m_themeFrom = from;
-            showLook();
-        }
-    });
+    connect(m_settingsPage, &SettingsPage::themeChosen, this, &MainWindow::chooseTheme);
+    connect(m_settingsPage, &SettingsPage::welcomeRequested, this, &MainWindow::showWelcome);
     connect(m_settingsPage, &SettingsPage::accentChosen, this,
             [this](const QColor &colour, bool finished) {
         Theme::setAccent(colour);
@@ -629,13 +621,6 @@ void MainWindow::connectTimeline()
     connect(m_bar, &PlayerBar::loopToggled, m_player, &Player::setLoop);
     connect(m_bar, &PlayerBar::boostToggled, this, &MainWindow::setOverdrive);
     connect(m_tape, &HazardTape::offRequested, this, [this] { setOverdrive(false); });
-    connect(m_bar, &PlayerBar::voiceStopRequested, m_player, &Player::stopFile);
-    connect(m_bar, &PlayerBar::voiceChosen, this, [this](const QString &path) {
-        if (m_library->find(path)) {
-            m_guest = {};
-            select(path);
-        }
-    });
     connect(m_bar, &PlayerBar::gainChanged, this, [this](int percent) { setGain(m_selected, percent); });
     connect(m_bar, &PlayerBar::menuRequested, this,
             [this](const QPoint &where) { openSoundMenu(m_selected, where, true); });
@@ -700,6 +685,73 @@ void MainWindow::restoreState()
     if (!geometry.isEmpty()) {
         restoreGeometry(geometry);
     }
+    if (!m_settings->isWelcomed()) {
+        // Written down at once: whoever is interrupted here is still new to it
+        // the next time, although there will be settings by then.
+        m_settings->setWelcomed(false);
+        showWelcome();
+    }
+}
+
+void MainWindow::showWelcome()
+{
+    if (m_welcome) {
+        return;
+    }
+    stopAskingForKey();
+    m_picker->dismiss();
+    auto *before = new Dissolve(centralWidget());
+    m_welcome = new Welcome(m_settings, m_virtualMic, m_hotkeys, m_keyService, centralWidget());
+    m_welcome->soundCount = [this] { return int(m_library->sounds().size()); };
+    connect(m_welcome, &Welcome::themeChosen, this, &MainWindow::chooseTheme);
+    connect(m_welcome, &Welcome::keyRequested, this, &MainWindow::askForKey);
+    connect(m_welcome, &Welcome::finished, this, &MainWindow::endWelcome);
+    // Out into the program, and there is what has been chosen. Nothing chosen
+    // after all, and one is still where one was.
+    connect(m_welcome, &Welcome::catalogWanted, this, [this] { openPlace(Place::Catalog); });
+    connect(m_welcome, &Welcome::filesWanted, this, [this] {
+        if (chooseFiles()) {
+            openPlace(Place::Sounds);
+        }
+    });
+    connect(m_welcome, &Welcome::folderWanted, this, [this] {
+        if (m_settingsPage->chooseFolder()) {
+            openPlace(Place::Sounds);
+        }
+    });
+    m_welcome->show();
+    m_welcome->raise();
+    m_toast->dismiss();
+    placeToast();
+    before->start(220);
+}
+
+void MainWindow::endWelcome(bool whole)
+{
+    if (!m_welcome) {
+        return;
+    }
+    stopAskingForKey();
+    Blast::finish(centralWidget());
+    auto *before = new Dissolve(centralWidget());
+    m_welcome->hide();
+    m_welcome->deleteLater(); // it may be one of its buttons that has been pressed
+    m_welcome = nullptr;
+    setFocus();
+    placeToast();
+    before->start(260);
+    const bool first = !m_settings->isWelcomed();
+    m_settings->setWelcomed(true);
+    if (first && !whole) {
+        m_toast->say(tr("The first steps can be found in the settings, under \"Program\""));
+    }
+}
+
+void MainWindow::placeToast()
+{
+    const bool settings = m_sidebar->place() == Place::Settings;
+    m_toast->setLift(m_welcome ? Welcome::kFoot + 8
+                               : (settings ? 0 : Timeline::kHeight) + m_bar->height() + 10);
 }
 
 void MainWindow::arrange()
@@ -743,6 +795,7 @@ void MainWindow::placeVolume()
 
 void MainWindow::openPlace(Place place)
 {
+    endWelcome(true); // it would be opened underneath, and nobody would see it
     // A question left unanswered is withdrawn. In the settings the next key
     // would otherwise go to two things at once.
     stopAskingForKey();
@@ -769,7 +822,7 @@ void MainWindow::openPlace(Place place)
     if ((place == Place::Settings) != (before == Place::Settings)) {
         placeVolume();
     }
-    m_toast->setLift((place == Place::Settings ? 0 : Timeline::kHeight) + m_bar->height() + 10);
+    placeToast();
     m_bar->setPanelShown(width() >= kRoomy && place == Place::Sounds);
     refreshPanel();
     setFocus();
@@ -931,6 +984,9 @@ void MainWindow::onLibraryChanged()
     refreshCategories();
     refreshGrid();
     welcomeNewcomers();
+    if (m_welcome) {
+        m_welcome->refreshSounds();
+    }
 
     const Sound *sound = m_library->find(m_selected);
     if (!m_selected.isEmpty() && !sound) {
@@ -974,10 +1030,18 @@ void MainWindow::onPathsMoved(const QHash<QString, QString> &moved)
     }
 }
 
-void MainWindow::importFiles(const QStringList &files, const QString &category)
+bool MainWindow::chooseFiles()
+{
+    const QStringList files = QFileDialog::getOpenFileNames(
+        this, tr("Choose sounds"), QDir::homePath(),
+        tr("Audio (*.mp3 *.wav *.ogg *.opus *.flac *.m4a *.aac *.mp4 *.webm);;All files (*)"));
+    return importFiles(files, m_sidebar->currentCategory());
+}
+
+bool MainWindow::importFiles(const QStringList &files, const QString &category)
 {
     if (files.isEmpty()) {
-        return;
+        return false;
     }
     const bool root = category.isEmpty() || category == SoundLibrary::rootCategoryLabel();
     const QStringList added = m_library->importFiles(files, root ? QString() : category);
@@ -991,6 +1055,7 @@ void MainWindow::importFiles(const QStringList &files, const QString &category)
     } else {
         m_toast->say(tr("%n sound(s) added to \"%1\"", nullptr, int(added.size())).arg(where));
     }
+    return !added.isEmpty();
 }
 
 bool MainWindow::moveSoundTo(QString path, const QString &category)
@@ -1270,24 +1335,15 @@ void MainWindow::followPlayer()
         refreshShown();
     }
     const Player::Voice *preview = nullptr;
-    QList<PlayerBar::Sounding> sounding;
     for (const Player::Voice &voice : m_player->voices()) {
         if (voice.kind == Player::Kind::Catalog) {
             preview = &voice;
         }
-        const auto same = std::find_if(sounding.begin(), sounding.end(),
-            [&voice](const PlayerBar::Sounding &one) { return one.path == voice.path; });
-        if (same != sounding.end()) {
-            ++same->copies;
-            continue;
-        }
-        const Sound *sound = m_library->find(voice.path);
-        sounding.append({voice.path, sound ? sound->title() : voice.title, 1, !voice.isHeardByOthers()});
     }
     showSaying();
     m_catalog->setPlaying(preview ? preview->path : QString());
 
-    m_bar->setSounding(sounding);
+    m_bar->setSounding(!m_player->voices().isEmpty());
     lightLamps();
     refreshPanel();
     const auto &voices = m_player->voices();
@@ -1384,6 +1440,10 @@ void MainWindow::openSoundMenu(QString path, const QPoint &globalPos, bool above
         menu.addAction(action);
     }
 
+    // One out of several that are sounding; the others go on.
+    if (m_player->find(path)) {
+        menu.addAction(icon(Icon::Stop), tr("Stop this sound"), this, [this, path] { m_player->stopFile(path); });
+    }
     menu.addAction(icon(Icon::Ear), tr("Listen in the headphones only"), this, [this, path] { m_player->playPrivately(path); });
     menu.addSeparator();
     const QString key = keyOf(path);
@@ -1734,6 +1794,13 @@ void MainWindow::onShortcutActivated(const QString &id)
 
 void MainWindow::keyPressEvent(QKeyEvent *event)
 {
+    if (m_welcome) {
+        // The keyboard has come back to the window, from a menu or a dialog. What
+        // is seen is the first steps, and it is for them.
+        m_welcome->setFocus();
+        QCoreApplication::sendEvent(m_welcome, event);
+        return;
+    }
     const bool plain = !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
     const bool sounds = m_sidebar->place() == Place::Sounds;
 
@@ -1835,6 +1902,16 @@ constexpr int kOutsideMs = 120;
 
 } // namespace
 
+void MainWindow::chooseTheme(const QString &id, const QPoint &from)
+{
+    if (id != m_theme) {
+        m_settings->setTheme(id);
+        m_theme = id;
+        m_themeFrom = from;
+        showLook();
+    }
+}
+
 /// Whatever has been chosen by now, the theme and the overdrive, comes over the
 /// window in a wave: a change of every colour at once is a flash.
 void MainWindow::showLook()
@@ -1887,8 +1964,11 @@ void MainWindow::tellDesktop()
 /// What moves by itself and has to go on doing so while a wave is passing.
 QList<QWidget *> MainWindow::moving() const
 {
-    QList<QWidget *> all{m_timeline, m_tape};
-    for (Equalizer *lamps : findChildren<Equalizer *>()) {
+    // Under the first steps everything else is out of sight, and must not come out
+    // on top of them.
+    QList<QWidget *> all = m_welcome ? QList<QWidget *>() : QList<QWidget *>{m_timeline, m_tape};
+    const QWidget *seen = m_welcome ? static_cast<QWidget *>(m_welcome) : this;
+    for (Equalizer *lamps : seen->findChildren<Equalizer *>()) {
         all.append(lamps);
     }
     return all;

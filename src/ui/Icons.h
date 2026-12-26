@@ -18,7 +18,7 @@ namespace sp {
 enum class Icon {
     Mic, Plus, Search, Gear, Stop, Play, Pause, Loop, Ear, Say, Cast, Volume, Muted,
     Close, Down, Up, Left, Right, Pen, Check, Get, Dots, Folder, Trash, Key, Picture, Link,
-    Unlink, Note, Nuke, Palette,
+    Unlink, Note, Nuke, Palette, Heart,
 };
 
 namespace Icons {

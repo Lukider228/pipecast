@@ -168,8 +168,8 @@ void Equalizer::fit()
     m_left = (width() - columns * m_step + m_step - m_wide) / 2;
     if (columns != int(m_level.size())) {
         m_spectrum.setBands(columns);
-        // What is lit stays lit, only over another number of columns: the strip
-        // makes room for every sound that joins in, and went dark each time.
+        // What is lit stays lit, only over another number of columns: stretched by
+        // the edge of the window, it went dark at every step.
         for (std::vector<float> *values : {&m_level, &m_top, &m_fall}) {
             std::vector<float> spread(size_t(columns), 0.0f);
             for (size_t i = 0; i < spread.size() && !values->empty(); ++i) {
@@ -209,7 +209,7 @@ void Equalizer::draw()
     for (const bool on : {true, false}) {
         QImage wall(size() * ratio, QImage::Format_RGB32);
         wall.setDevicePixelRatio(ratio);
-        wall.fill(palette().color(QPalette::Window)); // what is behind the corners
+        wall.fill(m_behind ? m_behind() : palette().color(QPalette::Window)); // what is behind the corners
         QPainter painter(&wall);
         painter.setRenderHint(QPainter::Antialiasing);
         Draw::round(painter, rect(), m_kind == Kind::Strip ? 7 : 10, l.well);

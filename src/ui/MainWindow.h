@@ -27,6 +27,7 @@ class Glow;
 class HazardTape;
 class HotkeyClient;
 class KeyPrompt;
+class KeyService;
 class MasterVolume;
 class PageStack;
 class PicturePicker;
@@ -47,6 +48,7 @@ class UpdateChecker;
 class Updater;
 class VirtualMic;
 class WaveCache;
+class Welcome;
 
 /// The main window: the places on the left, the open one beside them, and
 /// under both the timeline with what is playing.
@@ -107,6 +109,11 @@ private:
     void buildTray();
     void arrange();
     void placeVolume();
+    /// The messages stand clear of whatever is at the foot of the window.
+    void placeToast();
+    /// The first steps, over everything else.
+    void showWelcome();
+    void endWelcome(bool whole);
 
     // --- the library ---
     void refreshCategories();
@@ -114,7 +121,10 @@ private:
     QString folderOf(const QString &category) const;
     int  hueOf(const QString &category) const;
     void assignHues();
-    void importFiles(const QStringList &files, const QString &category);
+    /// Whether any of them has become a sound here.
+    bool importFiles(const QStringList &files, const QString &category);
+    /// Ask for files on the disk and add them.
+    bool chooseFiles();
     // By value, all of them: they are called with m_selected, and that is
     // cleared or changed before they are done. "Undo" after the Delete key did
     // not know any more what to put back.
@@ -163,6 +173,7 @@ private:
     void stopAskingForKey();
     QString keyOf(const QString &path) const;
     void applyKeys();
+    void chooseTheme(const QString &id, const QPoint &from);
     void showLook();
     void showColours();
     /// The title bar, the task bar, the tray.
@@ -196,6 +207,7 @@ private:
     /// The xdg portal takes the key for itself, which makes typing with it
     /// impossible, and individual sounds cannot be bound through it.
     HotkeyClient    *m_hotkeys = nullptr;
+    KeyService      *m_keyService = nullptr;
     TrayIcon        *m_tray    = nullptr;
     UpdateChecker   *m_updates = nullptr;
     Updater         *m_updater = nullptr;
@@ -227,6 +239,7 @@ private:
     KeyPrompt    *m_prompt = nullptr;
     PicturePicker *m_picker = nullptr;
     Toast        *m_toast = nullptr;
+    Welcome      *m_welcome = nullptr; ///< only while it is there to be seen
 
     /// By path, here and below. An index means a different sound after every
     /// rescan, and a rescan happens whenever anything changes in the folder.

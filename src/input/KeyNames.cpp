@@ -123,6 +123,13 @@ QString comboName(int code, int mods)
     return parts.join(QStringLiteral(" + "));
 }
 
+QString comboText(const QString &combo)
+{
+    int code = 0;
+    int mods = 0;
+    return !combo.isEmpty() && parseCombo(combo, &code, &mods) ? comboName(code, mods) : QString();
+}
+
 QString comboToString(int code, int mods)
 {
     if (code <= 0) {

@@ -7,6 +7,8 @@
 #include "audio/BroadcastRouter.h"
 #include "audio/Speech.h"
 #include "core/Autostart.h"
+#include "core/Support.h"
+#include "input/HotkeyClient.h"
 #include "input/KeyNames.h"
 #include "net/Updater.h"
 #include "ui/AirPage.h"
@@ -26,13 +28,17 @@
 #include "ui/SettingsPage.h"
 #include "ui/SoundPanel.h"
 #include "ui/SpeechPage.h"
+#include "ui/ThemeRow.h"
 #include "ui/TrayIcon.h"
+#include "ui/Welcome.h"
 
 #include <KConfigGroup>
 #include <KSharedConfig>
 
 #include <QAbstractItemView>
+#include <QDesktopServices>
 #include <QElapsedTimer>
+#include <QFileDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -42,6 +48,7 @@
 #include <QScrollBar>
 #include <QSignalSpy>
 #include <QSpinBox>
+#include <QVariantAnimation>
 #include <QWheelEvent>
 
 #include <vector>
@@ -60,6 +67,15 @@ struct Desktop : QObject {
         }
         return false;
     }
+};
+
+/// Where links go that would be opened outside.
+class Opened : public QObject {
+    Q_OBJECT
+public:
+    QList<QUrl> urls;
+public Q_SLOTS:
+    void open(const QUrl &url) { urls << url; }
 };
 
 class Window : public QObject {
@@ -206,39 +222,85 @@ private Q_SLOTS:
         QVERIFY(app.player()->voices().size() < kMaxVoices);
     }
 
-    /// With several sounds at once one sees which they are, and stops one.
+    /// One out of several is stopped from its own menu, with all its copies, and
+    /// the others go on. What is silent has nothing to stop.
     void oneOfManyCanBeStopped()
     {
         App app;
-        app.window->resize(1500, 800);
-        QTest::qWait(30);
         app.settings.setSingleSoundMode(false);
         app.player()->play(app.file("long.wav"));
+        app.player()->play(app.file("long.wav"));
         app.player()->play(app.file("short.wav"));
-        app.player()->play(app.file("short.wav"));
-        auto *bar = app.find<PlayerBar>();
-        QSignalSpy stopped(bar, &PlayerBar::voiceStopRequested);
-        QSignalSpy chosen(bar, &PlayerBar::voiceChosen);
-        // Pressed all along the line where the chips stand: the first cross is
-        // that of the sound that was started first.
-        QWidget *chips = nullptr;
-        for (QWidget *w : bar->findChildren<QWidget *>(Qt::FindDirectChildrenOnly)) {
-            if (w->isVisible() && !qobject_cast<QAbstractButton *>(w) && !qobject_cast<Slider *>(w)
-                && !qobject_cast<QLineEdit *>(w) && !qobject_cast<Equalizer *>(w)) {
-                chips = w;
-            }
-        }
-        QVERIFY(chips);
-        QVERIFY(bar->lamps()->isVisible() && !bar->lamps()->geometry().intersects(chips->geometry()));
-        App::press(chips, {8, chips->height() / 2});
-        QCOMPARE(chosen.size(), 1);
-        QCOMPARE(app.grid()->selectedPath(), app.file("long.wav"));
-        for (int x = 0; x < chips->width() && stopped.isEmpty(); x += 6) {
-            App::press(chips, {x, chips->height() / 2});
-        }
-        QCOMPARE(stopped.size(), 1);
-        QCOMPARE(app.player()->voices().size(), 2);
+        const QString words = QStringLiteral("Stop this sound");
+        App::chooseFromMenu(words);
+        App::press(app.tile(app.file("long.wav")), {40, 40}, Qt::RightButton);
         QVERIFY(!app.player()->find(app.file("long.wav")));
+        QVERIFY(app.player()->find(app.file("short.wav")));
+        QStringList offered;
+        QTimer::singleShot(60, qApp, [&offered] {
+            auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+            QVERIFY(menu);
+            for (QAction *action : menu->actions()) {
+                offered << action->text();
+            }
+            menu->close();
+        });
+        App::press(app.tile(app.file("long.wav")), {40, 40}, Qt::RightButton);
+        QVERIFY(offered.contains(QStringLiteral("Rename")) && !offered.contains(words));
+    }
+
+    /// "With several short sounds the field jumps to and fro, and that is
+    /// unpleasant." Whatever is playing and however much of it, nothing in the bar
+    /// moves: neither the lamps nor any button.
+    void barStandsStillWhateverPlays()
+    {
+        App app;
+        app.settings.setSingleSoundMode(false);
+        app.window->resize(1600, 820);
+        auto *bar = app.find<PlayerBar>();
+        writeWav(app.file("phrase.wav"), 300);
+        // "Stop" lights up for as long as there is something to stop.
+        const auto calls = [bar] {
+            QAbstractButton *stop = button(bar, "Stop everything");
+            const QImage picture = stop->grab().toImage();
+            return picture.pixelColor(QPoint(6, stop->height() / 2) * picture.devicePixelRatio()) == Theme::now().text;
+        };
+        const auto places = [bar] {
+            QMap<QString, QRect> all{{QStringLiteral("lamps"), bar->lamps()->geometry()}};
+            for (QAbstractButton *b : bar->findChildren<QAbstractButton *>(Qt::FindDirectChildrenOnly)) {
+                if (b->isVisible()) {
+                    all.insert(b->text() + b->toolTip(), b->geometry());
+                }
+            }
+            return all;
+        };
+        for (const Place place : {Place::Sounds, Place::Speech}) {
+            app.window->openPlace(place);
+            QTest::qWait(30);
+            App::press(app.tile(app.file("long.wav")), {40, 40});
+            const QMap<QString, QRect> before = places();
+            QVERIFY(bar->lamps()->isVisible() && before.size() >= 5);
+            QTRY_VERIFY(!calls());
+            const auto same = [&](const char *when) {
+                const QMap<QString, QRect> now = places();
+                QVERIFY2(bar->lamps()->isVisible(), when);
+                for (auto it = now.begin(); it != now.end(); ++it) {
+                    QVERIFY2(!before.contains(it.key()) || before.value(it.key()) == it.value(),
+                             qPrintable(it.key() + QLatin1String(when)));
+                }
+            };
+            for (int i = 0; i < 5; ++i) {
+                app.player()->play(app.file(i % 2 ? "short.wav" : "Memes/one.wav"));
+                same(" with several sounds");
+            }
+            QTRY_VERIFY(calls());
+            app.player()->playPhrase(app.file("phrase.wav"), QStringLiteral("a phrase"), 1);
+            QCOMPARE(bar->shown().source, PlayerBar::Source::Phrase);
+            same(" with a phrase");
+            app.player()->stopAll();
+            QCOMPARE(bar->shown().source, PlayerBar::Source::Library);
+            same(" after all of it");
+        }
     }
 
     void modeIsChosenByName()
@@ -1389,8 +1451,9 @@ private Q_SLOTS:
         qputenv("PATH", commands.path().toUtf8()); // and a system without systemd at all
         QFile::remove(commands.filePath("systemctl"));
         QString error;
-        QVERIFY(!VirtualMic::restartBridge(&error));
+        QVERIFY(!VirtualMic::changeSource("alsa.usb", &error));
         QVERIFY(!error.isEmpty());
+        QCOMPARE(VirtualMic::configuredSource(), QStringLiteral("easyeffects_source"));
     }
 
     /// The volume of everything, in sight on every page. Its owner looked for
@@ -1983,6 +2046,19 @@ private Q_SLOTS:
             const int all = int(Theme::looks().size());
             QCOMPARE(lines.values(), QList<int>({(all + 1) / 2, all / 2}));
         }
+        // Where whole lines have no room they follow one another. Broken in the
+        // middle as well, three lines had become four, two of them nearly empty.
+        auto *row = page->findChild<ThemeRow *>();
+        QWidget narrow;
+        row->setParent(&narrow);
+        narrow.resize(400, 600);
+        narrow.show();
+        row->setGeometry(0, 0, 5 * 64 + 4 * 6 + 20, 10);
+        QMap<int, int> lines;
+        for (QAbstractButton *b : row->findChildren<QAbstractButton *>()) {
+            ++lines[b->y()];
+        }
+        QCOMPARE(lines.values(), QList<int>({5, 5, 5}));
     }
 
     // --- the settings ------------------------------------------------------
@@ -2484,8 +2560,8 @@ private Q_SLOTS:
         QVERIFY(std::abs(bright() - lit) < lit / 5);
     }
 
-    /// In a wide window the middle of the bar was empty. A narrow one has none,
-    /// and a sound that joins in does not put the lamps out.
+    /// In a wide window the middle of the bar was empty. A narrow one has none, and
+    /// stretching the window does not put the lamps out.
     void lampsAreInTheMiddleOfAWideBar()
     {
         App app;
@@ -2513,8 +2589,7 @@ private Q_SLOTS:
         const float lit = brightest();
         QVERIFY(lit > 0.5f);
         const int wide = lamps->width();
-        app.player()->play(app.file("long.wav"));
-        app.player()->play(app.file("short.wav"));
+        app.window->resize(1500, 820);
         QVERIFY(lamps->isVisible() && lamps->width() < wide);
         QVERIFY2(brightest() > lit * 0.7f, qPrintable(QString::number(brightest())));
         app.window->resize(880, 700);
@@ -2781,6 +2856,444 @@ private Q_SLOTS:
         QVERIFY(!burning());
         QCOMPARE(Theme::now().ground, ground);
         QTRY_VERIFY(app.window->centralWidget()->findChildren<QWidget *>(Qt::FindDirectChildrenOnly).size() < 10);
+    }
+
+    // --- the first steps ---------------------------------------------------
+
+    /// A button of any kind that says so.
+    static QAbstractButton *pressable(QWidget *in, const QString &text)
+    {
+        for (QAbstractButton *b : in->findChildren<QAbstractButton *>()) {
+            if (b->text() == text && b->isVisible()) {
+                return b;
+            }
+        }
+        return nullptr;
+    }
+    static bool says(QWidget *in, const QString &text)
+    {
+        const QList<QLabel *> all = in->findChildren<QLabel *>();
+        return std::any_of(all.begin(), all.end(), [&](QLabel *l) { return l->isVisible() && l->text() == text; });
+    }
+    /// Sounds are there, and the program is seen for the first time.
+    static void newcomer(App &a)
+    {
+        writeWav(a.file("long.wav"), 3000);
+        writeWav(a.file("short.wav"), 300);
+        a.settings.setWelcomed(false);
+    }
+    /// As it comes from the desktop: to whatever has the keyboard.
+    static void type(const App &app, Qt::Key key)
+    {
+        QWidget *to = app.window->focusWidget();
+        QTest::keyClick(to ? to : app.window.get(), key);
+    }
+
+    /// Whoever sees the program for the first time is shown round, and nobody else.
+    void newcomerIsShownRound()
+    {
+        {
+            App app;
+            QVERIFY(!app.find<Welcome>());
+        }
+        App app(false, &Window::newcomer);
+        auto *page = app.find<Welcome>();
+        QVERIFY(page && page->isVisible());
+        QCOMPARE(page->size(), app.window->centralWidget()->size());
+        QCOMPARE(app.window->focusWidget(), page);
+        QCOMPARE(page->step(), Welcome::Appearance);
+        app.window->resize(1300, 800);
+        QCoreApplication::processEvents();
+        QCOMPARE(page->size(), app.window->centralWidget()->size());
+        QVERIFY(!app.settings.isWelcomed()); // it is not over yet
+
+        // Put aside, they can be found again, and that is said once.
+        type(app, Qt::Key_Escape);
+        QVERIFY(app.settings.isWelcomed());
+        QVERIFY(app.find<Toast>()->message().startsWith(QStringLiteral("The first steps can be found")));
+        QTRY_VERIFY(!app.find<Welcome>());
+        QVERIFY(app.window->isVisible()); // and Esc has done nothing else
+        app.find<Toast>()->dismiss();
+
+        app.window->openPlace(Place::Settings);
+        app.find<SettingsPage>()->openSection(SettingsPage::Program);
+        QCoreApplication::processEvents();
+        QAbstractButton *show = pressable(app.find<SettingsPage>(), QStringLiteral("Show"));
+        QVERIFY(show);
+        show->click();
+        QVERIFY(app.find<Welcome>() && app.find<Welcome>()->isVisible());
+        type(app, Qt::Key_Escape);
+        QTRY_VERIFY(!app.find<Welcome>());
+        QVERIFY(app.find<SettingsPage>()->isVisible()); // back where one was
+        QTRY_VERIFY(app.find<Toast>()->message().isEmpty());
+    }
+
+    void firstStepsAreGoneThrough()
+    {
+        App app(false, &Window::newcomer);
+        auto *page = app.find<Welcome>();
+        // The key service is not there, nor is any sound in this test: there is
+        // nothing to be done but to go on, and Enter does.
+        for (const auto step : {Welcome::Microphone, Welcome::Keys, Welcome::Sounds}) {
+            type(app, Qt::Key_Return);
+            QCOMPARE(page->step(), step);
+        }
+        QVERIFY(!pressable(page, QStringLiteral("Skip"))); // nothing is left to be skipped
+        type(app, Qt::Key_Left);
+        QCOMPARE(page->step(), Welcome::Keys);
+        QVERIFY(says(page, QStringLiteral("The keys need a small service. It is switched on from a terminal")));
+        QVERIFY(says(page, HotkeyClient::installCommand()));
+        App::press(named(page, "Look"), {15, 15});
+        QCOMPARE(page->step(), Welcome::Appearance);
+        type(app, Qt::Key_Left); // there is nothing before the first
+        QCOMPARE(page->step(), Welcome::Appearance);
+        // The title stays in its place, whatever comes under it.
+        QSet<int> heights;
+        for (int step = 0; step < 4; ++step) {
+            page->go(step);
+            QTest::qWait(20);
+            for (QLabel *label : page->findChildren<QLabel *>()) {
+                if (label->isVisible() && label->font().pixelSize() > 25) {
+                    heights.insert(label->mapTo(page, QPoint(0, 0)).y());
+                }
+            }
+        }
+        QCOMPARE(heights.size(), 1);
+        type(app, Qt::Key_Return);
+        QVERIFY(app.settings.isWelcomed());
+        QTRY_VERIFY(!app.find<Welcome>());
+        QVERIFY(app.find<Toast>()->message().isEmpty()); // one has seen it all
+        QTest::keyClick(app.window.get(), Qt::Key_L); // and the window hears again
+        QCOMPARE(app.find<SearchField>()->text(), QStringLiteral("l"));
+    }
+
+    /// The program lies underneath, and none of it is to be seen: nor is it to be
+    /// touched. Delete would have thrown away a sound.
+    void firstStepsKeepTheKeyboard()
+    {
+        App app;
+        App::press(app.tile(app.file("short.wav")), {40, 40});
+        Q_EMIT app.find<SettingsPage>()->welcomeRequested();
+        auto *page = app.find<Welcome>();
+        QVERIFY(page);
+        for (const Qt::Key key : {Qt::Key_Delete, Qt::Key_A, Qt::Key_Space, Qt::Key_F2, Qt::Key_Down}) {
+            type(app, key);
+            app.window->setFocus(); // where it goes from a menu or a dialog
+            QTest::keyClick(app.window.get(), key);
+        }
+        QVERIFY(QFile::exists(app.file("short.wav")));
+        QVERIFY(app.find<SearchField>()->text().isEmpty());
+        QVERIFY(!app.player()->isPlaying());
+        QCOMPARE(app.grid()->selectedPath(), app.file("short.wav"));
+        QCOMPARE(app.window->focusWidget(), page);
+        // Tab goes round in it, either way.
+        for (const Qt::Key key : {Qt::Key_Tab, Qt::Key_Backtab}) {
+            QSet<QWidget *> stops;
+            for (int i = 0; i < 40; ++i) {
+                type(app, key);
+                QWidget *at = app.window->focusWidget();
+                QVERIFY2(page->isAncestorOf(at), qPrintable(at->metaObject()->className() + at->accessibleName()));
+                QVERIFY(at->isVisible());
+                stops.insert(at);
+            }
+            // The theme that is chosen, the arrows lead on from there; four dots,
+            // and two buttons.
+            QCOMPARE(stops.size(), 1 + 4 + 2);
+        }
+    }
+
+    /// Each of the three ways leads out into the program, and what has been chosen
+    /// there is to be seen. Nothing chosen after all, and one is still here.
+    void firstStepsLeadToTheSounds()
+    {
+        App app(false, &Window::newcomer);
+        const auto page = [&app] { return app.find<Welcome>(); };
+        const auto gone = [&page] { return !page() || !page()->isVisible(); };
+        page()->go(Welcome::Sounds);
+        QCoreApplication::processEvents();
+        const auto answer = [](const std::function<void(QFileDialog *)> &how) {
+            QTimer::singleShot(150, qApp, [how] {
+                auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                how(dialog);
+                if (dialog->isVisible()) {
+                    dialog->reject(); // whatever comes, the test goes on
+                }
+            });
+        };
+        const auto take = [](QFileDialog *dialog, const QString &path) {
+            dialog->findChild<QLineEdit *>()->setText(path);
+            QMetaObject::invokeMethod(dialog, "accept");
+        };
+        for (const char *way : {"From the computer", "A whole folder"}) {
+            answer([](QFileDialog *dialog) { dialog->reject(); });
+            pressable(page(), QLatin1String(way))->click();
+            QVERIFY(!gone());
+        }
+
+        QTemporaryDir other;
+        writeWav(other.filePath(QStringLiteral("fresh.wav")), 300);
+        answer([&](QFileDialog *dialog) { take(dialog, other.filePath(QStringLiteral("fresh.wav"))); });
+        pressable(page(), QStringLiteral("From the computer"))->click();
+        QVERIFY(gone());
+        QVERIFY(app.grid()->isVisible());
+        QTRY_VERIFY(app.tile(app.file("fresh.wav")));
+
+        QTRY_VERIFY(!page());
+        Q_EMIT app.find<SettingsPage>()->welcomeRequested();
+        page()->go(Welcome::Sounds);
+        QCoreApplication::processEvents();
+        answer([&](QFileDialog *dialog) { take(dialog, other.path()); });
+        pressable(page(), QStringLiteral("A whole folder"))->click();
+        QVERIFY(gone());
+        QCOMPARE(app.settings.soundFolder(), other.path());
+        QCOMPARE(app.library.rootPath(), other.path());
+
+        QTRY_VERIFY(!page());
+        Q_EMIT app.find<SettingsPage>()->welcomeRequested();
+        page()->go(Welcome::Sounds);
+        QCoreApplication::processEvents();
+        pressable(page(), QStringLiteral("From the catalog"))->click();
+        QVERIFY(gone());
+        QVERIFY(app.find<CatalogPage>()->isVisible());
+
+        // From the tray as well one gets to see what one has asked for.
+        QTRY_VERIFY(!page());
+        Q_EMIT app.find<SettingsPage>()->welcomeRequested();
+        app.window->openPlace(Place::Settings);
+        QVERIFY(gone());
+        QVERIFY(app.find<SettingsPage>()->isVisible());
+    }
+
+    /// A sound dropped on the window is added from here as from anywhere. Until
+    /// there is one, none of the buttons says that this is the end.
+    void filesAreDroppedOnTheFirstSteps()
+    {
+        App app(false, [](App &a) { a.settings.setWelcomed(false); });
+        auto *page = app.find<Welcome>();
+        page->go(Welcome::Sounds);
+        QTest::qWait(250);
+        const auto calls = [page] {
+            QAbstractButton *done = pressable(page, QStringLiteral("Done"));
+            const QImage picture = done->grab().toImage();
+            return picture.pixelColor(QPoint(6, done->height() / 2) * picture.devicePixelRatio()) == Theme::now().accent;
+        };
+        QVERIFY(!calls());
+        QTemporaryDir other;
+        writeWav(other.filePath(QStringLiteral("fresh.wav")), 300);
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(other.filePath(QStringLiteral("fresh.wav")))});
+        QDragEnterEvent enter(QPointF(300, 300), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(app.window.get(), &enter);
+        QDropEvent drop(QPointF(300, 300), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(app.window.get(), &drop);
+        QTRY_COMPARE(app.library.sounds().size(), 1);
+        QVERIFY(calls());
+        QVERIFY(page->isVisible());
+        // What is said about it stands clear of the row at the foot.
+        auto *toast = app.find<Toast>();
+        QVERIFY(toast->message().contains(QStringLiteral("fresh")));
+        QVERIFY(toast->geometry().bottom() <= page->height() - Welcome::kFoot);
+        QVERIFY(toast->isVisible() && !toast->visibleRegion().isEmpty());
+    }
+
+    void lookIsChosenInTheFirstSteps()
+    {
+        App app(false, &Window::newcomer);
+        const auto restore = qScopeGuard(&plainLook);
+        auto *page = app.find<Welcome>();
+        const auto swatches = [&app] {
+            QList<QAbstractButton *> all;
+            for (QAbstractButton *b : app.window->findChildren<QAbstractButton *>()) {
+                if (b->accessibleName() == QStringLiteral("Mint") && b->width() == 64) {
+                    all << b;
+                }
+            }
+            return all;
+        };
+        QCOMPARE(swatches().size(), 2); // here and in the settings
+        // Something in the timeline, to be known by if it comes out.
+        app.grid()->setSelectedPath(app.file("long.wav"));
+        Q_EMIT app.grid()->selectionChanged(app.file("long.wav"));
+        QTRY_COMPARE(app.timeline()->durationMs(), 3000);
+        QTest::qWait(1300); // past the light that runs through the lamps
+        const QImage before = app.window->grab().toImage();
+        for (QAbstractButton *b : swatches()) {
+            if (page->isAncestorOf(b)) {
+                App::press(b, {32, 32});
+            }
+        }
+        QCOMPARE(Theme::currentId(), QStringLiteral("mint"));
+        QCOMPARE(app.settings.theme(), QStringLiteral("mint"));
+        QCOMPARE(app.find<SearchField>()->text(), QString());
+        // The new look comes in a wave. What moves is drawn over it, and the
+        // timeline underneath all of this used to come out on top. The wave is led
+        // through its way by hand: how fast this machine is has nothing to do with it.
+        QVariantAnimation *way = nullptr;
+        for (QWidget *w : app.window->centralWidget()->findChildren<QWidget *>(Qt::FindDirectChildrenOnly)) {
+            way = dynamic_cast<Blast *>(w) ? w->findChild<QVariantAnimation *>() : way;
+        }
+        QVERIFY(way);
+        way->start(); // it would by itself, with the first frame
+        way->pause();
+        std::vector<QImage> during;
+        const int length = way->duration();
+        for (int step = 0; step < 40; ++step) {
+            way->setCurrentTime(length * step / 40);
+            during.push_back(app.window->grab().toImage());
+        }
+        way->setCurrentTime(length);
+        QTest::qWait(100);
+        const QImage after = app.window->grab().toImage();
+        QVERIFY(before != after);
+        const QRect line(app.timeline()->mapTo(app.window.get(), QPoint(0, 0)), app.timeline()->size());
+        // Once the edge of the wave is past the place, it looks as it will at the end,
+        // though the wave is still on its way elsewhere.
+        QVERIFY(std::any_of(during.begin(), during.end(), [&](const QImage &moment) {
+            return moment != after && moment.copy(line) == after.copy(line);
+        }));
+        for (QAbstractButton *b : swatches()) {
+            QVERIFY(b->isChecked()); // both know of it
+        }
+    }
+
+    /// The first key is given and tried without leaving the place.
+    void firstKeyIsTriedOnTheSpot()
+    {
+        if (!qEnvironmentVariableIsSet("PIPECAST_HOTKEYD_SOCKET")) {
+            QSKIP("needs tests/with-private-pipewire.sh");
+        }
+        FakeKeyService keys;
+        App app(false, &Window::newcomer);
+        auto *page = app.find<Welcome>();
+        page->go(Welcome::Keys);
+        QTRY_VERIFY(pressable(page, QStringLiteral("Choose a key")));
+        type(app, Qt::Key_Return); // it is what says "press me"
+        auto *prompt = app.find<KeyPrompt>();
+        QVERIFY(prompt->isAsking());
+        QWidget *top = app.window->childAt(app.window->rect().center());
+        QVERIFY(top == prompt || prompt->isAncestorOf(top)); // above the page, not under it
+        QTRY_VERIFY(keys.heard.contains(QStringLiteral("LEARN")));
+        keys.say("LEARNED 82 0");
+        QTRY_COMPARE(app.settings.hotkeyBindings().value(QStringLiteral("stop-all")), QStringLiteral("82"));
+        QVERIFY(says(page, QStringLiteral("Press Num 0, in any window")));
+        QVERIFY(!says(page, QStringLiteral("It works")));
+        QTRY_VERIFY(prompt->isOver() && !prompt->isVisible());
+
+        app.player()->play(app.file("long.wav"));
+        QVERIFY(app.player()->isPlaying());
+        keys.say("DOWN 82 0 1");
+        QTRY_VERIFY(says(page, QStringLiteral("It works")));
+        QVERIFY(!app.player()->isPlaying()); // and it really does
+        type(app, Qt::Key_Return);
+        QCOMPARE(page->step(), Welcome::Sounds); // nothing more to be done there
+
+        // Another key has not been tried yet.
+        page->go(Welcome::Keys);
+        app.settings.bindKey(QStringLiteral("stop-all"), QStringLiteral("79"));
+        QVERIFY(says(page, QStringLiteral("Press Num 1, in any window")));
+    }
+
+    /// The service that reads the keyboard is switched on by a button; it used to
+    /// take a terminal and the folder the program had been built in.
+    void keyServiceIsSwitchedOnByAButton()
+    {
+        if (!qEnvironmentVariableIsSet("PIPECAST_HOTKEYD_SOCKET")) {
+            QSKIP("needs tests/with-private-pipewire.sh");
+        }
+        QLocalServer::removeServer(qEnvironmentVariable("PIPECAST_HOTKEYD_SOCKET"));
+        QTemporaryDir dir;
+        const QByteArray at = dir.path().toUtf8();
+        const QString script = dir.filePath(QStringLiteral("share/scripts/install-hotkeyd.sh"));
+        FakeRelease::put(script, "#!/bin/bash\necho x >> " + at + "/ran\n"
+                                 "[ $(wc -l < " + at + "/ran) = 1 ] && { printf '\\033[1;31m==>\\033[0m Root is needed\\n' >&2; exit 1; }\n"
+                                 "echo done\n");
+        FakeRelease::put(dir.filePath(QStringLiteral("share/bin/pipecast-hotkeyd")), "#!/bin/sh\n");
+        // The first time the window with the password is closed.
+        FakeRelease::put(dir.filePath(QStringLiteral("tools/pkexec")),
+                         "#!/bin/bash\necho \"$*\" >> " + at + "/asked\n[ $(wc -l < " + at + "/asked) = 1 ] && exit 126\nexec \"$@\"\n");
+        const QByteArray path = qgetenv("PATH");
+        const QByteArray installer = qgetenv("PIPECAST_HOTKEYD_INSTALLER");
+        const auto restore = qScopeGuard([&] {
+            qputenv("PATH", path);
+            qputenv("PIPECAST_HOTKEYD_INSTALLER", installer);
+        });
+        qputenv("PATH", at + "/tools:" + path);
+        qputenv("PIPECAST_HOTKEYD_INSTALLER", script.toUtf8());
+
+        App app(false, &Window::newcomer);
+        auto *page = app.find<Welcome>();
+        page->go(Welcome::Keys);
+        QCoreApplication::processEvents();
+        QVERIFY(says(page, QStringLiteral("The keys need a small service")));
+        QAbstractButton *button = pressable(page, QStringLiteral("Switch on"));
+        QVERIFY(button);
+        button->click();
+        QVERIFY(says(page, QStringLiteral("Waiting for the password")));
+        QVERIFY(!button->isEnabled());
+        QTRY_VERIFY(says(page, QStringLiteral("Without the password nothing has been changed")));
+        QTRY_VERIFY(button->isEnabled());
+        QCOMPARE(button->text(), QStringLiteral("Once more"));
+        type(app, Qt::Key_Return);
+        QTRY_VERIFY(says(page, QStringLiteral("It did not work: Root is needed"))); // without the colours of a terminal
+        button->click();
+        QTRY_VERIFY(says(page, QStringLiteral("Starting the key service")));
+        FakeKeyService keys;
+        QTRY_VERIFY_WITH_TIMEOUT(pressable(page, QStringLiteral("Choose a key")), 6000);
+        QFile asked(dir.filePath(QStringLiteral("asked")));
+        QVERIFY(asked.open(QIODevice::ReadOnly));
+        const QByteArray line = "bash " + script.toUtf8() + '\n';
+        QCOMPARE(asked.readAll(), line + line + line);
+
+        // The settings have the same button, and in a window of its own.
+        keys.server.close();
+        keys.client->disconnectFromServer();
+        QLocalServer::removeServer(qEnvironmentVariable("PIPECAST_HOTKEYD_SOCKET"));
+        auto *settings = app.find<SettingsPage>();
+        app.window->openPlace(Place::Settings);
+        settings->openSection(SettingsPage::Keys);
+        QTRY_VERIFY(pressable(settings, QStringLiteral("Switch on")));
+        QVERIFY(says(settings, QStringLiteral("The keys need a small service")));
+        // Where there is nothing to install it with, there is no button.
+        qputenv("PIPECAST_HOTKEYD_INSTALLER", at + "/nowhere");
+        settings->refresh();
+        QVERIFY(!pressable(settings, QStringLiteral("Switch on")));
+        QVERIFY(says(settings, HotkeyClient::installCommand()));
+    }
+
+    /// Nothing about it while there is nowhere to go; one press if there is one
+    /// place, and a choice if there are more.
+    void thanksGoWhereTheyAreTold()
+    {
+        const auto restore = qScopeGuard([usual = Support::places()] { Support::places() = usual; });
+        Support::places().clear();
+        const auto button = [](App &app) {
+            app.window->openPlace(Place::Settings);
+            app.find<SettingsPage>()->openSection(SettingsPage::Program);
+            QCoreApplication::processEvents();
+            return pressable(app.find<SettingsPage>(), QStringLiteral("Support"));
+        };
+        {
+            App app;
+            QVERIFY(!button(app));
+        }
+        Opened opened;
+        QDesktopServices::setUrlHandler(QStringLiteral("https"), &opened, "open");
+        const auto handler = qScopeGuard([] { QDesktopServices::unsetUrlHandler(QStringLiteral("https")); });
+        Support::places() = {{QStringLiteral("One"), QUrl(QStringLiteral("https://example.org/one"))}};
+        {
+            App app;
+            QVERIFY(button(app));
+            button(app)->click();
+            QCOMPARE(opened.urls, QList<QUrl>({QUrl(QStringLiteral("https://example.org/one"))}));
+        }
+        Support::places().append({QStringLiteral("Two"), QUrl(QStringLiteral("https://example.org/two"))});
+        App app;
+        QAbstractButton *support = button(app);
+        App::chooseFromMenu(QStringLiteral("Two"));
+        support->click();
+        QCOMPARE(opened.urls.last(), QUrl(QStringLiteral("https://example.org/two")));
+        QCOMPARE(opened.urls.size(), 2);
     }
 };
 

@@ -1,6 +1,6 @@
 pkgbase = pipecast
 	pkgdesc = Soundboard and system audio relay for PipeWire
-	pkgver = 1.0.1
+	pkgver = 1.1.0
 	pkgrel = 1
 	url = https://github.com/Lukider228/pipecast
 	install = pipecast.install
@@ -28,7 +28,7 @@ pkgbase = pipecast
 	depends = ttf-fira-sans
 	optdepends = espeak-ng: speech, a robot in many languages
 	optdepends = easyeffects: noise suppression for your own voice
-	source = pipecast-1.0.1.tar.gz::https://github.com/Lukider228/pipecast/archive/refs/tags/v1.0.1.tar.gz
-	sha256sums = f151d200949d565cb34f64f3c5f714b8d63b7d05ecccca9e0291ab2234eed4b5
+	source = pipecast-1.1.0.tar.gz::https://github.com/Lukider228/pipecast/archive/refs/tags/v1.1.0.tar.gz
+	sha256sums = SKIP
 
 pkgname = pipecast

@@ -8,10 +8,14 @@
 #include "audio/WaveCache.h"
 #include "input/KeyNames.h"
 #include "ui/AirPage.h"
+#include "ui/Controls.h"
 #include "ui/Equalizer.h"
+#include "ui/Frames.h"
 #include "ui/PlayerBar.h"
+#include "ui/Welcome.h"
 
 #include <QElapsedTimer>
+#include <QLabel>
 #include <QProcess>
 #include <QScopeGuard>
 
@@ -643,6 +647,201 @@ private Q_SLOTS:
         QTRY_VERIFY(app.find<WaveCache>()->get(app.file("mine.wav")));
         QTest::qWait(50);
         QCOMPARE(app.library.find(app.file("mine.wav"))->gain(), 0.7f);
+    }
+
+    /// Whether this node is there, in the PipeWire of the tests.
+    static bool isThere(const App &app, const char *node) { return app.graph.findNode(QLatin1String(node)) != 0; }
+
+    /// The microphone of the first steps is the real one at every moment: how far
+    /// its way is open, whose voice lights the lamps, and who is listening.
+    void firstStepsShowTheMicrophoneAsItIs()
+    {
+        NEEDS_SOUND;
+        const auto restore = qScopeGuard([] { putMicrophones({}); });
+        putMicrophones({QStringLiteral("alsa.usb\tHeadset"), QStringLiteral("alsa.pci\tBuilt in")});
+        App app(true, [](App &a) { a.settings.setWelcomed(false); });
+        auto *page = app.find<Welcome>();
+        auto *lamps = page->findChild<Equalizer *>();
+        const auto says = [page](const char *text) {
+            const QList<QLabel *> all = page->findChildren<QLabel *>();
+            return std::any_of(all.begin(), all.end(), [&](QLabel *l) { return l->isVisible() && l->text() == QLatin1String(text); });
+        };
+        const auto lit = [lamps] {
+            float most = 0;
+            for (int i = 0; i < lamps->columns(); ++i) {
+                most = std::max(most, lamps->levelOf(i));
+            }
+            return most;
+        };
+        page->go(Welcome::Microphone);
+        QTRY_VERIFY(says("Such a microphone has to be set up once"));
+        QTRY_COMPARE(lit(), 0.0f); // the run of light at the beginning is over
+        QVERIFY(!isThere(app, "pipecast_lamps")); // there is nothing to listen to
+
+        // An ordinary one is there too, it comes first in the system, and it is
+        // silent: whoever listens to the wrong one hears nothing.
+        QProcess ordinary;
+        ordinary.start(QStringLiteral("pw-loopback"),
+                       {QStringLiteral("--capture-props={ target.object = test_headphones stream.capture.sink = true }"),
+                        QStringLiteral("--playback-props={ node.name = alsa.usb media.class = Audio/Source "
+                                       "priority.session = 3000 }")});
+        const auto unplug = qScopeGuard([&ordinary] { FakeMicrophone::end(ordinary); });
+        QTRY_VERIFY(isThere(app, "alsa.usb"));
+        FakeMicrophone microphone;
+        microphone.plugIn();
+        QTRY_COMPARE(app.mic.lastStatus(), VirtualMic::Status::NoPassthrough);
+        QTRY_VERIFY(isThere(app, "pipecast_lamps"));
+        const QString voice = app.file("voice.wav");
+        writeWav(voice, 6000, tone(997, 0.4));
+        microphone.speak(voice);
+        QTRY_VERIFY(says("Now choose it as the microphone in Discord or in a game"));
+        QTest::qWait(1500); // past the run of light
+        QVERIFY2(lit() > 0.3f, qPrintable(QString::number(lit())));
+        // Our own lamps are nobody who listens.
+        QVERIFY(app.mic.listeners().isEmpty());
+
+        microphone.listen(QStringLiteral("Discord"));
+        QTRY_VERIFY(says("Everything is in its place"));
+        QVERIFY(says("Discord is listening to it already"));
+        QCOMPARE(app.mic.listeners(), QStringList(QStringLiteral("Discord")));
+        FakeMicrophone::end(microphone.listener);
+        QTRY_VERIFY(app.mic.listeners().isEmpty());
+        // The engine inside most voice chats does not say whose it is.
+        microphone.listen(QStringLiteral("WEBRTC VoiceEngine"));
+        QTRY_COMPARE(app.mic.listeners(), QStringList(QStringLiteral("a voice chat")));
+
+        FakeMicrophone::end(microphone.voice);
+        QTRY_COMPARE_WITH_TIMEOUT(lit(), 0.0f, 4000); // silence is dark
+
+        // It is listened to while it is looked at, and only then.
+        const auto listensOnlyHere = [&](const std::function<void()> &away, const std::function<void()> &back) {
+            away();
+            QTRY_VERIFY(!isThere(app, "pipecast_lamps"));
+            back();
+            QTRY_VERIFY(isThere(app, "pipecast_lamps"));
+        };
+        listensOnlyHere([&] { page->go(Welcome::Keys); }, [&] { page->go(Welcome::Microphone); });
+        listensOnlyHere([&] { app.window->hide(); }, [&] { app.window->show(); });
+        listensOnlyHere([&] { app.window->resize(500, 460); }, [&] { app.window->resize(880, 700); });
+        app.window->openPlace(Place::Sounds);
+        QTRY_VERIFY(!isThere(app, "pipecast_lamps"));
+        QTRY_VERIFY(Frames::pace().isResting()); // and nothing goes on behind the back
+    }
+
+    /// Another microphone is plugged in while one is choosing: it is there to be
+    /// chosen, without a word about looking again.
+    void pluggedInMicrophoneAppears()
+    {
+        NEEDS_SOUND;
+        const auto restore = qScopeGuard([] { putMicrophones({}); });
+        putMicrophones({});
+        App app(true, [](App &a) { a.settings.setWelcomed(false); });
+        auto *page = app.find<Welcome>();
+        page->go(Welcome::Microphone);
+        auto *source = page->findChild<Choice *>();
+        QAbstractButton *put = nullptr;
+        for (QAbstractButton *b : page->findChildren<QAbstractButton *>()) {
+            put = b->text() == QStringLiteral("Set it up") ? b : put;
+        }
+        QTRY_VERIFY(app.mic.lastStatus() == VirtualMic::Status::Missing);
+        QVERIFY(!source->isVisible() && put && !put->isEnabled()); // out of nothing it is not made
+        QTest::keyClick(page, Qt::Key_Return); // and one is not stuck at it
+        QCOMPARE(page->step(), Welcome::Keys);
+        page->go(Welcome::Microphone);
+        putMicrophones({QStringLiteral("alsa.usb\tHeadset")});
+        QProcess device;
+        device.start(QStringLiteral("pw-loopback"),
+                     {QStringLiteral("--playback-props={ node.name = alsa.usb media.class = Audio/Source }")});
+        QTRY_VERIFY(source->isVisible());
+        QCOMPARE(source->currentText(), QStringLiteral("Headset"));
+        QVERIFY(put->isEnabled());
+        putMicrophones({});
+        FakeMicrophone::end(device);
+        QTRY_VERIFY(!source->isVisible());
+    }
+
+    /// Our own script puts the microphone in place, in a home of the tests, and a
+    /// stand-in for systemd brings it up.
+    void microphoneIsSetUpByAButton()
+    {
+        NEEDS_SOUND;
+        const auto restore = qScopeGuard([path = qgetenv("PATH")] {
+            qputenv("PATH", path);
+            putMicrophones({});
+        });
+        putMicrophones({QStringLiteral("alsa.usb\tHeadset"), QStringLiteral("alsa.pci\tBuilt in")});
+        QTemporaryDir tools;
+        const QByteArray at = tools.path().toUtf8();
+        FakeRelease::put(tools.filePath(QStringLiteral("systemctl")),
+                         "#!/bin/bash\necho \"$*\" >> " + at + "/asked\n[ -e " + at + "/works ] || { echo 'No bus here' >&2; exit 1; }\n"
+                         "case \"$*\" in *'enable --now'*) touch " + at + "/up;; *is-active*) exit 3;; esac\n");
+        // As the real one, it lists the new microphone once the service is up.
+        FakeRelease::put(tools.filePath(QStringLiteral("pactl")),
+                         "#!/bin/bash\n[ \"$*\" = 'list short sources' ] && { [ -e " + at + "/up ] && printf '9\\tpipecast_mic\\n'; exit 0; }\n"
+                         "exec \"$XDG_RUNTIME_DIR/bin/pactl\" \"$@\"\n");
+        qputenv("PATH", at + ":" + qgetenv("PATH"));
+
+        App app(true, [](App &a) { a.settings.setWelcomed(false); });
+        auto *page = app.find<Welcome>();
+        page->go(Welcome::Microphone);
+        const auto said = [page] {
+            QStringList all;
+            for (QLabel *l : page->findChildren<QLabel *>()) {
+                if (l->isVisible()) {
+                    all << l->text();
+                }
+            }
+            return all;
+        };
+        const auto press = [page](const char *text) {
+            for (QAbstractButton *b : page->findChildren<QAbstractButton *>()) {
+                if (b->text() == QLatin1String(text) && b->isVisible() && b->isEnabled()) {
+                    b->click();
+                    return true;
+                }
+            }
+            return false;
+        };
+        auto *source = page->findChild<Choice *>();
+        QCOMPARE(source->currentText(), QStringLiteral("Headset")); // the system's own choice
+        source->setCurrentIndex(1);
+        Q_EMIT source->activated(1);
+        QVERIFY(VirtualMic::configuredSource().isEmpty()); // only the button does anything
+        QTRY_VERIFY(app.mic.lastStatus() == VirtualMic::Status::Missing);
+        QVERIFY(press("Set it up"));
+        QVERIFY(said().contains(QStringLiteral("Setting up the microphone")));
+        QVERIFY(!press("Set it up")); // once is enough
+        QTRY_VERIFY(said().contains(QStringLiteral("It did not work: No bus here")));
+
+        QFile works(tools.filePath(QStringLiteral("works")));
+        QVERIFY(works.open(QIODevice::WriteOnly));
+        works.close();
+        QVERIFY(press("Once more"));
+        QTRY_VERIFY(QFile::exists(tools.filePath(QStringLiteral("up"))));
+        // The bridge may connect the voice at once: this is not the start of a session.
+        QVERIFY(QFile::exists(QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)
+                              + QStringLiteral("/pipecast-bridge-now")));
+        FakeMicrophone microphone;
+        microphone.plugIn();
+        QTRY_VERIFY(said().contains(QStringLiteral("Connecting the voice")));
+        const QString voice = app.file("voice.wav");
+        writeWav(voice, 20000, tone(997, 0.4));
+        microphone.speak(voice);
+        QTRY_VERIFY(said().contains(QStringLiteral("Now choose it as the microphone in Discord or in a game")));
+        QTRY_VERIFY_WITH_TIMEOUT(!app.mic.isInstalling(), 9000);
+        QCOMPARE(VirtualMic::configuredSource(), QStringLiteral("alsa.pci"));
+        for (const char *file : {"systemd/user/pipecast-virtualmic.service", "systemd/user/pipecast-micbridge.service"}) {
+            QVERIFY2(QFile::exists(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+                                   + QLatin1Char('/') + QLatin1String(file)), file);
+        }
+
+        // Another source, with everything in place: at once, and the bridge anew.
+        source->setCurrentIndex(0);
+        Q_EMIT source->activated(0);
+        QCOMPARE(VirtualMic::configuredSource(), QStringLiteral("alsa.usb"));
+        QFile asked(tools.filePath(QStringLiteral("asked")));
+        QVERIFY(asked.open(QIODevice::ReadOnly));
+        QVERIFY(asked.readAll().endsWith("--user restart pipecast-micbridge\n"));
     }
 };
 

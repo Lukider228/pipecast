@@ -17,6 +17,8 @@ enum KeyMods {
 /// The id of a "play this particular sound" action: "sound:/path/to/file".
 /// General actions ("stop-all" and the rest) live without a prefix.
 inline constexpr const char *kSoundActionPrefix = "sound:";
+/// The action that silences everything.
+inline constexpr const char *kStopAllAction = "stop-all";
 
 /// Is this a key from the numeric keypad?
 ///
@@ -32,6 +34,8 @@ QString keyName(int code);
 
 /// The full name of a combination: "Ctrl + Num 0".
 QString comboName(int code, int mods);
+/// The same for one as it is kept in the settings. Empty if it is none.
+QString comboText(const QString &combo);
 
 /// The string kept in the settings, for example "ctrl+82". Parsed back by
 /// parseCombo(). The format is deliberately simple and human-readable:

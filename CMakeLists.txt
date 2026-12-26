@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(pipecast
-    VERSION 1.0.1
+    VERSION 1.1.0
     DESCRIPTION "Soundboard and system audio relay for PipeWire"
     LANGUAGES CXX
 )
@@ -60,6 +60,7 @@ set(PIPECAST_SOURCES
     src/audio/BroadcastMixer.cpp
     src/audio/BroadcastRouter.cpp
     src/audio/LoudnessMeter.cpp
+    src/audio/MicListener.cpp
     src/audio/PipeWireGraph.cpp
     src/audio/Spectrum.cpp
     src/audio/Speech.cpp
@@ -78,6 +79,7 @@ set(PIPECAST_SOURCES
     src/net/Updater.cpp
 
     src/input/HotkeyClient.cpp
+    src/input/KeyService.cpp
     src/input/KeyNames.cpp
 
     src/playback/Player.cpp
@@ -99,6 +101,7 @@ set(PIPECAST_SOURCES
     src/ui/PageStack.cpp
     src/ui/PlayerBar.cpp
     src/ui/SearchField.cpp
+    src/ui/SettingRow.cpp
     src/ui/SettingsPage.cpp
     src/ui/Sidebar.cpp
     src/ui/SoundGrid.cpp
@@ -106,9 +109,11 @@ set(PIPECAST_SOURCES
     src/ui/SoundTile.cpp
     src/ui/SpeechPage.cpp
     src/ui/Theme.cpp
+    src/ui/ThemeRow.cpp
     src/ui/Timeline.cpp
     src/ui/TrayIcon.cpp
     src/ui/VoiceWay.cpp
+    src/ui/Welcome.cpp
 )
 add_executable(pipecast src/main.cpp ${PIPECAST_SOURCES})
 

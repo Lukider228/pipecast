@@ -93,6 +93,63 @@ inline std::function<double(double)> tone(double hertz, double amplitude)
     return [=](double t) { return amplitude * std::sin(2 * M_PI * hertz * t); };
 }
 
+/// Which real microphones there are, as far as `pactl` knows in the tests.
+inline void putMicrophones(const QStringList &lines)
+{
+    QFile file(QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + QStringLiteral("/microphones"));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(lines.join(QLatin1Char('\n')).toUtf8() + (lines.isEmpty() ? "" : "\n"));
+}
+
+/// The virtual microphone as the real services make it, in the PipeWire of the tests:
+/// the device, the voice that goes into it, and somebody who listens.
+struct FakeMicrophone {
+    QProcess device;
+    QProcess voice;
+    QProcess listener;
+
+    void plugIn()
+    {
+        device.start(QStringLiteral("pw-loopback"),
+                     {QStringLiteral("--capture-props={ node.name = pipecast_vmic_in target.object = pipecast_mic_sink "
+                                     "stream.capture.sink = true node.passive = true }"),
+                      QStringLiteral("--playback-props={ node.name = pipecast_mic media.class = Audio/Source "
+                                     "node.description = \"Pipecast Microphone\" audio.position = [ FL FR ] }")});
+        QVERIFY(device.waitForStarted());
+    }
+    void speak(const QString &wav)
+    {
+        voice.start(QStringLiteral("pw-play"),
+                    {QStringLiteral("--target"), QStringLiteral("pipecast_mic_sink"), QStringLiteral("-P"),
+                     QStringLiteral("{ node.name = pipecast_passthru_out }"), wav});
+        QVERIFY(voice.waitForStarted());
+    }
+    void listen(const QString &name)
+    {
+        listener.start(QStringLiteral("pw-record"),
+                       {QStringLiteral("--target"), QStringLiteral("pipecast_mic"), QStringLiteral("-P"),
+                        QStringLiteral("{ application.name = \"%1\" node.name = \"%1\" }").arg(name),
+                        QStringLiteral("/dev/null")});
+        QVERIFY(listener.waitForStarted());
+    }
+    static void end(QProcess &process)
+    {
+        process.terminate();
+        if (!process.waitForFinished(2000)) {
+            process.kill();
+            process.waitForFinished(1000);
+        }
+    }
+    ~FakeMicrophone()
+    {
+        for (QProcess *process : {&listener, &voice, &device}) {
+            if (process->state() != QProcess::NotRunning) {
+                end(*process);
+            }
+        }
+    }
+};
+
 /// Stands in for pipecast-hotkeyd: speaks its protocol, reads no keyboard.
 struct FakeKeyService {
     QLocalServer  server;
@@ -346,6 +403,7 @@ struct App {
         settings.setLevelNewSounds(false);
         settings.setSoundView(QStringLiteral("tiles"));
         settings.setLastCategory(SoundLibrary::rootCategoryLabel());
+        settings.setWelcomed(true); // the first steps would cover everything
         if (prepare) {
             prepare(*this);
         } else {

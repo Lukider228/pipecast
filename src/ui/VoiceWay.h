@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio/VirtualMic.h"
+#include "ui/Motion.h"
 
 #include <QWidget>
 
@@ -17,13 +18,20 @@ public:
 
     void setSource(const QString &name);
     void setStatus(VirtualMic::Status status);
+    /// Who has taken it for a microphone, by name.
+    void setListeners(const QStringList &names);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
 
 private:
     QString            m_source;
+    QStringList        m_listeners;
     VirtualMic::Status m_status = VirtualMic::Status::Unknown;
+    /// How far each part of the way is open. It is seen to open.
+    Motion m_voice{this, 420};
+    Motion m_sound{this, 420};
+    Motion m_heard{this, 260};
 };
 
 } // namespace sp

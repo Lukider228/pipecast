@@ -32,6 +32,15 @@ int text(QPainter &painter, const QRect &rect, const QString &text, const QFont 
 /// right edge.
 int keyCap(QPainter &painter, int right, int top, const QString &key, const QColor &color);
 int keyCapWidth(const QString &key);
+/// A key one could press with a finger. `down`: how far it has gone, 0…1. A lit one
+/// has just been pressed.
+void bigKey(QPainter &painter, const QRectF &key, const QString &caption, qreal down, qreal lit,
+            const QColor &edge, const QColor &ink);
+/// As wide as its name needs, and no wider than `room`.
+int bigKeyWidth(const QString &caption, int room);
+/// The way from one thing to the next. While it is closed there is a cross on it;
+/// as it opens, 0…1, an arrow grows out of the place where that was.
+void way(QPainter &painter, qreal from, qreal to, qreal y, qreal open);
 /// "Num 3" → "3": on a tile the digit is what the eye is looking for.
 QString shortKey(const QString &key);
 } // namespace Draw

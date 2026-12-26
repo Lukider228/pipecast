@@ -147,6 +147,8 @@ if pactl list short sources 2>/dev/null | awk '{print $2}' | grep -qx pipecast_m
 fi
 
 info "Starting the services (PipeWire is left alone)"
+# The bridge need not wait as it does at the start of a session, see there.
+touch "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/pipecast-bridge-now" 2>/dev/null || true
 systemctl --user enable --now "${SERVICES[@]}"
 
 # --- checking --------------------------------------------------------------

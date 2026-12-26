@@ -9,6 +9,8 @@
 #include "audio/WaveCache.h"
 #include "core/Search.h"
 #include "core/SingleInstance.h"
+#include "core/Support.h"
+#include "input/HotkeyClient.h"
 #include "input/KeyNames.h"
 #include "net/SoundCatalog.h"
 #include "net/UpdateChecker.h"
@@ -17,6 +19,8 @@
 #include <KConfigGroup>
 #include <KSharedConfig>
 
+#include <QDateTime>
+#include <QElapsedTimer>
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -65,6 +69,33 @@ private Q_SLOTS:
         QCOMPARE(newest.captured(1), version);
         QVERIFY(contentsOf("packaging/aur/pipecast/PKGBUILD").contains(QStringLiteral("\npkgver=%1\n").arg(version)));
         QVERIFY(contentsOf("packaging/aur/pipecast/.SRCINFO").contains(QStringLiteral("pkgver = %1\n").arg(version)));
+    }
+
+    /// Money sent to a page that is not his any more would be gone, and nobody would
+    /// find out: the places are the same wherever they are named.
+    void thanksGoToTheSamePlaceFromEverywhere()
+    {
+        QVERIFY(!Support::places().isEmpty());
+        QStringList known;
+        for (const Support::Place &place : std::as_const(Support::places())) {
+            QVERIFY2(place.url.isValid() && place.url.scheme() == QStringLiteral("https"), qPrintable(place.name));
+            known << place.url.toString();
+        }
+        const QString github = contentsOf(".github/FUNDING.yml");
+        const QString card = contentsOf("data/io.github.pipecast.metainfo.xml");
+        for (const Support::Place &place : std::as_const(Support::places())) {
+            const QString link = QStringLiteral("[%1](%2)").arg(place.name, place.url.toString());
+            QVERIFY2(contentsOf("README.md").contains(link), qPrintable(link));
+            QVERIFY2(contentsOf("README.ru.md").contains(link), qPrintable(link));
+            QVERIFY(github.contains(QLatin1Char('"') + place.url.toString() + QLatin1Char('"')));
+        }
+        // And no other one is named there.
+        static const QRegularExpression address(QStringLiteral("\"(https://[^\"]+)\""));
+        for (const QRegularExpressionMatch &match : address.globalMatch(github)) {
+            QVERIFY2(known.contains(match.captured(1)), qPrintable(match.captured(1)));
+        }
+        static const QRegularExpression donation(QStringLiteral("<url type=\"donation\">([^<]+)</url>"));
+        QCOMPARE(donation.match(card).captured(1), known.first());
     }
 
     /// Everything is translated, and the user is addressed as one addresses
@@ -726,6 +757,125 @@ private Q_SLOTS:
             QVERIFY(lives());
         }
         QTRY_VERIFY(!lives()); // nor does it go on without the program
+    }
+
+    /// The first steps are for whoever has never seen the program. Those who had it
+    /// before there were any are left alone, and whoever is interrupted in the
+    /// middle of them is not taken for somebody who has been through.
+    void newcomerIsKnownByNoSettings()
+    {
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+        const QString file = dir + QStringLiteral("/pipecastrc");
+        // Plasma puts its own settings into those of every program, and into the
+        // very group ours are in. Nobody was ever new to it.
+        const QString globals = dir + QStringLiteral("/kdeglobals");
+        QTest::qWait(400); // whatever the tests before this one have left to be written
+        const QString keep[] = {file + QStringLiteral(".keep"), globals + QStringLiteral(".keep")};
+        QFile::rename(file, keep[0]);
+        QFile::rename(globals, keep[1]);
+        const auto restore = qScopeGuard([&] {
+            QFile::remove(file);
+            QFile::remove(globals);
+            QFile::rename(keep[0], file);
+            QFile::rename(keep[1], globals);
+        });
+        FakeRelease::put(globals, "[General]\nColorScheme=BreezeDark\nfont=Noto Sans,10\n");
+        {
+            Settings settings;
+            QVERIFY(!KConfigGroup(KSharedConfig::openConfig(QStringLiteral("pipecastrc")), QStringLiteral("General")).keyList().isEmpty());
+            QVERIFY(!settings.isWelcomed());
+            settings.setWelcomed(false); // it has begun
+            settings.setTheme(QStringLiteral("mint"));
+        }
+        QVERIFY(QFile::exists(file));
+        {
+            Settings settings;
+            QVERIFY(!settings.isWelcomed()); // and was interrupted
+            settings.setWelcomed(true);
+        }
+        QVERIFY(Settings().isWelcomed());
+        FakeRelease::put(file, "[General]\nTheme=mint\n"); // as every version before this one left it
+        QVERIFY(Settings().isWelcomed());
+    }
+
+    /// The bridge waits thirteen seconds at the start of a session, for the sake of
+    /// EasyEffects. Somebody who has just pressed the button does not have to.
+    void bridgeDoesNotKeepOneWaiting()
+    {
+        // Three of them at once, each in a session of its own.
+        struct Bridge {
+            QTemporaryDir dir;
+            QProcess      process;
+            QElapsedTimer clock;
+        } bridges[3];
+        for (int i = 0; i < 3; ++i) {
+            Bridge &b = bridges[i];
+            const auto put = [&b](const char *name, const QByteArray &content) { FakeRelease::put(b.dir.filePath(QLatin1String(name)), content); };
+            put("bin/pactl", "#!/bin/sh\nprintf '1\\talsa.usb\\tX\\n'\n");
+            put("bin/pw-loopback", "#!/bin/sh\necho connected\n");
+            put("config/pipecast/micsource", "alsa.usb\n");
+            const QString note = b.dir.filePath(QStringLiteral("pipecast-bridge-now"));
+            if (i > 0) {
+                put("pipecast-bridge-now", "");
+            }
+            if (i == 2) { // left behind by somebody long ago
+                QFile old(note);
+                QVERIFY(old.open(QIODevice::ReadWrite));
+                QVERIFY(old.setFileTime(QDateTime::currentDateTime().addSecs(-600), QFileDevice::FileModificationTime));
+            }
+            QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+            env.insert(QStringLiteral("PATH"), b.dir.filePath(QStringLiteral("bin")) + QLatin1Char(':') + env.value(QStringLiteral("PATH")));
+            env.insert(QStringLiteral("XDG_CONFIG_HOME"), b.dir.filePath(QStringLiteral("config")));
+            env.insert(QStringLiteral("XDG_RUNTIME_DIR"), b.dir.path());
+            env.insert(QStringLiteral("PIPECAST_BRIDGE_DELAY"), QStringLiteral("3"));
+            b.process.setProcessEnvironment(env);
+            b.process.setProcessChannelMode(QProcess::MergedChannels);
+        }
+        for (Bridge &b : bridges) {
+            b.clock.start();
+            b.process.start(QStringLiteral("bash"), {QStringLiteral(PIPECAST_SOURCE "/systemd/pipecast-micbridge")});
+        }
+        qint64 took[3] = {};
+        QTRY_VERIFY_WITH_TIMEOUT([&] {
+            bool all = true;
+            for (int i = 0; i < 3; ++i) {
+                if (took[i] == 0 && bridges[i].process.state() == QProcess::NotRunning) {
+                    took[i] = bridges[i].clock.elapsed();
+                }
+                all = all && took[i] > 0;
+            }
+            return all;
+        }(), 15000);
+        for (Bridge &b : bridges) {
+            const QByteArray said = b.process.readAll();
+            QVERIFY2(said.endsWith("connected\n"), said.constData());
+            QVERIFY(!QFile::exists(b.dir.filePath(QStringLiteral("pipecast-bridge-now")))); // good for one time
+        }
+        QVERIFY2(took[1] < 2500, qPrintable(QString::number(took[1])));
+        QVERIFY(took[0] > 6000 && took[2] > 6000); // three seconds, and steady for five
+    }
+
+    /// Everything the service of the keys is made of comes along with the program.
+    /// It used to be nowhere but in the source.
+    void installedCopyBringsTheKeyService()
+    {
+        const QString script = contentsOf("scripts/install.sh");
+        for (const char *file : {"/bin/pipecast-hotkeyd\"", "/scripts/install-hotkeyd.sh\"", "/systemd/pipecast-hotkeyd.service\""}) {
+            QVERIFY2(script.contains(QStringLiteral("\"$DATA_DIR") + QLatin1String(file)), file);
+        }
+        // And it is found by whoever is to put it in its place.
+        QTemporaryDir dir;
+        const QByteArray before = qgetenv("PIPECAST_HOTKEYD_INSTALLER");
+        const auto restore = qScopeGuard([&before] { qputenv("PIPECAST_HOTKEYD_INSTALLER", before); });
+        const QString installer = dir.filePath(QStringLiteral("scripts/install-hotkeyd.sh"));
+        qputenv("PIPECAST_HOTKEYD_INSTALLER", installer.toUtf8());
+        QVERIFY(HotkeyClient::installScript().isEmpty());
+        FakeRelease::put(installer, "#!/bin/sh\n");
+        QVERIFY(HotkeyClient::installScript().isEmpty()); // there is nothing for it to install
+        QCOMPARE(HotkeyClient::installCommand(), QStringLiteral("sudo ./scripts/install-hotkeyd.sh"));
+        FakeRelease::put(dir.filePath(QStringLiteral("bin/pipecast-hotkeyd")), "#!/bin/sh\n");
+        QCOMPARE(HotkeyClient::installScript(), QFileInfo(installer).canonicalFilePath());
+        QCOMPARE(HotkeyClient::installCommand(), QStringLiteral("sudo ") + QFileInfo(installer).canonicalFilePath());
     }
 };
 

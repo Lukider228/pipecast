@@ -6,6 +6,7 @@
 #include <QString>
 #include <QWidget>
 
+#include <functional>
 #include <vector>
 
 class QVariantAnimation;
@@ -34,6 +35,9 @@ public:
     void rest();
     /// What to say over the dark lamps.
     void setHint(const QString &text);
+    /// The colour it stands on, if not the one of the window: it shows at the
+    /// corners. Taken anew with every theme.
+    void setBehind(const std::function<QColor()> &colour) { m_behind = colour; }
 
     QSize minimumSizeHint() const override { return m_kind == Kind::Wall ? QSize(200, 90) : QSize(160, 40); }
     /// How high a column stands now, 0…1; for the tests.
@@ -77,6 +81,7 @@ private:
     QPixmap            m_lit;     ///< all of them on; columns are cut out of it
     QPixmap            m_dark;
     QString            m_hint;
+    std::function<QColor()> m_behind;
     QVariantAnimation *m_dying = nullptr;
 };
 

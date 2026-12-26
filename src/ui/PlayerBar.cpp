@@ -15,6 +15,8 @@ namespace {
 
 constexpr int kHeight = 66;
 constexpr int kButton = 46;
+constexpr int kBoost = 76;
+constexpr int kGain = 196; ///< the volume of the sound, with its caption and its number
 
 } // namespace
 
@@ -74,130 +76,6 @@ private:
     Motion m_hover{this};
 };
 
-/// What is sounding, as chips. A press on one brings it into the timeline, a
-/// press on its cross stops it and leaves the others alone.
-class PlayerBar::Voices : public QWidget {
-public:
-    explicit Voices(PlayerBar *bar) : QWidget(bar), m_bar(bar)
-    {
-        setMouseTracking(true);
-        setCursor(Qt::PointingHandCursor);
-        hide();
-    }
-    QList<Sounding> all;
-
-    void refresh()
-    {
-        m_chips.clear();
-        int x = 0;
-        for (qsizetype i = 0; i < all.size(); ++i) {
-            const int wide = widthOf(all.at(i));
-            const bool last = i == all.size() - 1;
-            if (x + wide + (last ? 0 : 46) > width()) {
-                break;
-            }
-            m_chips.append(QRect(x, (height() - 32) / 2, wide, 32));
-            x += wide + 6;
-        }
-        update();
-    }
-
-    /// How much room all of them would take.
-    int wanted() const
-    {
-        int sum = 0;
-        for (const Sounding &one : all) {
-            sum += widthOf(one) + 6;
-        }
-        return std::max(0, sum - 6);
-    }
-
-protected:
-    void resizeEvent(QResizeEvent *) override { refresh(); }
-    void leaveEvent(QEvent *) override { m_over = -1; update(); }
-    void mouseMoveEvent(QMouseEvent *event) override
-    {
-        m_over = at(event->pos());
-        m_overCross = m_over >= 0 && crossOf(m_chips.at(m_over)).contains(event->pos());
-        update();
-    }
-    void mousePressEvent(QMouseEvent *event) override
-    {
-        const int index = at(event->pos());
-        if (index < 0 || event->button() != Qt::LeftButton) {
-            return;
-        }
-        // By value: whoever hears of it changes the list.
-        const QString path = all.at(index).path;
-        if (crossOf(m_chips.at(index)).contains(event->pos())) {
-            Q_EMIT m_bar->voiceStopRequested(path);
-        } else {
-            Q_EMIT m_bar->voiceChosen(path);
-        }
-    }
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        const Look &l = Theme::now();
-        for (int i = 0; i < m_chips.size(); ++i) {
-            const QRect chip = m_chips.at(i);
-            const Sounding &one = all.at(i);
-            Draw::round(painter, chip, 7, i == m_over && !m_overCross ? l.hover : l.tile);
-            int left = chip.left() + 12;
-            if (one.copies > 1) {
-                const QString copies = QStringLiteral("×%1").arg(one.copies);
-                painter.setFont(Theme::title(15, 700));
-                painter.setPen(one.onlyMe ? l.own : l.accent);
-                painter.drawText(QRect(left, chip.top(), 60, chip.height()), Qt::AlignLeft | Qt::AlignVCenter, copies);
-                left += painter.fontMetrics().horizontalAdvance(copies) + 8;
-            }
-            const QFont font = Theme::text(15);
-            painter.setFont(font);
-            painter.setPen(l.text);
-            const int room = chip.right() - 28 - left;
-            painter.drawText(QRect(left, chip.top(), room, chip.height()), Qt::AlignLeft | Qt::AlignVCenter,
-                             QFontMetrics(font).elidedText(one.title, Qt::ElideRight, room));
-            const QRect cross = crossOf(chip);
-            if (i == m_over && m_overCross) {
-                Draw::round(painter, cross, 6, l.hover);
-            }
-            Icons::paint(painter, Icon::Close, QRectF(cross.center().x() - 7, cross.center().y() - 7, 16, 16),
-                         i == m_over ? l.text : l.mute);
-        }
-        if (m_chips.size() < all.size()) {
-            painter.setFont(Theme::text(15));
-            painter.setPen(l.mute);
-            const int left = m_chips.isEmpty() ? 0 : m_chips.last().right() + 9;
-            painter.drawText(QRect(left, 0, 44, height()), Qt::AlignLeft | Qt::AlignVCenter,
-                             QStringLiteral("+%1").arg(all.size() - m_chips.size()));
-        }
-    }
-
-private:
-    static int widthOf(const Sounding &one)
-    {
-        const int copies = one.copies > 1
-            ? QFontMetrics(Theme::title(15, 700)).horizontalAdvance(QStringLiteral("×%1").arg(one.copies)) + 8 : 0;
-        return std::min(QFontMetrics(Theme::text(15)).horizontalAdvance(one.title), 150) + copies + 12 + 30;
-    }
-    static QRect crossOf(const QRect &chip) { return {chip.right() - 27, chip.top() + 3, 26, 26}; }
-    int at(const QPoint &point) const
-    {
-        for (int i = 0; i < m_chips.size(); ++i) {
-            if (m_chips.at(i).contains(point)) {
-                return i;
-            }
-        }
-        return -1;
-    }
-
-    PlayerBar   *m_bar;
-    QList<QRect> m_chips;
-    int          m_over = -1;
-    bool         m_overCross = false;
-};
-
 PlayerBar::PlayerBar(QWidget *parent)
     : QWidget(parent)
 {
@@ -242,7 +120,6 @@ PlayerBar::PlayerBar(QWidget *parent)
     m_add->hide();
     connect(m_add, &QAbstractButton::clicked, this, &PlayerBar::addRequested);
 
-    m_voices = new Voices(this);
     m_lamps = new Equalizer(Equalizer::Kind::Strip, this);
 
     m_edit = new QLineEdit(this);
@@ -299,15 +176,7 @@ void PlayerBar::present(const Shown &shown)
     }
 }
 
-void PlayerBar::setSounding(const QList<Sounding> &all)
-{
-    m_stop->lit.to(all.isEmpty() ? 0 : 1);
-    if (m_voices->all != all) {
-        m_voices->all = all;
-        m_voices->refresh();
-        arrange();
-    }
-}
+void PlayerBar::setSounding(bool on) { m_stop->lit.to(on ? 1 : 0); }
 
 void PlayerBar::setPanelShown(bool on)
 {
@@ -382,18 +251,16 @@ void PlayerBar::arrange()
     m_menu->move(right - kButton, top);
     right -= m_panelShown ? 6 : kButton + 2;
     m_boost->setVisible(!catalog && !narrow);
-    const int boost = 76;
-    m_boost->setGeometry(right - boost, top, boost, kButton);
+    m_boost->setGeometry(right - kBoost, top, kBoost, kButton);
     m_boost->setHeight(kButton);
     if (m_boost->isVisibleTo(this)) {
-        right -= boost + 12;
+        right -= kBoost + 12;
     }
     m_gain->setVisible(library && !narrow && !m_panelShown);
     m_gainLeft = 0;
     if (m_gain->isVisibleTo(this)) {
-        const int room = 196;
-        m_gainLeft = right - room;
-        m_gain->setGeometry(m_gainLeft, 30, room - 48, 26);
+        m_gainLeft = right - kGain;
+        m_gain->setGeometry(m_gainLeft, 30, kGain - 48, 26);
         right = m_gainLeft - 18;
     }
     m_add->setVisible(catalog);
@@ -402,32 +269,22 @@ void PlayerBar::arrange()
         m_add->setGeometry(width() - 16 - wide, top, wide, kButton);
         right = m_add->x() - 14;
     }
-    // Only a wide window has a middle: there the sound is to be seen, and as soon
-    // as there are several, which they are. In a window as wide as the screen
-    // most of the bar used to be empty.
+    // Only a wide window has a middle: there the sound is to be seen. The lamps have
+    // one place in it, whatever is playing and however many at once. Beside them
+    // there used to be a list of what is sounding: with a few short sounds it came
+    // and went and pushed them to and fro. So did a phrase, which has neither a
+    // volume of its own nor a menu; the place of those is kept.
     const int left = m_loop->geometry().right() + 15;
-    const int copies = m_voices->all.isEmpty() ? 0 : m_voices->all.first().copies;
-    const bool several = m_voices->all.size() > 1 || copies > 1;
-    const bool roomy = right - left > 620;
-    int lamps = 0;
+    const int usual = width() - 10 - (m_panelShown ? 6 : kButton + 2 + kGain + 18) - kBoost - 12;
+    const int end = std::min(right, usual);
+    const bool roomy = end - left > 620;
     if (roomy) {
-        const int name = std::clamp((right - left) / 3, 240, 360);
+        const int name = std::clamp((end - left) / 3, 240, 360);
         const int from = left + name + 16;
-        const int middle = right - 8 - from;
-        lamps = middle;
-        if (several) {
-            const int chips = std::min(m_voices->wanted(), middle * 3 / 5);
-            lamps = middle - chips - 14;
-            if (lamps < 180) {
-                lamps = 0;
-            }
-            m_voices->setGeometry(from, top, lamps ? chips : middle, kButton);
-        }
-        m_lamps->setGeometry(from + middle - lamps, top, lamps, kButton);
+        m_lamps->setGeometry(from, top, end - 8 - from, kButton);
         right = left + name;
     }
-    m_voices->setVisible(roomy && several);
-    m_lamps->setVisible(lamps > 0);
+    m_lamps->setVisible(roomy);
     m_nameRight = right;
     if (m_edit->isVisible()) {
         m_edit->setGeometry(nameRect().adjusted(-10, 2, 0, 8));

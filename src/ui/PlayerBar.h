@@ -34,18 +34,8 @@ public:
         /// What the "add" button of a catalog sound can do.
         enum class Adding { Can, Coming, Done } adding = Adding::Can;
     };
-    /// One of the things that are sounding, however many times over.
-    struct Sounding {
-        QString path;
-        QString title;
-        int     copies = 1;
-        bool    onlyMe = false;
-        bool operator==(const Sounding &) const = default;
-    };
-    /// Everything that is sounding. Shown where there is room for it and as soon
-    /// as there is more than the one in the bar: with sounds on top of each
-    /// other one has to see which they are and be able to stop one of them.
-    void setSounding(const QList<Sounding> &all);
+    /// Whether anything is sounding, that is, whether there is something to stop.
+    void setSounding(bool on);
 
     /// Cheap to call at every frame: only what has changed is repainted.
     void present(const Shown &shown);
@@ -60,8 +50,8 @@ public:
     /// Whether the volume of the sound is here to be seen; a narrow window has
     /// no room for it, and then it is in the menu.
     bool showsVolume() const { return m_gainLeft > 0; }
-    /// What is sounding, by pitch, in the middle of a wide window. Whoever knows
-    /// the sound has to feed it.
+    /// What is sounding, by pitch, in the middle of a wide window. It stands still
+    /// there, whatever is playing. Whoever knows the sound has to feed it.
     Equalizer *lamps() const { return m_lamps; }
     /// Where the overdrive is, for what comes out of it.
     QPoint boostCentre() const { return m_boost->geometry().center(); }
@@ -77,8 +67,6 @@ Q_SIGNALS:
     void menuRequested(const QPoint &globalPos);
     void renamed(const QString &name);
     void addRequested();
-    void voiceChosen(const QString &path);
-    void voiceStopRequested(const QString &path);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -88,7 +76,6 @@ protected:
 
 private:
     class StopButton;
-    class Voices;
 
     void   arrange();
     void   refreshAdd();
@@ -106,7 +93,6 @@ private:
     Button     *m_menu = nullptr;
     Button     *m_add = nullptr;
     QLineEdit  *m_edit = nullptr;
-    Voices     *m_voices = nullptr;
     Equalizer  *m_lamps = nullptr;
     bool        m_panelShown = false;
     int         m_nameRight = 0;

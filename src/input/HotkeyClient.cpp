@@ -2,6 +2,7 @@
 
 #include "input/KeyNames.h"
 
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QLocalSocket>
 #include <QTimer>
@@ -74,23 +75,43 @@ bool HotkeyClient::serviceInstalled()
 }
 
 namespace {
-/// The unit a package brings. It serves whichever user it is switched on for.
-bool packaged()
-{
-    return QFileInfo::exists(QStringLiteral("/usr/lib/systemd/system/pipecast-hotkeyd@.service"));
-}
+/// The tests bring an installer of their own as well. Whatever is installed on the
+/// machine they run on is none of their business.
+QString installerOfTests() { return qEnvironmentVariable("PIPECAST_HOTKEYD_INSTALLER"); }
 } // namespace
+
+bool HotkeyClient::isPackaged()
+{
+    // The unit it brings. It serves whichever user it is switched on for.
+    return installerOfTests().isEmpty()
+        && QFileInfo::exists(QStringLiteral("/usr/lib/systemd/system/pipecast-hotkeyd@.service"));
+}
+
+QString HotkeyClient::installScript()
+{
+    const QString other = installerOfTests();
+    const QFileInfo script(other.isEmpty() ? QCoreApplication::applicationDirPath()
+                                                 + QStringLiteral("/../share/pipecast/scripts/install-hotkeyd.sh") : other);
+    // Without the service beside it there is nothing for it to install.
+    return script.exists() && QFileInfo::exists(script.path() + QStringLiteral("/../bin/pipecast-hotkeyd"))
+         ? script.canonicalFilePath() : QString();
+}
 
 QString HotkeyClient::installCommand()
 {
-    return packaged() ? QStringLiteral("sudo systemctl enable --now pipecast-hotkeyd@%1").arg(getuid())
-                      : QStringLiteral("sudo ./scripts/install-hotkeyd.sh");
+    if (isPackaged()) {
+        return QStringLiteral("sudo systemctl enable --now pipecast-hotkeyd@%1").arg(getuid());
+    }
+    const QString script = installScript();
+    return script.isEmpty() ? QStringLiteral("sudo ./scripts/install-hotkeyd.sh")
+         : script.contains(QLatin1Char(' ')) ? QStringLiteral("sudo '%1'").arg(script)
+                                             : QStringLiteral("sudo ") + script;
 }
 
 QString HotkeyClient::statusCommand()
 {
-    return packaged() ? QStringLiteral("systemctl status pipecast-hotkeyd@%1").arg(getuid())
-                      : QStringLiteral("systemctl status pipecast-hotkeyd");
+    return isPackaged() ? QStringLiteral("systemctl status pipecast-hotkeyd@%1").arg(getuid())
+                        : QStringLiteral("systemctl status pipecast-hotkeyd");
 }
 
 void HotkeyClient::start()

@@ -22,6 +22,7 @@
 #include "ui/Sidebar.h"
 #include "ui/SoundPanel.h"
 #include "ui/SpeechPage.h"
+#include "ui/Welcome.h"
 
 #include <QAbstractItemView>
 #include <QLinearGradient>
@@ -286,12 +287,36 @@ private Q_SLOTS:
         app.find<SettingsPage>()->openSection(SettingsPage::Looks);
         QTest::qWait(500);
         shot("settings");
+
+        // The first steps, at the microphone: a voice in it and somebody listening.
+        putMicrophones({QStringLiteral("alsa_input.usb\tUSB microphone")});
+        FakeMicrophone microphone;
+        microphone.plugIn();
+        const QString voice = app.dir.filePath(QStringLiteral("Voices/voice.wav"));
+        writeWav(voice, 20000, [](double t) {
+            // Something like a voice: a low note with all that rings above it, less and less of it.
+            const double word = std::max(0.0, std::sin(t * 3.1)) * std::abs(std::sin(t * 9));
+            double sum = 0.25 * noise(t) * std::max(0.0, std::sin(t * 5));
+            for (int k = 1; k < 34; ++k) {
+                const double pitch = 128 * k * (1 + 0.02 * std::sin(t * 4));
+                const double formants = std::exp(-std::pow((pitch - 620) / 420, 2)) + 0.6 * std::exp(-std::pow((pitch - 1700) / 600, 2)) + 0.3 * std::exp(-std::pow((pitch - 2900) / 700, 2)) + 0.05;
+                sum += formants * std::sin(2 * M_PI * pitch * t);
+            }
+            return 0.16 * word * sum;
+        }, kSampleRate);
+        microphone.speak(voice);
+        microphone.listen(QStringLiteral("Discord"));
+        Q_EMIT app.find<SettingsPage>()->welcomeRequested();
+        app.find<Welcome>()->go(Welcome::Microphone);
+        QTRY_COMPARE_WITH_TIMEOUT(app.mic.listeners(), QStringList(QStringLiteral("Discord")), 5000);
+        QTest::qWait(3100);
+        shot("first-steps");
     }
 
     void take_data()
     {
         QTest::addColumn<QString>("what");
-        for (const char *what : {"sounds", "places", "looks", "shapes", "menus", "catalog", "motion", "site", "overdrive", "screen", "picker", "update"}) {
+        for (const char *what : {"sounds", "places", "looks", "shapes", "menus", "catalog", "motion", "site", "overdrive", "screen", "picker", "update", "welcome"}) {
             QTest::newRow(what) << QString::fromLatin1(what);
         }
     }
@@ -306,6 +331,17 @@ private Q_SLOTS:
         QIcon::setFallbackThemeName(QStringLiteral("hicolor"));
         Theme::set(qEnvironmentVariable("PIPECAST_LOOK"));
         FakeKeyService keys;
+        if (what == QLatin1String("welcome")) {
+            // As a newcomer sees them: no microphone yet, no keys, not a single sound.
+            putMicrophones({QStringLiteral("alsa_input.usb\tHyperX QuadCast")});
+            App fresh(true, [](App &a) { a.settings.setWelcomed(false); });
+            auto *page = fresh.find<Welcome>();
+            for (int step = 0; step < 4; ++step) {
+                page->go(step);
+                QTest::qWait(step == 0 ? 1700 : 500);
+                QVERIFY(fresh.window->grab().save(m_out + QStringLiteral("/13-0-fresh-%1.png").arg(step + 1)));
+            }
+        }
         App app(true, &Pictures::makeSounds);
         app.window->findChild<QWidget *>(QStringLiteral("trouble"))->hide();
         const auto path = [&](const char *name) {
@@ -661,6 +697,72 @@ private Q_SLOTS:
             app.window->sayUpdated();
             QTest::qWait(500);
             shot("12-91-updated");
+        } else if (what == QLatin1String("welcome")) {
+            app.settings.setHotkeyBindings({});
+            putMicrophones({QString::fromUtf8("alsa_input.usb\tHyperX QuadCast"), QString::fromUtf8("alsa_input.pci\tВстроенный микрофон")});
+            FakeMicrophone microphone;
+            Q_EMIT app.find<SettingsPage>()->welcomeRequested();
+            auto *page = app.find<Welcome>();
+            QVERIFY(page);
+            QTest::qWait(450);
+            shot("13-1-look-run");
+            QTest::qWait(1500);
+            shot("13-1-look");
+            page->go(Welcome::Microphone);
+            QTest::qWait(400);
+            shot("13-2-missing");
+            microphone.plugIn();
+            QTRY_COMPARE_WITH_TIMEOUT(app.mic.lastStatus(), VirtualMic::Status::NoPassthrough, 5000);
+            QTest::qWait(600);
+            shot("13-2-silent");
+            const QString voice = app.dir.filePath(QStringLiteral("voice.wav"));
+            writeWav(voice, 30000, speech(0.3, 1.4));
+            microphone.speak(voice);
+            QTRY_COMPARE_WITH_TIMEOUT(app.mic.lastStatus(), VirtualMic::Status::Ready, 5000);
+            QTest::qWait(500);
+            shot("13-2-ready-run");
+            QTest::qWait(1900);
+            shot("13-2-ready");
+            microphone.listen(QStringLiteral("Discord"));
+            QTRY_COMPARE_WITH_TIMEOUT(app.mic.listeners(), QStringList(QStringLiteral("Discord")), 5000);
+            QTest::qWait(2000);
+            shot("13-2-heard");
+            page->go(Welcome::Keys);
+            QTest::qWait(400);
+            shot("13-3-choose");
+            app.settings.setHotkeyBindings({{QStringLiteral("stop-all"), QStringLiteral("82")}});
+            QTest::qWait(300);
+            shot("13-3-press");
+            keys.say("DOWN 82 0");
+            QTest::qWait(130);
+            shot("13-3-pressed");
+            QTest::qWait(1500);
+            shot("13-3-works");
+            keys.client->disconnectFromServer();
+            keys.server.close();
+            QTest::qWait(900);
+            shot("13-3-off");
+            page->go(Welcome::Sounds);
+            QTest::qWait(400);
+            shot("13-4-sounds");
+            app.window->openPlace(Place::Settings);
+            app.find<SettingsPage>()->openSection(SettingsPage::Program);
+            QTest::qWait(600);
+            shot("13-5-program");
+            Q_EMIT app.find<SettingsPage>()->welcomeRequested();
+            page = nullptr;
+            for (Welcome *one : app.window->findChildren<Welcome *>()) {
+                page = one->isVisible() ? one : page;
+            }
+            QVERIFY(page);
+            for (const QSize &size : {QSize(430, 700), QSize(430, 460), QSize(1920, 1040)}) {
+                app.window->resize(size);
+                for (int step = 0; step < 4; ++step) {
+                    page->go(step);
+                    QTest::qWait(500);
+                    shot(QStringLiteral("13-%1x%2-%3").arg(size.width()).arg(size.height()).arg(step + 1));
+                }
+            }
         } else if (what == QLatin1String("screen")) {
             // As wide as a screen, which is how it is mostly used.
             app.window->resize(1920, 1040);

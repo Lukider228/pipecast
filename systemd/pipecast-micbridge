@@ -41,6 +41,19 @@ STABLE_SECONDS="${PIPECAST_BRIDGE_STABLE:-5}"
 # exit, systemd brings us back and the waiting starts over.
 MAX_WAIT="${PIPECAST_BRIDGE_TIMEOUT:-120}"
 
+# All of that is for the start of a session. When the microphone has just been
+# installed or another one chosen, the system has long settled, and somebody sits
+# in front of it and waits: thirteen seconds without a voice looked like a
+# failure. Whoever starts us then leaves a note, good for this one time.
+NOTE="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/pipecast-bridge-now"
+if [[ -e "$NOTE" ]]; then
+    if (( $(date +%s) - $(stat -c %Y "$NOTE") < 30 )); then
+        SETTLE_DELAY=0
+        STABLE_SECONDS=1
+    fi
+    rm -f "$NOTE"
+fi
+
 source_present() {
     pactl list short sources 2>/dev/null | awk '{print $2}' | grep -qx "$1"
 }

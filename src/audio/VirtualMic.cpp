@@ -1,12 +1,12 @@
 #include "audio/VirtualMic.h"
 
 #include "audio/PipeWireGraph.h"
+#include "core/Terminal.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QEventLoop>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QTimer>
@@ -20,6 +20,10 @@ namespace {
 /// The node names from systemd/pipecast-virtualmic.
 constexpr const char *kMicSource   = "pipecast_mic";
 constexpr const char *kPassthrough = "pipecast_passthru_out";
+
+/// Longer than this the installation cannot take, even where the microphone it is
+/// to be made of does not answer at once.
+constexpr int kInstallMs = 90000;
 
 /// Runs a command and returns its output. An empty string means it did
 /// not run.
@@ -127,6 +131,13 @@ bool VirtualMic::setConfiguredSource(const QString &name, QString *error)
 
 bool VirtualMic::restartBridge(QString *error)
 {
+    // Whoever has chosen another microphone sits and waits for it. Without this note
+    // the bridge would wait too, as it has to at the start of a session: thirteen
+    // seconds, where the window had promised one.
+    QFile note(QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation)
+               + QStringLiteral("/pipecast-bridge-now"));
+    (void)note.open(QIODevice::WriteOnly);
+    note.close();
     QProcess process;
     process.start(QStringLiteral("systemctl"),
                   {QStringLiteral("--user"), QStringLiteral("restart"),
@@ -151,6 +162,31 @@ QString VirtualMic::defaultSource()
     return run(QStringLiteral("pactl"), {QStringLiteral("get-default-source")}).trimmed();
 }
 
+QString VirtualMic::sourceToUse(const QList<SourceInfo> &among)
+{
+    if (const QString chosen = configuredSource(); !chosen.isEmpty()) {
+        return chosen;
+    }
+    if (among.isEmpty() || among.first().processed) {
+        return among.isEmpty() ? QString() : among.first().name;
+    }
+    const QString usual = defaultSource();
+    const bool fit = std::any_of(among.begin(), among.end(), [&usual](const SourceInfo &one) { return one.name == usual; });
+    return fit ? usual : among.first().name;
+}
+
+bool VirtualMic::changeSource(const QString &name, QString *error)
+{
+    const QString before = configuredSource();
+    if (setConfiguredSource(name, error) && restartBridge(error)) {
+        return true;
+    }
+    // The voice goes on coming from where it did, and that is what has to be
+    // written down.
+    setConfiguredSource(before, nullptr);
+    return false;
+}
+
 VirtualMic::Status VirtualMic::check()
 {
     Status status;
@@ -172,6 +208,35 @@ VirtualMic::Status VirtualMic::check()
         status = Status::Ready;
     }
 
+    QStringList listeners;
+    for (const PipeWireGraph::Node &node : m_graph->fedBy(m_graph->findNode(QLatin1String(kMicSource)))) {
+        if (node.nodeName.startsWith(QLatin1String("pipecast"))) {
+            continue; // our own lamps
+        }
+        // The engine inside most voice chats gives its own name for theirs.
+        const QString name = node.appName.isEmpty() ? node.nodeName : node.appName;
+        listeners << (name.contains(QLatin1String("WEBRTC")) ? tr("a voice chat") : name);
+    }
+    listeners.removeDuplicates();
+    listeners.sort();
+    if (listeners != m_listeners) {
+        m_listeners = listeners;
+        Q_EMIT listenersChanged();
+    }
+
+    QStringList inputs;
+    for (const PipeWireGraph::Node &node : m_graph->nodes()) {
+        if (node.mediaClass.startsWith(QLatin1String("Audio/Source"))
+            && !node.nodeName.startsWith(QLatin1String("pipecast"))) {
+            inputs << node.nodeName;
+        }
+    }
+    inputs.sort();
+    if (inputs != m_inputs) {
+        m_inputs = inputs;
+        Q_EMIT sourcesChanged();
+    }
+
     if (status != m_status) {
         m_status = status;
         Q_EMIT statusChanged(status);
@@ -185,8 +250,13 @@ QString VirtualMic::describe(Status status)
     case Status::Ready:
         return QObject::tr("The virtual microphone is working");
     case Status::NoPassthrough:
-        return QObject::tr("The sounds reach the other end, but your voice does not. "
-                           "It looks like EasyEffects is not running.");
+        // Only where it is EasyEffects the voice is taken from. To everybody else it
+        // said that something they had never heard of was not running.
+        return configuredSource().contains(QLatin1String("easyeffects"))
+            ? QObject::tr("The sounds reach the other end, but your voice does not. "
+                          "It looks like EasyEffects is not running.")
+            : QObject::tr("The sounds reach the other end, but your voice does not. "
+                          "Its microphone is not connected.");
     case Status::Missing:
         return QObject::tr("The virtual microphone is not installed");
     case Status::NoPipeWire:
@@ -212,21 +282,19 @@ bool VirtualMic::configInstalled()
     return QFile::exists(configPath());
 }
 
-bool VirtualMic::install(const QString &realMicSource, QString *error)
+void VirtualMic::install(const QString &realMicSource)
 {
-    auto fail = [error](const QString &message) {
-        if (error) {
-            *error = message;
-        }
-        return false;
+    if (m_installer) {
+        return;
+    }
+    // Told by post in any case: whoever asks has not finished asking yet.
+    const auto fail = [this](const QString &trouble) {
+        QMetaObject::invokeMethod(this, [this, trouble] { Q_EMIT installed(trouble); }, Qt::QueuedConnection);
     };
 
-    QString source = realMicSource.trimmed();
+    const QString source = realMicSource.trimmed();
     if (source.isEmpty()) {
-        source = defaultSource();
-    }
-    if (source.isEmpty()) {
-        return fail(tr("The microphone could not be determined: PipeWire is not answering."));
+        return fail(tr("There is no microphone to take the voice from."));
     }
     if (source == QLatin1String(kMicSource)) {
         return fail(tr("Pipecast's own virtual microphone has been chosen as the source, and "
@@ -261,43 +329,40 @@ bool VirtualMic::install(const QString &realMicSource, QString *error)
     // Install the services. PipeWire is deliberately left alone:
     // restarting it brought EasyEffects down and left the user without a
     // microphone until they noticed for themselves.
-    QProcess process;
-    process.start(QStringLiteral("bash"), {script, source});
-
-    // The wait is blocking, and deliberately so: the installation runs on
-    // an explicit command from the user, and there is nothing to do in the
-    // application until it ends. But the window has to stay alive
-    // meanwhile — otherwise for a minute and a half it looks hung, and
-    // gets killed halfway, leaving the microphone in a half-finished
-    // state.
-    QEventLoop waiter;
-    QObject::connect(&process, &QProcess::finished, &waiter, &QEventLoop::quit);
-    QTimer limit;
-    limit.setSingleShot(true);
-    limit.setInterval(90000);
-    QObject::connect(&limit, &QTimer::timeout, &waiter, &QEventLoop::quit);
-    limit.start();
-    if (process.state() != QProcess::NotRunning) {
-        waiter.exec();
-    }
-
-    if (process.state() != QProcess::NotRunning) {
-        process.kill();
-        process.waitForFinished(1000);
-        return fail(tr("The installation hung and was interrupted."));
-    }
-
-    if (process.error() == QProcess::FailedToStart) {
-        return fail(process.errorString());
-    }
-    if (process.exitCode() != 0 || process.exitStatus() != QProcess::NormalExit) {
-        const QString output = QString::fromUtf8(process.readAllStandardError()).trimmed();
-        return fail(output.isEmpty()
-            ? tr("The install script finished with an error.")
-            : output);
-    }
-
-    return true;
+    //
+    // Nobody stands and waits for it. This used to run an event loop inside a
+    // press of the button, and whatever was closed meanwhile was gone when the
+    // press came back to it.
+    auto *process = new QProcess(this);
+    m_installer = process;
+    process->setStandardInputFile(QProcess::nullDevice());
+    const auto end = [this, process](const QString &trouble) {
+        if (m_installer == process) {
+            m_installer = nullptr;
+            process->deleteLater();
+            check();
+            Q_EMIT installed(trouble);
+        }
+    };
+    connect(process, &QProcess::finished, this, [end, process](int code, QProcess::ExitStatus status) {
+        if (code == 0 && status == QProcess::NormalExit) {
+            end({});
+            return;
+        }
+        const QString output = withoutColours(process->readAllStandardError());
+        end(output.isEmpty() ? tr("The install script finished with an error.") : output);
+    });
+    connect(process, &QProcess::errorOccurred, this, [end, process](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            end(process->errorString());
+        }
+    });
+    QTimer::singleShot(kInstallMs, process, [end, process] {
+        process->disconnect();
+        process->kill();
+        end(tr("The installation hung and was interrupted."));
+    });
+    process->start(QStringLiteral("bash"), {script, source});
 }
 
 } // namespace sp

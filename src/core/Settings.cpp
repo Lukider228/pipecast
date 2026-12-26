@@ -56,6 +56,10 @@ Settings::Settings(QObject *parent)
         QFile::copy(oldData, newData);
     }
 
+    // Asked now: a moment later it will be there in any case. And the file is asked
+    // about, not what is in it: Plasma puts its own settings into those of every
+    // program, and there is always something in them.
+    m_newcomer = !QFile::exists(newRc);
     m_config = KSharedConfig::openConfig(QStringLiteral("pipecastrc"));
 
     m_storeTimer.setSingleShot(true);
@@ -403,6 +407,18 @@ void Settings::setTrayNoticeShown(bool shown)
 {
     KConfigGroup group(m_config, kGroup);
     group.writeEntry("TrayNoticeShown", shown);
+    store();
+}
+
+bool Settings::isWelcomed() const
+{
+    return KConfigGroup(m_config, kGroup).readEntry("Welcomed", !m_newcomer);
+}
+
+void Settings::setWelcomed(bool done)
+{
+    KConfigGroup group(m_config, kGroup);
+    group.writeEntry("Welcomed", done);
     store();
 }
 

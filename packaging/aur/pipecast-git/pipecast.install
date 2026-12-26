@@ -1,8 +1,8 @@
 post_install() {
   cat <<'EOF'
-==> The virtual microphone: start Pipecast, it offers to set it up. No root and
-    no restart of PipeWire are needed.
-==> Global keys that keep typing in the window you are in:
+==> Start Pipecast: the first time it sets up the virtual microphone and the global
+    keys with you. PipeWire is not restarted.
+==> The key service can be switched on from here as well:
       sudo systemctl enable --now pipecast-hotkeyd@$(id -u)
 EOF
 }

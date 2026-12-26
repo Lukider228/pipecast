@@ -155,6 +155,55 @@ int Draw::keyCap(QPainter &painter, int right, int top, const QString &key, cons
     return width;
 }
 
+void Draw::way(QPainter &painter, qreal from, qreal to, qreal y, qreal open)
+{
+    const auto line = [&painter, y](const QColor &ink, qreal x1, qreal y1, qreal x2, qreal y2) {
+        painter.setPen(QPen(ink, 2.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.drawLine(QPointF(x1, y + y1), QPointF(x2, y + y2));
+    };
+    if (open > 0) {
+        const QColor ink = Theme::now().air;
+        const qreal tip = from + (to - from) * open;
+        line(ink, from, 0, tip, 0);
+        line(ink, tip - 6, -6, tip, 0);
+        line(ink, tip - 6, 6, tip, 0);
+    }
+    if (open < 1) {
+        const QColor ink = Theme::faded(Theme::danger(), 1 - open);
+        const qreal x = (from + to) / 2;
+        line(ink, x - 6, -6, x + 6, 6);
+        line(ink, x - 6, 6, x + 6, -6);
+    }
+}
+
+namespace {
+QFont bigKeyFont(const QString &caption) { return Theme::title(caption.size() > 6 ? 26 : 34, 700); }
+} // namespace
+
+int Draw::bigKeyWidth(const QString &caption, int room)
+{
+    return std::clamp(QFontMetrics(bigKeyFont(caption)).horizontalAdvance(caption) + 44, 84, std::max(84, room));
+}
+
+void Draw::bigKey(QPainter &painter, const QRectF &key, const QString &caption, qreal down, qreal lit,
+                  const QColor &edge, const QColor &ink)
+{
+    const Look &l = Theme::now();
+    const qreal gone = down * 5;
+    const QRectF top = key.translated(0, gone);
+    round(painter, top.adjusted(0, 6 - gone, 0, 7 - gone), 12, Theme::mix(Theme::mix(l.tile, l.accent, lit), l.well, 0.55));
+    round(painter, top, 12, l.tile);
+    if (lit > 0) {
+        round(painter, top, 12, Theme::accentFill(top, [lit](const QColor &colour) { return Theme::faded(colour, lit); }));
+    }
+    outline(painter, top, 12, Theme::mix(edge, l.accent, lit), 2);
+    const QFont font = bigKeyFont(caption);
+    painter.setFont(font);
+    // It changes quickly: half way between light and dark it would be grey on gold.
+    painter.setPen(Theme::mix(ink, l.ink, std::clamp((lit - 0.45) / 0.2, 0.0, 1.0)));
+    painter.drawText(top, Qt::AlignCenter, QFontMetrics(font).elidedText(caption, Qt::ElideMiddle, int(top.width()) - 12));
+}
+
 namespace {
 
 bool fromKeyboard(const QFocusEvent *event)

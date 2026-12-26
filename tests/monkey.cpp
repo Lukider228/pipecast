@@ -18,6 +18,7 @@
 #include "ui/Overdrive.h"
 #include "ui/SearchField.h"
 #include "ui/Sidebar.h"
+#include "ui/Welcome.h"
 
 #include <QAbstractSpinBox>
 #include <QDesktopServices>
@@ -77,7 +78,7 @@ class Monkey : public QObject {
     static bool isOutOfBounds(QWidget *widget)
     {
         static const QStringList names = {"Check for updates", "Checking…", "Repair",
-                                          "Switch over"};
+                                          "Switch over", "Set it up", "Once more", "Switch on"};
         auto *button = qobject_cast<QAbstractButton *>(widget);
         return button && names.contains(button->text());
     }
@@ -134,7 +135,7 @@ class Monkey : public QObject {
         }
     }
 
-    void act(App &app, FakeKeyService &keys, FakeSite &site)
+    void act(App &app, FakeKeyService &keys, FakeSite &site, FakeMicrophone &microphone)
     {
         MainWindow *window = app.window.get();
         const auto files = [&] {
@@ -144,7 +145,20 @@ class Monkey : public QObject {
             }
             return all;
         };
-        switch (dice(29)) {
+        // While the first steps are there they get their share of it.
+        if (auto *page = app.find<Welcome>(); page && page->isVisible() && dice(3) == 0) {
+            if (dice(4) == 0) {
+                const int step = dice(6) - 1;
+                did(QStringLiteral("first steps, %1").arg(step));
+                page->go(step);
+            } else {
+                QWidget *w = somethingVisible(page);
+                did(QStringLiteral("first steps, press %1 %2").arg(QLatin1String(w->metaObject()->className()), w->accessibleName()));
+                App::press(w, somewhereIn(w));
+            }
+            return;
+        }
+        switch (dice(31)) {
         case 0: case 1: case 2: case 3: {
             QWidget *w = somethingVisible(window);
             const QPoint at = somewhereIn(w);
@@ -325,6 +339,26 @@ class Monkey : public QObject {
             }
             break;
         }
+        case 28:
+            did(QStringLiteral("the first steps"));
+            Q_EMIT app.find<SettingsPage>()->welcomeRequested();
+            app.find<Welcome>()->go(dice(4));
+            break;
+        case 29: { // the services of the microphone come and go
+            QProcess *all[] = {&microphone.device, &microphone.voice, &microphone.listener};
+            const int which = dice(3);
+            did(QStringLiteral("microphone service %1").arg(which));
+            if (all[which]->state() != QProcess::NotRunning) {
+                FakeMicrophone::end(*all[which]);
+            } else if (which == 0) {
+                microphone.plugIn();
+            } else if (which == 1) {
+                microphone.speak(app.file("one 0.wav"));
+            } else {
+                microphone.listen(dice(2) ? QStringLiteral("Discord") : QStringLiteral("WEBRTC VoiceEngine"));
+            }
+            break;
+        }
         case 24:
             did(QStringLiteral("hide and show"));
             window->hide();
@@ -430,6 +464,8 @@ private Q_SLOTS:
 
         FakeKeyService keys;
         FakeSite site;
+        FakeMicrophone microphone;
+        putMicrophones({QStringLiteral("alsa.usb\tHeadset"), QStringLiteral("alsa.pci\tBuilt in")});
         {
             App app(true, [](App &a) {
                 for (const char *c : {"Memes", "Music"}) {
@@ -452,7 +488,7 @@ private Q_SLOTS:
             clock.start();
             int deeds = 0;
             for (; clock.elapsed() < seconds * 1000; ++deeds) {
-                act(app, keys, site);
+                act(app, keys, site, microphone);
                 if (dice(3) == 0) {
                     QTest::qWait(dice(25));
                 } else {

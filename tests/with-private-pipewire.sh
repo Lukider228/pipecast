@@ -32,6 +32,27 @@ export XDG_CONFIG_HOME="$DIR/config" XDG_STATE_HOME="$DIR/state" XDG_DATA_HOME="
 export XDG_CACHE_HOME="$DIR/cache" HOME="$DIR/home"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$DIR/no-bus"
 export PIPECAST_HOTKEYD_SOCKET="$DIR/hotkeyd.sock"
+# And nothing here reaches the services of the system or asks its owner for a
+# password: whoever needs these brings their own.
+export PIPECAST_HOTKEYD_INSTALLER="$DIR/no-installer"
+mkdir -p "$DIR/bin"
+for tool in pkexec systemctl; do
+    printf '#!/bin/sh\necho "%s is out of bounds in the tests" >&2\nexit 1\n' "$tool" > "$DIR/bin/$tool"
+    chmod +x "$DIR/bin/$tool"
+done
+# Which microphones there are is for the tests to say, in a file of theirs: a name
+# and what it is called to a line, with a tab between them.
+cat > "$DIR/bin/pactl" <<'SH'
+#!/bin/sh
+list="$XDG_RUNTIME_DIR/microphones"
+[ -e "$list" ] || exit 0
+case "$*" in
+    "list sources") awk -F '\t' '{ printf "Source #%d\n\tName: %s\n\tDescription: %s\n", NR, $1, $2 }' "$list";;
+    "get-default-source") head -n 1 "$list" | cut -f 1;;
+esac
+SH
+chmod +x "$DIR/bin/pactl"
+export PATH="$DIR/bin:$PATH"
 # Nothing here goes online by accident; whoever needs a site brings their own.
 export PIPECAST_CATALOG_URL=http://127.0.0.1:9 PIPECAST_PICTURE_SITE=http://127.0.0.1:9
 export PIPECAST_UPDATE_SITE=http://127.0.0.1:9

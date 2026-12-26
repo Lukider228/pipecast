@@ -146,7 +146,7 @@ Check that PipeWire is running: systemctl --user status pipewire</source>
 Проверьте, что PipeWire работает: systemctl --user status pipewire</translation>
     </message>
     <message>
-        <location filename="../src/audio/VirtualMic.cpp" line="+114"/>
+        <location filename="../src/audio/VirtualMic.cpp" line="+118"/>
         <location line="+7"/>
         <location filename="../src/core/Autostart.cpp" line="+67"/>
         <location line="+25"/>
@@ -154,19 +154,24 @@ Check that PipeWire is running: systemctl --user status pipewire</source>
         <translation>Не удалось записать %1</translation>
     </message>
     <message>
-        <location line="+19"/>
+        <location line="+26"/>
         <source>systemctl returned code %1</source>
         <translation>systemctl вернул код %1</translation>
     </message>
     <message>
-        <location line="+46"/>
+        <location line="+100"/>
         <source>The virtual microphone is working</source>
         <translation>Виртуальный микрофон работает</translation>
     </message>
     <message>
-        <location line="+2"/>
+        <location line="+5"/>
         <source>The sounds reach the other end, but your voice does not. It looks like EasyEffects is not running.</source>
         <translation>Собеседники слышат звуки, но не ваш голос. Похоже, не запущен EasyEffects.</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The sounds reach the other end, but your voice does not. Its microphone is not connected.</source>
+        <translation>Собеседники слышат звуки, но не слышат вас. Микрофон, с которого берётся голос, не подключён.</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -481,7 +486,7 @@ In a browser it is open: download a sound there and drop the file on this window
 <context>
     <name>sp::ColourPicker</name>
     <message>
-        <location filename="../src/ui/ColourPicker.cpp" line="+70"/>
+        <location filename="../src/ui/ColourPicker.cpp" line="+76"/>
         <source>The colour as a number</source>
         <translation>Цвет числом</translation>
     </message>
@@ -515,7 +520,7 @@ In a browser it is open: download a sound there and drop the file on this window
 <context>
     <name>sp::KeyButton</name>
     <message>
-        <location filename="../src/ui/Controls.cpp" line="+836"/>
+        <location filename="../src/ui/Controls.cpp" line="+885"/>
         <source>none</source>
         <translation>нет</translation>
     </message>
@@ -533,7 +538,7 @@ In a browser it is open: download a sound there and drop the file on this window
         <translation>Убрать %1</translation>
     </message>
     <message>
-        <location line="+150"/>
+        <location line="+143"/>
         <source>Done</source>
         <translation>Готово</translation>
     </message>
@@ -549,9 +554,22 @@ In a browser it is open: download a sound there and drop the file on this window
     </message>
 </context>
 <context>
+    <name>sp::KeyService</name>
+    <message>
+        <location filename="../src/input/KeyService.cpp" line="+54"/>
+        <source>Without the password nothing has been changed</source>
+        <translation>Без пароля ничего не изменилось</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>It did not work: %1</source>
+        <translation>Не получилось: %1</translation>
+    </message>
+</context>
+<context>
     <name>sp::MainWindow</name>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="+890"/>
+        <location filename="../src/ui/MainWindow.cpp" line="+936"/>
         <source>Speech</source>
         <translation>Речь</translation>
     </message>
@@ -562,27 +580,27 @@ In a browser it is open: download a sound there and drop the file on this window
     </message>
     <message>
         <location line="+1"/>
-        <location line="+802"/>
+        <location line="+809"/>
         <source>Settings</source>
         <translation>Настройки</translation>
     </message>
     <message>
-        <location line="-1320"/>
+        <location line="-710"/>
         <source>Choose sounds</source>
         <translation>Выберите звуки</translation>
     </message>
     <message>
-        <location line="+1142"/>
+        <location line="+532"/>
         <source>Pictures (*.png *.jpg *.jpeg *.webp *.gif *.bmp);;All files (*)</source>
         <translation>Картинки (*.png *.jpg *.jpeg *.webp *.gif *.bmp);;Все файлы (*)</translation>
     </message>
     <message>
-        <location line="+496"/>
+        <location line="+516"/>
         <source>Pipecast updates</source>
         <translation>Обновления Pipecast</translation>
     </message>
     <message>
-        <location line="-1836"/>
+        <location line="-1906"/>
         <source>Put it right</source>
         <translation>Починить</translation>
     </message>
@@ -598,50 +616,55 @@ In a browser it is open: download a sound there and drop the file on this window
     </message>
     <message>
         <location line="+2"/>
-        <location line="+479"/>
+        <location line="+521"/>
         <source>Add</source>
         <translation>Добавить</translation>
     </message>
     <message>
-        <location line="-477"/>
+        <location line="-519"/>
         <source>Add files from the disk. They can also be dropped on the window</source>
         <translation>Добавить файлы с диска. Их можно и просто бросить на окно</translation>
     </message>
     <message>
-        <location line="+132"/>
+        <location line="+792"/>
         <source>Audio (*.mp3 *.wav *.ogg *.opus *.flac *.m4a *.aac *.mp4 *.webm);;All files (*)</source>
         <translation>Звук (*.mp3 *.wav *.ogg *.opus *.flac *.m4a *.aac *.mp4 *.webm);;Все файлы (*)</translation>
     </message>
     <message>
-        <location line="+15"/>
+        <location line="-652"/>
         <source>%1: %2 %</source>
         <translation>%1: %2 %</translation>
     </message>
     <message>
-        <location line="+228"/>
+        <location line="+217"/>
         <source>mark %1</source>
         <translation>метка %1</translation>
     </message>
     <message>
-        <location line="+53"/>
+        <location line="+46"/>
         <source>Add to &quot;%1&quot;</source>
         <translation>Добавить в «%1»</translation>
     </message>
     <message>
         <location line="+7"/>
-        <location line="+316"/>
-        <location line="+35"/>
+        <location line="+397"/>
+        <location line="+36"/>
         <source>&quot;%1&quot; is now in &quot;%2&quot;</source>
         <translation>«%1» теперь в категории «%2»</translation>
     </message>
     <message>
-        <location line="-350"/>
-        <location line="+1360"/>
+        <location line="-432"/>
+        <location line="+1455"/>
         <source>Show</source>
         <translation>Показать</translation>
     </message>
     <message>
-        <location line="-1163"/>
+        <location line="-1365"/>
+        <source>The first steps can be found in the settings, under &quot;Program&quot;</source>
+        <translation>Первые шаги есть в настройках, в разделе «Программа»</translation>
+    </message>
+    <message>
+        <location line="+175"/>
         <location line="+13"/>
         <source>All sounds</source>
         <translation>Все звуки</translation>
@@ -652,7 +675,7 @@ In a browser it is open: download a sound there and drop the file on this window
         <translation>Эфир</translation>
     </message>
     <message>
-        <location line="+32"/>
+        <location line="+34"/>
         <source>Look in the catalog</source>
         <translation>Искать в каталоге</translation>
     </message>
@@ -674,7 +697,7 @@ Choose another one in the settings</source>
         <translation>Здесь пока пусто. Бросьте файлы на окно или найдите что-нибудь в каталоге</translation>
     </message>
     <message>
-        <location line="+62"/>
+        <location line="+73"/>
         <source>None of these files is a sound</source>
         <translation>Среди этих файлов нет звуков</translation>
     </message>
@@ -688,19 +711,19 @@ Choose another one in the settings</source>
         </translation>
     </message>
     <message>
-        <location line="+23"/>
+        <location line="+24"/>
         <source>&quot;%1&quot; already has a file with that name</source>
         <translation>В категории «%1» уже есть файл с таким именем</translation>
     </message>
     <message>
         <location line="+8"/>
         <location line="+27"/>
-        <location line="+568"/>
+        <location line="+561"/>
         <source>Undo</source>
         <translation>Вернуть</translation>
     </message>
     <message>
-        <location line="-571"/>
+        <location line="-564"/>
         <source>&quot;%1&quot; could not be moved to the trash</source>
         <translation>«%1» не удалось убрать в корзину</translation>
     </message>
@@ -715,12 +738,17 @@ Choose another one in the settings</source>
         <translation>«%1» не удалось вернуть</translation>
     </message>
     <message>
-        <location line="+315"/>
+        <location line="+304"/>
         <source>The volume of this sound</source>
         <translation>Громкость этого звука</translation>
     </message>
     <message>
-        <location line="+20"/>
+        <location line="+22"/>
+        <source>Stop this sound</source>
+        <translation>Остановить этот звук</translation>
+    </message>
+    <message>
+        <location line="+2"/>
         <source>Listen in the headphones only</source>
         <translation>Послушать в наушниках</translation>
     </message>
@@ -760,7 +788,7 @@ Choose another one in the settings</source>
         <translation>«%1» не картинка</translation>
     </message>
     <message>
-        <location line="+509"/>
+        <location line="+529"/>
         <source>Version %1 is installed</source>
         <translation>Версия %1 установлена</translation>
     </message>
@@ -795,7 +823,7 @@ Choose another one in the settings</source>
         <translation>Собеседники слышат не всё</translation>
     </message>
     <message>
-        <location line="-703"/>
+        <location line="-723"/>
         <source>Take the picture away</source>
         <translation>Убрать картинку</translation>
     </message>
@@ -846,7 +874,7 @@ Choose another one in the settings</source>
         <translation>Служба клавиш не отвечает</translation>
     </message>
     <message>
-        <location line="+322"/>
+        <location line="+342"/>
         <source>Version %1 is the latest one</source>
         <translation>Версия %1 самая свежая</translation>
     </message>
@@ -1001,7 +1029,7 @@ Choose another one in the settings</source>
 <context>
     <name>sp::PlayerBar</name>
     <message>
-        <location filename="../src/ui/PlayerBar.cpp" line="+207"/>
+        <location filename="../src/ui/PlayerBar.cpp" line="+85"/>
         <source>Stop</source>
         <translation>Стоп</translation>
     </message>
@@ -1041,7 +1069,7 @@ Choose another one in the settings</source>
         <translation>Добавить</translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location line="+11"/>
         <source>The name of the sound</source>
         <translation>Имя звука</translation>
     </message>
@@ -1051,7 +1079,7 @@ Choose another one in the settings</source>
         <translation>, слышите только вы</translation>
     </message>
     <message>
-        <location line="+86"/>
+        <location line="+78"/>
         <source>You have it already</source>
         <translation>Уже у вас</translation>
     </message>
@@ -1061,7 +1089,7 @@ Choose another one in the settings</source>
         <translation>Скачивание…</translation>
     </message>
     <message>
-        <location line="+109"/>
+        <location line="+97"/>
         <source>Press a sound to see it here, press it twice to play it</source>
         <translation>Щелчок показывает звук здесь, двойной играет его</translation>
     </message>
@@ -1074,7 +1102,7 @@ Choose another one in the settings</source>
 <context>
     <name>sp::SettingsPage</name>
     <message>
-        <location filename="../src/ui/SettingsPage.cpp" line="+41"/>
+        <location filename="../src/ui/SettingsPage.cpp" line="+47"/>
         <source>Space</source>
         <translation>Пробел</translation>
     </message>
@@ -1089,12 +1117,12 @@ Choose another one in the settings</source>
         <translation>Пауза и продолжение</translation>
     </message>
     <message>
-        <location line="+410"/>
+        <location line="+276"/>
         <source>Sounds</source>
         <translation>Звуки</translation>
     </message>
     <message>
-        <location line="+132"/>
+        <location line="+152"/>
         <source>Open</source>
         <translation>Открыть</translation>
     </message>
@@ -1104,12 +1132,12 @@ Choose another one in the settings</source>
         <translation>Сменить…</translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="+408"/>
         <source>The sounds folder</source>
         <translation>Папка со звуками</translation>
     </message>
     <message>
-        <location line="+14"/>
+        <location line="-399"/>
         <location line="+10"/>
         <source>When another sound is started</source>
         <translation>Когда включается ещё один звук</translation>
@@ -1125,17 +1153,17 @@ Choose another one in the settings</source>
         <translation>Наложение</translation>
     </message>
     <message>
-        <location line="-150"/>
+        <location line="-162"/>
         <source>Microphone</source>
         <translation>Микрофон</translation>
     </message>
     <message>
-        <location line="+540"/>
+        <location line="+579"/>
         <source>Repair the microphone</source>
         <translation>Починить микрофон</translation>
     </message>
     <message>
-        <location line="-361"/>
+        <location line="-388"/>
         <location line="+6"/>
         <source>The voice is taken from</source>
         <translation>Голос берётся из</translation>
@@ -1151,24 +1179,24 @@ Choose another one in the settings</source>
         <translation>Не надо</translation>
     </message>
     <message>
-        <location line="-185"/>
+        <location line="-197"/>
         <source>Program</source>
         <translation>Программа</translation>
     </message>
     <message>
         <location line="+309"/>
-        <location line="+30"/>
+        <location line="+52"/>
         <source>Keep running when the window is closed</source>
         <translation>Закрытое окно работает в трее</translation>
     </message>
     <message>
-        <location line="-41"/>
-        <location line="+38"/>
+        <location line="-63"/>
+        <location line="+60"/>
         <source>Language</source>
         <translation>Язык</translation>
     </message>
     <message>
-        <location line="-37"/>
+        <location line="-59"/>
         <source>As in the system</source>
         <translation>Как в системе</translation>
     </message>
@@ -1179,28 +1207,28 @@ Choose another one in the settings</source>
     </message>
     <message>
         <location line="+16"/>
-        <location line="+54"/>
+        <location line="+78"/>
         <source>Check for updates</source>
         <translation>Искать обновления</translation>
     </message>
     <message>
-        <location line="-37"/>
+        <location line="-39"/>
         <source>The keys go on working; the icon in the tray brings the window back</source>
         <translation>Клавиши продолжают работать, а окно возвращает значок в трее</translation>
     </message>
     <message>
-        <location line="-6"/>
-        <location line="+34"/>
+        <location line="-28"/>
+        <location line="+58"/>
         <source>Version %1</source>
         <translation>Версия %1</translation>
     </message>
     <message>
-        <location line="-369"/>
+        <location line="-393"/>
         <source>Look</source>
         <translation>Вид</translation>
     </message>
     <message>
-        <location line="-428"/>
+        <location line="-294"/>
         <source>play and pause</source>
         <translation>играть и пауза</translation>
     </message>
@@ -1250,12 +1278,12 @@ Choose another one in the settings</source>
         <translation>громкость под мышью</translation>
     </message>
     <message>
-        <location line="+111"/>
+        <location line="+30"/>
         <source>Close the settings (Esc)</source>
         <translation>Закрыть настройки (Esc)</translation>
     </message>
     <message>
-        <location line="+174"/>
+        <location line="+119"/>
         <source>Silent</source>
         <translation>Молчит</translation>
     </message>
@@ -1270,7 +1298,7 @@ Choose another one in the settings</source>
         <translation>Слышите только вы</translation>
     </message>
     <message>
-        <location line="+109"/>
+        <location line="+111"/>
         <source>Settings</source>
         <translation>Настройки</translation>
     </message>
@@ -1290,17 +1318,18 @@ Choose another one in the settings</source>
         <translation>Приложение</translation>
     </message>
     <message>
-        <location line="+143"/>
+        <location line="+155"/>
         <source>Sounds folder</source>
         <translation>Папка со звуками</translation>
     </message>
     <message>
         <location line="+30"/>
+        <location line="+313"/>
         <source>Repair</source>
         <translation>Починить</translation>
     </message>
     <message>
-        <location line="+19"/>
+        <location line="-294"/>
         <source>Switch to this microphone?</source>
         <translation>Переключить на этот микрофон?</translation>
     </message>
@@ -1310,7 +1339,12 @@ Choose another one in the settings</source>
         <translation>Вас не будет слышно секунду</translation>
     </message>
     <message>
-        <location line="+44"/>
+        <location line="+7"/>
+        <source>Switch on</source>
+        <translation>Включить</translation>
+    </message>
+    <message>
+        <location line="+39"/>
         <source>If you steer with the numpad in games. If the keys fall silent, press Num Lock twice</source>
         <translation>Если рулите нампадом в играх. Клавиши замолчали? Нажмите Num Lock дважды</translation>
     </message>
@@ -1330,7 +1364,7 @@ Choose another one in the settings</source>
         <translation>Только в этом окне</translation>
     </message>
     <message>
-        <location line="+25"/>
+        <location line="+11"/>
         <location line="+17"/>
         <source>Accent colour</source>
         <translation>Акцентный цвет</translation>
@@ -1379,22 +1413,52 @@ Choose another one in the settings</source>
     </message>
     <message>
         <location line="+21"/>
-        <location line="+25"/>
+        <location line="+47"/>
         <source>Start together with the system</source>
         <translation>Запускать вместе с системой</translation>
     </message>
     <message>
-        <location line="-16"/>
+        <location line="-38"/>
         <source>How much of the new version is built</source>
         <translation>Сколько новой версии собрано</translation>
     </message>
     <message>
-        <location line="+17"/>
+        <location line="+15"/>
+        <source>Support</source>
+        <translation>Поддержать</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>Say thank you</source>
+        <translation>Сказать спасибо</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Pipecast is free, and its author is glad of any support</source>
+        <translation>Pipecast бесплатный, и автор рад любой поддержке</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Show</source>
+        <translation>Показать</translation>
+    </message>
+    <message>
+        <location line="+5"/>
         <source>Without a window, in the tray. The keys work at once</source>
         <translation>Без окна, сразу в трее. Клавиши работают с самого начала</translation>
     </message>
     <message>
-        <location line="+32"/>
+        <location line="+4"/>
+        <source>The first steps</source>
+        <translation>Первые шаги</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>The look, the microphone, the keys and the first sounds</source>
+        <translation>Вид, микрофон, клавиши и первые звуки</translation>
+    </message>
+    <message>
+        <location line="+30"/>
         <source>Cancel</source>
         <translation>Отмена</translation>
     </message>
@@ -1489,7 +1553,17 @@ Choose another one in the settings</source>
         <translation>Подробности</translation>
     </message>
     <message>
-        <location line="+152"/>
+        <location line="+60"/>
+        <source>Set it up</source>
+        <translation>Установить</translation>
+    </message>
+    <message>
+        <location line="+104"/>
+        <source>Waiting for the password</source>
+        <translation>Ожидание пароля</translation>
+    </message>
+    <message>
+        <location line="+1"/>
         <source>The key service does not answer</source>
         <translation>Служба клавиш не отвечает</translation>
     </message>
@@ -1499,12 +1573,17 @@ Choose another one in the settings</source>
         <translation>Клавишам нужна небольшая служба</translation>
     </message>
     <message>
-        <location line="-568"/>
+        <location line="+1"/>
+        <source>It reports the chosen keys and no others. The system asks for the password</source>
+        <translation>Она сообщает только о назначенных клавишах. Система спросит пароль</translation>
+    </message>
+    <message>
+        <location line="-606"/>
         <source>Keys</source>
         <translation>Клавиши</translation>
     </message>
     <message>
-        <location line="+154"/>
+        <location line="+166"/>
         <location line="+7"/>
         <source>Even out the volume of new sounds</source>
         <translation>Выравнивать громкость новых звуков</translation>
@@ -1515,19 +1594,19 @@ Choose another one in the settings</source>
         <translation>Добавленный звук сразу получит громкость соседей по категории. Старые не изменятся</translation>
     </message>
     <message>
-        <location line="+51"/>
-        <location line="+395"/>
+        <location line="+53"/>
+        <location line="+421"/>
         <source>Take the key away</source>
         <translation>Убрать клавишу</translation>
     </message>
     <message>
-        <location line="-379"/>
+        <location line="-405"/>
         <location line="+8"/>
         <source>Numeric keypad only with Num Lock on</source>
         <translation>Нампад только с Num Lock</translation>
     </message>
     <message>
-        <location line="+251"/>
+        <location line="+264"/>
         <source>%1, processed</source>
         <translation>%1, обработанный</translation>
     </message>
@@ -1542,18 +1621,18 @@ Choose another one in the settings</source>
         <translation>%1, не найден</translation>
     </message>
     <message>
-        <location line="+22"/>
-        <location line="+20"/>
+        <location line="-500"/>
+        <location line="+517"/>
         <source>It did not work</source>
         <translation>Не получилось</translation>
     </message>
     <message>
-        <location line="-25"/>
+        <location line="-2"/>
         <source>The voice now comes from &quot;%1&quot;</source>
         <translation>Голос теперь берётся из «%1»</translation>
     </message>
     <message>
-        <location line="-25"/>
+        <location line="-23"/>
         <source>You have a processed one too, but they hear this one</source>
         <translation>У вас есть и обработанный, но слышат этот</translation>
     </message>
@@ -1563,7 +1642,7 @@ Choose another one in the settings</source>
         <translation>Он сейчас не подключён, и вашего голоса не слышно</translation>
     </message>
     <message>
-        <location line="+29"/>
+        <location line="+41"/>
         <source>Install the services of the virtual microphone again?
 
 The sound will not be interrupted: PipeWire is not restarted.</source>
@@ -1572,12 +1651,12 @@ The sound will not be interrupted: PipeWire is not restarted.</source>
 Звук не прервётся: PipeWire не перезапускается.</translation>
     </message>
     <message>
-        <location line="+8"/>
+        <location line="-546"/>
         <source>Done. Choose &quot;Pipecast Microphone&quot; in Discord or in a game</source>
         <translation>Готово. Выберите «Pipecast Microphone» в Discord или в игре</translation>
     </message>
     <message>
-        <location line="-168"/>
+        <location line="+371"/>
         <source>Checking…</source>
         <translation>Поиск…</translation>
     </message>
@@ -1752,12 +1831,12 @@ The sound will not be interrupted: PipeWire is not restarted.</source>
     </message>
     <message>
         <location line="+4"/>
-        <location line="+195"/>
+        <location line="+194"/>
         <source>Category</source>
         <translation>Категория</translation>
     </message>
     <message>
-        <location line="-191"/>
+        <location line="-190"/>
         <source>Picture…</source>
         <translation>Картинка…</translation>
     </message>
@@ -1787,7 +1866,7 @@ The sound will not be interrupted: PipeWire is not restarted.</source>
         <translation>Стоп</translation>
     </message>
     <message>
-        <location line="+121"/>
+        <location line="+120"/>
         <source>Press a sound, and everything about it will be here</source>
         <translation>Нажмите на звук, и здесь будет всё о нём</translation>
     </message>
@@ -1985,7 +2064,7 @@ sudo pacman -S rhvoice rhvoice-language-russian</translation>
 <context>
     <name>sp::Timeline</name>
     <message>
-        <location filename="../src/ui/Timeline.cpp" line="+383"/>
+        <location filename="../src/ui/Timeline.cpp" line="+372"/>
         <source>This file could not be read</source>
         <translation>Этот файл не удалось прочитать</translation>
     </message>
@@ -2098,9 +2177,14 @@ sudo pacman -S rhvoice rhvoice-language-russian</translation>
 <context>
     <name>sp::VirtualMic</name>
     <message>
-        <location filename="../src/audio/VirtualMic.cpp" line="+36"/>
-        <source>The microphone could not be determined: PipeWire is not answering.</source>
-        <translation>Не удалось определить микрофон: PipeWire не отвечает.</translation>
+        <location filename="../src/audio/VirtualMic.cpp" line="-45"/>
+        <source>a voice chat</source>
+        <translation>голосовой чат</translation>
+    </message>
+    <message>
+        <location line="+79"/>
+        <source>There is no microphone to take the voice from.</source>
+        <translation>Нет микрофона, с которого брать голос.</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -2113,12 +2197,12 @@ sudo pacman -S rhvoice rhvoice-language-russian</translation>
         <translation>Не найден скрипт install-virtual-mic.sh.</translation>
     </message>
     <message>
-        <location line="+29"/>
+        <location line="+37"/>
         <source>The installation hung and was interrupted.</source>
         <translation>Установка зависла и была прервана.</translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="-10"/>
         <source>The install script finished with an error.</source>
         <translation>Скрипт установки завершился с ошибкой.</translation>
     </message>
@@ -2126,7 +2210,7 @@ sudo pacman -S rhvoice rhvoice-language-russian</translation>
 <context>
     <name>sp::VoiceWay</name>
     <message>
-        <location filename="../src/ui/VoiceWay.cpp" line="+34"/>
+        <location filename="../src/ui/VoiceWay.cpp" line="+53"/>
         <source>your voice</source>
         <translation>ваш голос</translation>
     </message>
@@ -2136,14 +2220,318 @@ sudo pacman -S rhvoice rhvoice-language-russian</translation>
         <translation>выберите его в Discord</translation>
     </message>
     <message>
+        <location line="+0"/>
+        <source>chosen</source>
+        <translation>выбран</translation>
+    </message>
+    <message>
         <location line="+1"/>
         <source>Discord, games</source>
         <translation>Discord, игры</translation>
     </message>
     <message>
-        <location line="+0"/>
+        <location line="+1"/>
         <source>they hear you</source>
         <translation>вас слышат</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>is listening</source>
+        <translation>слушает</translation>
+    </message>
+</context>
+<context>
+    <name>sp::Welcome</name>
+    <message>
+        <location filename="../src/ui/Welcome.cpp" line="+192"/>
+        <location line="+229"/>
+        <source>Stop everything</source>
+        <translation>Остановить всё</translation>
+    </message>
+    <message>
+        <location line="-228"/>
+        <source>all sounds at once</source>
+        <translation>сразу все звуки</translation>
+    </message>
+    <message>
+        <location line="+82"/>
+        <source>Welcome to Pipecast</source>
+        <translation>Добро пожаловать в Pipecast</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>First its look. It can be changed at any time</source>
+        <translation>Сначала вид. Сменить его можно в любой момент</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Look</source>
+        <translation>Вид</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Microphone</source>
+        <translation>Микрофон</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Keys</source>
+        <translation>Клавиши</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Sounds</source>
+        <translation>Звуки</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Skip</source>
+        <translation>Пропустить</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <location line="+176"/>
+        <source>Next</source>
+        <translation>Дальше</translation>
+    </message>
+    <message>
+        <location line="-67"/>
+        <location line="+3"/>
+        <source>The voice is taken from</source>
+        <translation>Голос берётся из</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>The others hear you and the sounds</source>
+        <translation>Собеседники слышат и вас, и звуки</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>To Discord and to games it is an ordinary microphone</source>
+        <translation>Для Discord и игр это обычный микрофон</translation>
+    </message>
+    <message>
+        <location line="+18"/>
+        <source>Keys work in any window, even in a game</source>
+        <translation>Клавиши работают в любом окне, даже в игре</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>A press starts a sound, and the key goes on typing as it did</source>
+        <translation>Нажатие включает звук, а сама клавиша печатает как раньше</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>From the catalog</source>
+        <translation>Из каталога</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Thousands of ready ones, with a preview</source>
+        <translation>Тысячи готовых звуков с прослушиванием</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>From the computer</source>
+        <translation>С компьютера</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>mp3, wav, ogg, flac and others</source>
+        <translation>mp3, wav, ogg, flac и другие</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>A whole folder</source>
+        <translation>Целая папка</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Its subfolders become categories</source>
+        <translation>Подпапки станут категориями</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Now add some sounds</source>
+        <translation>Осталось добавить звуки</translation>
+    </message>
+    <message>
+        <location line="+218"/>
+        <source>Let the first key stop every sound</source>
+        <translation>Первая клавиша пусть останавливает все звуки</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>The key on the screen goes down with it</source>
+        <translation>Клавиша на экране опустится вместе с ней</translation>
+    </message>
+    <message>
+        <location line="-221"/>
+        <source>Files can also be dropped on the window at any time</source>
+        <translation>Файлы можно и просто перетащить в окно</translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>Done</source>
+        <translation>Готово</translation>
+    </message>
+    <message>
+        <location line="+54"/>
+        <source>%1, processed</source>
+        <translation>%1, обработанный</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>%1, not found</source>
+        <translation>%1, не найден</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>There is no microphone yet. Plug one in</source>
+        <translation>Микрофона пока нет. Подключённый появится здесь сам</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>No microphone</source>
+        <translation>Нет микрофона</translation>
+    </message>
+    <message>
+        <location line="+44"/>
+        <source>Setting up the microphone</source>
+        <translation>Установка микрофона</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Such a microphone has to be set up once</source>
+        <translation>Этот микрофон нужно один раз установить</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>It takes a few seconds and no password</source>
+        <translation>Несколько секунд, без пароля</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Set it up</source>
+        <translation>Установить</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Connecting the voice</source>
+        <translation>Подключение голоса</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Repair</source>
+        <translation>Починить</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Now choose it as the microphone in Discord or in a game</source>
+        <translation>Осталось выбрать его микрофоном в Discord или в игре</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Everything is in its place</source>
+        <translation>Всё на месте</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>There it is called Pipecast Microphone</source>
+        <translation>Там он называется Pipecast Microphone</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>%1 is listening to it already</source>
+        <translation>Его уже слушает %1</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>It did not work: %1</source>
+        <translation>Не получилось: %1</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+91"/>
+        <source>Once more</source>
+        <translation>Ещё раз</translation>
+    </message>
+    <message>
+        <location line="-69"/>
+        <source>Say something: this is how they hear you</source>
+        <translation>Скажите что-нибудь: так вас слышат</translation>
+    </message>
+    <message>
+        <location line="+52"/>
+        <source>It works</source>
+        <translation>Работает</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Press %1, in any window</source>
+        <translation>Нажмите %1, можно в любом окне</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>For when a sound turns out to be out of place</source>
+        <translation>На случай, если звук окажется не к месту</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Any sound gets a key of its own with the right mouse button</source>
+        <translation>Звукам клавиши даются правой кнопкой мыши</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Choose a key</source>
+        <translation>Выбрать клавишу</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Another key</source>
+        <translation>Другая клавиша</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Waiting for the password</source>
+        <translation>Ожидание пароля</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The system asks for it in a window of its own</source>
+        <translation>Система спрашивает его в отдельном окне</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+3"/>
+        <location line="+6"/>
+        <source>Switch on</source>
+        <translation>Включить</translation>
+    </message>
+    <message>
+        <location line="-7"/>
+        <source>Starting the key service</source>
+        <translation>Запуск службы клавиш</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>The key service does not answer</source>
+        <translation>Служба клавиш не отвечает</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The keys need a small service</source>
+        <translation>Клавишам нужна небольшая служба</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>It reports the chosen keys and no others. The system asks for the password</source>
+        <translation>Она сообщает только о назначенных клавишах. Система спросит пароль</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>The keys need a small service. It is switched on from a terminal</source>
+        <translation>Клавишам нужна небольшая служба. Она включается из терминала</translation>
     </message>
 </context>
 </TS>

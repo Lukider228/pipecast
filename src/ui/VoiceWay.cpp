@@ -15,7 +15,26 @@ VoiceWay::VoiceWay(QWidget *parent)
 }
 
 void VoiceWay::setSource(const QString &name) { m_source = name; update(); }
-void VoiceWay::setStatus(VirtualMic::Status status) { m_status = status; update(); }
+
+void VoiceWay::setListeners(const QStringList &names)
+{
+    m_listeners = names;
+    m_heard.to(names.isEmpty() ? 0 : 1);
+    update();
+}
+
+void VoiceWay::setStatus(VirtualMic::Status status)
+{
+    using Status = VirtualMic::Status;
+    const bool first = m_status == Status::Unknown;
+    m_status = status;
+    const qreal voice = status == Status::Ready ? 1 : 0;
+    const qreal sound = voice > 0 || status == Status::NoPassthrough ? 1 : 0;
+    // What was so before anybody looked is simply there.
+    first ? m_voice.jump(voice) : m_voice.to(voice);
+    first ? m_sound.jump(sound) : m_sound.to(sound);
+    update();
+}
 
 void VoiceWay::paintEvent(QPaintEvent *)
 {
@@ -26,14 +45,15 @@ void VoiceWay::paintEvent(QPaintEvent *)
     const Look &l = Theme::now();
     const bool known = m_status != Status::Unknown;
     const bool here = m_status == Status::Ready || m_status == Status::NoPassthrough;
-    const bool voice = m_status == Status::Ready;
+    const bool heard = here && !m_listeners.isEmpty();
 
     const qreal gap = std::clamp(width() * 0.07, 24.0, 52.0);
     const qreal wide = (width() - gap * 2) / 3;
     const struct { Icon icon; QString name; QString what; bool logo; bool good; } stops[] = {
         {Icon::Mic, m_source, tr("your voice"), false, true},
-        {Icon::Mic, QStringLiteral("Pipecast Microphone"), tr("choose it in Discord"), true, here},
-        {Icon::Say, tr("Discord, games"), tr("they hear you"), false, true},
+        {Icon::Mic, QStringLiteral("Pipecast Microphone"), heard ? tr("chosen") : tr("choose it in Discord"), true, here},
+        {Icon::Say, heard ? m_listeners.join(QStringLiteral(", ")) : tr("Discord, games"),
+         heard ? tr("is listening") : tr("they hear you"), false, true},
     };
     for (int i = 0; i < 3; ++i) {
         const auto &stop = stops[i];
@@ -41,6 +61,8 @@ void VoiceWay::paintEvent(QPaintEvent *)
         Draw::round(painter, box, 8, l.tile);
         if (known && !stop.good) {
             Draw::outline(painter, box, 8, Theme::danger(), 2);
+        } else if (i == 2 && here && m_heard.value() > 0) {
+            Draw::outline(painter, box, 8, Theme::faded(l.air, m_heard.value()), 2);
         }
         const QRectF icon(box.center().x() - 13, 11, 26, 26);
         if (stop.logo) {
@@ -62,22 +84,10 @@ void VoiceWay::paintEvent(QPaintEvent *)
         if (i == 2) {
             break;
         }
-        // The way on, and whether it is open.
-        const bool open = i == 0 ? voice : here;
-        const qreal y = height() / 2.0;
-        const qreal from = box.right() + 5;
-        const qreal to = box.right() + gap - 5;
-        const QColor ink = !known ? l.groove : open ? l.air : Theme::danger();
-        QPen pen(ink, 2.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-        painter.setPen(pen);
-        if (open || !known) {
-            painter.drawLine(QPointF(from, y), QPointF(to, y));
-            painter.drawLine(QPointF(to - 6, y - 6), QPointF(to, y));
-            painter.drawLine(QPointF(to - 6, y + 6), QPointF(to, y));
-        } else {
-            const qreal x = (from + to) / 2;
-            painter.drawLine(QPointF(x - 6, y - 6), QPointF(x + 6, y + 6));
-            painter.drawLine(QPointF(x - 6, y + 6), QPointF(x + 6, y - 6));
+        // Until the graph has been read there is nothing to say about the way.
+        if (known) {
+            Draw::way(painter, box.right() + 5, box.right() + gap - 5, height() / 2.0,
+                      i == 0 ? m_voice.value() : m_sound.value());
         }
     }
 }

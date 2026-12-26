@@ -37,12 +37,18 @@ void Flow::breakLine() { m_breaks.append(m_cells.size()); }
 
 void Flow::resizeEvent(QResizeEvent *)
 {
+    int longest = 0;
+    for (qsizetype i = 0, line = 0; i < m_cells.size(); ++i) {
+        line = (m_breaks.contains(i) ? 0 : line) + m_cells.at(i)->sizeHint().width() + m_gap;
+        longest = std::max(longest, int(line));
+    }
+    const bool whole = longest - m_gap <= width();
     int x = 0;
     int y = 0;
     int line = 0;
     for (qsizetype i = 0; i < m_cells.size(); ++i) {
         const QSize size = m_cells.at(i)->sizeHint();
-        if (x > 0 && (x + size.width() > width() || m_breaks.contains(i))) {
+        if (x > 0 && (x + size.width() > width() || (whole && m_breaks.contains(i)))) {
             x = 0;
             y += line + m_gap;
         }

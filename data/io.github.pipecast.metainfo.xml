@@ -27,6 +27,7 @@
       <li>Per-application relay of system audio</li>
       <li>Text to speech straight into the microphone</li>
       <li>Starts with the session if you like, quietly in the tray</li>
+      <li>The first start sets up the microphone and the keys, with buttons only</li>
     </ul>
     <p xml:lang="ru">
       Pipecast играет ваши звуки в виртуальный микрофон, так что собеседники
@@ -40,6 +41,7 @@
 
   <url type="homepage">https://github.com/Lukider228/pipecast</url>
   <url type="bugtracker">https://github.com/Lukider228/pipecast/issues</url>
+  <url type="donation">https://www.donationalerts.com/r/lukider228</url>
 
   <developer id="io.github.pipecast">
     <name>Lukider</name>
@@ -65,6 +67,11 @@
       <caption>Sounds on tiles, and everything about the selected one beside them</caption>
       <caption xml:lang="ru">Звуки плитками, рядом всё о выбранном</caption>
       <image>https://raw.githubusercontent.com/Lukider228/pipecast/main/data/screenshots/main.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The first steps: a voice goes through, and Discord is listening</caption>
+      <caption xml:lang="ru">Первые шаги: голос проходит, и Discord уже слушает</caption>
+      <image>https://raw.githubusercontent.com/Lukider228/pipecast/main/data/screenshots/first-steps.png</image>
     </screenshot>
     <screenshot>
       <caption>One window in five of the fifteen themes</caption>
@@ -100,6 +107,12 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="1.1.0" date="2026-12-26">
+      <description>
+        <p>The first start leads through the look, the microphone, the keys and the first sounds. The service that reads the keys is switched on by a button. The bar at the bottom stands still, whatever is playing.</p>
+        <p xml:lang="ru">Первый запуск проводит по шагам: вид, микрофон, клавиши и первые звуки. Служба клавиш включается кнопкой. Нижняя полоса стоит на месте, что бы ни играло.</p>
+      </description>
+    </release>
     <release version="1.0.1" date="2026-12-26">
       <description>
         <p>Waves take their colour from the theme. A category is marked with its square and nothing larger.</p>

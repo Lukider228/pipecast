@@ -32,6 +32,11 @@ public:
     /// What to type to get the service, and to see why it is silent. It is
     /// brought by a package or by our own script, and called differently.
     static QString installCommand();
+    /// Whether a package has brought the service. Then it only has to be switched on.
+    static bool isPackaged();
+    /// The installer that lies beside an installed copy, together with the service
+    /// itself. Empty if there is none.
+    static QString installScript();
     static QString statusCommand();
 
     /// The path to the socket — needed by the diagnostics in the settings.

@@ -2,7 +2,11 @@
 
 #include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QString>
+#include <QStringList>
+
+class QProcess;
 
 namespace sp {
 
@@ -47,17 +51,20 @@ public:
     /// A human description of what is wrong right now.
     static QString describe(Status status);
 
+    /// The programs that are taking it for their microphone at this moment. It is
+    /// the only honest answer to "have I chosen it in Discord".
+    QStringList listeners() const { return m_listeners; }
+
     /// Whether the PipeWire config is installed.
     static bool configInstalled();
     static QString configPath();
 
-    /// Install the config and restart PipeWire. Returns false and fills
-    /// in error if something went wrong.
+    /// Put the services in place. It takes a few seconds, and installed() tells
+    /// how it went. Asked for again meanwhile, it changes nothing.
     ///
-    /// `realMicSource` is the name of the real source (by default the
-    /// current default one is taken, which here is easyeffects_source, so
-    /// that all the processing is preserved).
-    bool install(const QString &realMicSource, QString *error);
+    /// `realMicSource` is the name of the real source, see sourceToUse().
+    void install(const QString &realMicSource);
+    bool isInstalling() const { return !m_installer.isNull(); }
 
     /// The name of the default source right now.
     static QString defaultSource();
@@ -77,24 +84,39 @@ public:
     /// cannot be a microphone; and our own virtual microphone would make a
     /// loop.
     static QList<SourceInfo> inputSources();
+    /// The one to take the voice from: whichever has been chosen, even if it is away
+    /// just now. For six months one was quietly taken in the place of another. If
+    /// nobody has chosen yet, a processed one, for that is what people hear of
+    /// themselves, and otherwise the default. Empty if there is none at all: the
+    /// default is then what comes out of the speakers.
+    static QString sourceToUse(const QList<SourceInfo> &among);
 
     /// Whatever is written down as the source now is what goes on the air.
     static QString configuredSource();
-
-    /// Change the source. It takes effect after the bridge is restarted.
+    /// Write another one down. By itself that changes nothing yet.
     static bool setConfiguredSource(const QString &name, QString *error);
 
-    /// Restart the bridge so the change takes effect. The microphone
-    /// disappears for a second while this happens, so asking permission is
-    /// mandatory.
-    static bool restartBridge(QString *error);
+    /// Take the voice from this one from now on. The bridge is restarted, and
+    /// nobody is heard for a second: only where somebody has asked for it. If it
+    /// does not work, everything stays as it was.
+    static bool changeSource(const QString &name, QString *error);
 
 Q_SIGNALS:
     void statusChanged(Status status);
+    void listenersChanged();
+    /// A microphone has been plugged in, or pulled out.
+    void sourcesChanged();
+    /// `trouble` says for a person what has gone wrong; empty, nothing has.
+    void installed(const QString &trouble);
 
 private:
     PipeWireGraph *m_graph = nullptr;
     Status         m_status = Status::Unknown;
+    QStringList    m_listeners;
+    QStringList    m_inputs; ///< the real ones, by their node names
+    QPointer<QProcess> m_installer;
+
+    static bool restartBridge(QString *error);
 };
 
 } // namespace sp

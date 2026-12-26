@@ -19,6 +19,7 @@ class Choice;
 class ColourRow;
 class HotkeyClient;
 class KeyButton;
+class KeyService;
 class Label;
 class LookPreview;
 class NavButton;
@@ -47,7 +48,7 @@ class SettingsPage : public QWidget {
     Q_OBJECT
 
 public:
-    SettingsPage(Settings *settings, VirtualMic *mic, HotkeyClient *hotkeys,
+    SettingsPage(Settings *settings, VirtualMic *mic, HotkeyClient *hotkeys, KeyService *service,
                  QWidget *parent = nullptr);
 
     /// The page has been opened: look at what may have changed meanwhile.
@@ -60,6 +61,8 @@ public:
     void showMicrophone() { openSection(1); }
     enum { Sounds, Microphone, Keys, Looks, Program };
     void openSection(int index);
+    /// Ask for another folder of sounds. False if nothing has been chosen.
+    bool chooseFolder();
     /// The overall volume. It stands at the foot of the sidebar, and the
     /// settings cover the sidebar. Null: it is wanted elsewhere again.
     void setFoot(QWidget *foot);
@@ -85,6 +88,8 @@ Q_SIGNALS:
     void microphoneChanged();
     void updateCheckRequested();
     void restartRequested();
+    /// The first steps, once more.
+    void welcomeRequested();
     void message(const QString &text);
 
 protected:
@@ -111,6 +116,7 @@ private:
     Settings     *m_settings = nullptr;
     VirtualMic   *m_mic = nullptr;
     HotkeyClient *m_hotkeys = nullptr;
+    KeyService   *m_keyService = nullptr;
 
     QWidget            *m_nav = nullptr;
     QVBoxLayout        *m_navLayout = nullptr;
@@ -133,8 +139,11 @@ private:
     SettingRow *m_sourceRow = nullptr;
     QWidget    *m_confirm = nullptr;
     SettingRow *m_broken = nullptr;
+    Button     *m_repair = nullptr;
+    bool        m_repairing = false; ///< at our request, and not at somebody else's
 
     SettingRow  *m_service = nullptr;
+    Button      *m_serve = nullptr;
     QWidget     *m_keyArea = nullptr;
     QHash<QString, KeyButton *> m_actionKeys;
     QHash<QString, Button *>    m_actionClear;

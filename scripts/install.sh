@@ -5,9 +5,10 @@
 #   ./scripts/install.sh              build and install
 #   ./scripts/install.sh --uninstall  remove
 #
-# The virtual microphone is installed separately
-# (scripts/install-virtual-mic.sh, or from a button in the application
-# itself): it is a service of its own, and lives on without the program.
+# The virtual microphone and the service of the keys are installed separately, by
+# buttons in the application itself or by scripts/install-virtual-mic.sh and
+# scripts/install-hotkeyd.sh: they are services of their own, and live on without
+# the program.
 
 set -euo pipefail
 
@@ -59,6 +60,9 @@ if [[ "${1:-}" == "--uninstall" ]]; then
     refresh_caches
     info "Pipecast has been removed from the menu and from $PREFIX."
     warn "The virtual microphone is still there. To remove it: ./scripts/install-virtual-mic.sh --uninstall"
+    if [[ -f /etc/systemd/system/pipecast-hotkeyd.service ]]; then
+        warn "So is the key service. To remove it: sudo ./scripts/install-hotkeyd.sh --uninstall"
+    fi
     warn "The settings and cue points are still in ~/.config/pipecast*."
     exit 0
 fi
@@ -96,6 +100,13 @@ for unit in pipecast-virtualmic pipecast-micbridge; do
     install -Dm755 "$ROOT/systemd/$unit"         "$DATA_DIR/systemd/$unit"
     install -Dm644 "$ROOT/systemd/$unit.service" "$DATA_DIR/systemd/$unit.service"
 done
+
+# The key service is put in its place by the program, on request and with the
+# system's own question for the password: it runs as root. Here it only lies ready.
+# It used to be found nowhere but in the source, and that is often gone by then.
+install -Dm755 "$(dirname "$BINARY")/pipecast-hotkeyd" "$DATA_DIR/bin/pipecast-hotkeyd"
+install -Dm755 "$ROOT/scripts/install-hotkeyd.sh" "$DATA_DIR/scripts/install-hotkeyd.sh"
+install -Dm644 "$ROOT/systemd/pipecast-hotkeyd.service" "$DATA_DIR/systemd/pipecast-hotkeyd.service"
 
 # --- the icons -------------------------------------------------------------
 # The detailed version for the large sizes, the simplified one for the
@@ -160,8 +171,8 @@ fi
 
 if [[ ! -f "$HOME/.config/systemd/user/pipecast-virtualmic.service" ]]; then
     echo
-    warn "The virtual microphone is not installed yet."
-    warn "In the application: Settings → Microphone → \"Repair the virtual microphone\"."
+    warn "The virtual microphone is not installed yet. Pipecast offers it by itself"
+    warn "the first time it starts, and in Settings → Program → The first steps."
     warn "Or from a terminal:  ./scripts/install-virtual-mic.sh"
 fi
 

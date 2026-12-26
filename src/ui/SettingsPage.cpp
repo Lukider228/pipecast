@@ -3,15 +3,19 @@
 #include "audio/VirtualMic.h"
 #include "core/Autostart.h"
 #include "core/Settings.h"
+#include "core/Support.h"
 #include "input/HotkeyClient.h"
 #include "input/KeyNames.h"
+#include "input/KeyService.h"
 #include "net/UpdateChecker.h"
 #include "net/Updater.h"
 #include "ui/ColourPicker.h"
 #include "ui/Controls.h"
 #include "ui/PageStack.h"
+#include "ui/SettingRow.h"
 #include "ui/SoundTile.h"
 #include "ui/Theme.h"
+#include "ui/ThemeRow.h"
 #include "ui/VoiceWay.h"
 
 #include <QBoxLayout>
@@ -19,6 +23,7 @@
 #include <QDesktopServices>
 #include <QFileDialog>
 #include <QLabel>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPainterPath>
@@ -31,6 +36,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <utility>
 
 namespace sp {
 namespace {
@@ -53,87 +59,6 @@ struct Action { const char *id; const char *name; };
 const Action kActions[] = {
     {"stop-all",     QT_TRANSLATE_NOOP("sp::SettingsPage", "Stop everything")},
     {"pause-resume", QT_TRANSLATE_NOOP("sp::SettingsPage", "Pause and resume")},
-};
-
-QLabel *words(const QString &text, QWidget *parent, bool mute = false, int px = 16)
-{
-    auto *label = new QLabel(text, parent);
-    label->setFont(Theme::text(px));
-    label->setWordWrap(true);
-    if (mute) {
-        label->setForegroundRole(QPalette::PlaceholderText);
-    }
-    label->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
-    return label;
-}
-
-/// A theme: its ground with its tiles on it, one of them playing.
-class ThemeSwatch : public QAbstractButton {
-public:
-    ThemeSwatch(const Look &look, QWidget *parent) : QAbstractButton(parent), look(look)
-    {
-        setCheckable(true);
-        setAutoExclusive(true);
-        setCursor(Qt::PointingHandCursor);
-        setFocusPolicy(Qt::TabFocus);
-        setText(QCoreApplication::translate("Theme", look.name));
-        setAccessibleName(text());
-        // At once: the wave that spreads from here is the animation, and it shows
-        // the window as it was at its very beginning.
-        connect(this, &QAbstractButton::toggled, this, [this](bool on) { m_on.jump(on ? 1 : 0); });
-    }
-    QSize sizeHint() const override { return {64, 86}; }
-    const Look &look;
-
-protected:
-    void enterEvent(QEnterEvent *event) override { m_hover.to(1); QAbstractButton::enterEvent(event); }
-    void leaveEvent(QEvent *event) override { m_hover.to(0); QAbstractButton::leaveEvent(event); }
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        const Look &l = Theme::now();
-        const QRectF whole(0, 0, 64, 64);
-        const QRectF card = whole.adjusted(4, 4, -4, -4);
-        QPainterPath shape;
-        shape.addRoundedRect(card, 11, 11);
-        painter.save();
-        painter.setClipPath(shape);
-        painter.fillRect(card, look.ground);
-        painter.fillRect(QRectF(card.left(), card.top(), 15, card.height()), look.side);
-        for (int i = 0; i < 4; ++i) {
-            const QRectF tile(card.left() + 21 + i % 2 * 15, card.top() + 13 + i / 2 * 16, 12, 13);
-            Draw::round(painter, tile, 3, i == 1 ? Theme::accentFill(look, tile) : QBrush(look.tile));
-        }
-        painter.restore();
-        // On its own ground a card would have no edge at all.
-        Draw::outline(painter, card, 11, Theme::faded(l.mute, 0.45 * (1 - m_on.value())), 1);
-        const qreal ring = std::max(m_on.value(), m_hover.value() * 0.5);
-        if (ring > 0) {
-            Draw::outline(painter, whole, 14, Theme::faded(l.text, ring), 2);
-        }
-        if (m_on.value() > 0) {
-            const QRectF badge(44, 0, 20, 20);
-            painter.setOpacity(m_on.value());
-            painter.setPen(QPen(l.ground, 2));
-            painter.setBrush(Theme::accentFill(badge));
-            painter.drawEllipse(badge.adjusted(1, 1, -1, -1));
-            Icons::paint(painter, Icon::Check, QRectF(badge.left() + 3, badge.top() + 3, 14, 14), l.ink);
-            painter.setOpacity(1);
-        }
-        const QFont font = Theme::text(14, isChecked() ? 600 : 400);
-        painter.setFont(font);
-        painter.setPen(Theme::mix(l.mute, l.text, std::max(m_on.value(), m_hover.value())));
-        painter.drawText(QRect(-4, 66, width() + 8, 20), Qt::AlignCenter,
-                         QFontMetrics(font).elidedText(text(), Qt::ElideRight, width() + 6));
-        if (hasFocus()) {
-            Draw::focus(painter, whole, 14);
-        }
-    }
-
-private:
-    Motion m_on{this, 160};
-    Motion m_hover{this};
 };
 
 /// The mark of the program as large as it can be judged by.
@@ -234,13 +159,6 @@ private:
     int columns() const { return width() < 560 ? 1 : 2; }
 };
 
-QString keyText(const QString &combo)
-{
-    int code = 0;
-    int mods = 0;
-    return !combo.isEmpty() && parseCombo(combo, &code, &mods) ? comboName(code, mods) : QString();
-}
-
 /// A heading inside a page.
 QLabel *heading(const QString &text, QWidget *parent)
 {
@@ -250,54 +168,6 @@ QLabel *heading(const QString &text, QWidget *parent)
 }
 
 } // namespace
-
-/// One line of a page: what it is, a word about it underneath, the control at
-/// the right edge.
-class SettingRow : public QWidget {
-public:
-    SettingRow(const QString &title, const QString &note, const QList<QWidget *> &controls,
-               QWidget *parent, int least = 62)
-        : QWidget(parent)
-    {
-        setMinimumHeight(least);
-        auto *layout = new QHBoxLayout(this);
-        layout->setContentsMargins(0, 9, 0, 10);
-        layout->setSpacing(8);
-        auto *text = new QVBoxLayout;
-        text->setSpacing(1);
-        text->addStretch(1);
-        m_title = words(title, this);
-        text->addWidget(m_title);
-        m_note = words(note, this, true, 14);
-        m_note->setVisible(!note.isEmpty());
-        text->addWidget(m_note);
-        text->addStretch(1);
-        layout->addLayout(text, 1);
-        layout->addSpacing(8);
-        for (QWidget *control : controls) {
-            control->setParent(this);
-            layout->addWidget(control);
-        }
-    }
-    void setTitle(const QString &text) { m_title->setText(text); }
-    void setNote(const QString &text)
-    {
-        m_note->setText(text);
-        m_note->setVisible(!text.isEmpty());
-    }
-    QString note() const { return m_note->text(); }
-    QLabel *noteLabel() const { return m_note; }
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter(this).fillRect(QRect(0, height() - 1, width(), 1), Theme::now().line);
-    }
-
-private:
-    QLabel *m_title;
-    QLabel *m_note;
-};
 
 namespace {
 
@@ -432,11 +302,13 @@ QWidget *block(const QString &title, const QString &note, QWidget *body, QWidget
 
 } // namespace
 
-SettingsPage::SettingsPage(Settings *settings, VirtualMic *mic, HotkeyClient *hotkeys, QWidget *parent)
+SettingsPage::SettingsPage(Settings *settings, VirtualMic *mic, HotkeyClient *hotkeys, KeyService *service,
+                           QWidget *parent)
     : QWidget(parent)
     , m_settings(settings)
     , m_mic(mic)
     , m_hotkeys(hotkeys)
+    , m_keyService(service)
 {
     m_nav = new QWidget(this);
     m_navLayout = new QVBoxLayout(m_nav);
@@ -485,6 +357,25 @@ SettingsPage::SettingsPage(Settings *settings, VirtualMic *mic, HotkeyClient *ho
     openSection(Sounds);
 
     connect(m_mic, &VirtualMic::statusChanged, this, &SettingsPage::refreshMicrophone);
+    connect(m_mic, &VirtualMic::listenersChanged, this, &SettingsPage::refreshMicrophone);
+    connect(m_mic, &VirtualMic::sourcesChanged, this, [this] {
+        if (m_way->isVisible() && !m_confirm->isVisible()) {
+            refreshSources();
+        }
+    });
+    connect(m_mic, &VirtualMic::installed, this, [this](const QString &trouble) {
+        refreshMicrophone();
+        if (!std::exchange(m_repairing, false)) {
+            return;
+        }
+        if (trouble.isEmpty()) {
+            Q_EMIT message(tr("Done. Choose \"Pipecast Microphone\" in Discord or in a game"));
+            Q_EMIT microphoneChanged();
+        } else {
+            QMessageBox::warning(this, tr("It did not work"), trouble);
+        }
+    });
+    connect(m_keyService, &KeyService::changed, this, &SettingsPage::refreshKeys);
     connect(m_settings, &Settings::hotkeysChanged, this, &SettingsPage::refreshKeys);
     if (m_hotkeys) {
         connect(m_hotkeys, &HotkeyClient::connected, this, &SettingsPage::refreshKeys);
@@ -600,15 +491,7 @@ QWidget *SettingsPage::soundsPage()
     connect(open, &QAbstractButton::clicked, this, &SettingsPage::openFolderRequested);
     auto *change = new Button(tr("Change…"));
     change->setHeight(38);
-    connect(change, &QAbstractButton::clicked, this, [this] {
-        const QString dir = QFileDialog::getExistingDirectory(this, tr("The sounds folder"),
-                                                              m_settings->soundFolder());
-        if (!dir.isEmpty() && dir != m_settings->soundFolder()) {
-            m_settings->setSoundFolder(dir);
-            m_folder->setNote(dir);
-            Q_EMIT folderChanged(dir);
-        }
-    });
+    connect(change, &QAbstractButton::clicked, this, &SettingsPage::chooseFolder);
     m_folder = new SettingRow(tr("Sounds folder"), m_settings->soundFolder(), {open, change}, this);
     m_folder->noteLabel()->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
@@ -639,9 +522,9 @@ QWidget *SettingsPage::microphonePage()
     around->setContentsMargins(0, 8, 0, 8);
     around->addWidget(m_way);
 
-    auto *repair = new Button(tr("Repair"), nullptr, Button::Kind::Solid);
-    connect(repair, &QAbstractButton::clicked, this, &SettingsPage::repair);
-    m_broken = new SettingRow({}, {}, {repair}, this);
+    m_repair = new Button(tr("Repair"), nullptr, Button::Kind::Solid);
+    connect(m_repair, &QAbstractButton::clicked, this, &SettingsPage::repair);
+    m_broken = new SettingRow({}, {}, {m_repair}, this);
 
     m_source = new Choice(tr("The voice is taken from"));
     m_source->setMaximumWidth(340);
@@ -666,7 +549,9 @@ QWidget *SettingsPage::microphonePage()
 
 QWidget *SettingsPage::keysPage()
 {
-    m_service = new SettingRow({}, {}, {}, this);
+    m_serve = new Button(tr("Switch on"), nullptr, Button::Kind::Solid);
+    connect(m_serve, &QAbstractButton::clicked, m_keyService, &KeyService::install);
+    m_service = new SettingRow({}, {}, {m_serve}, this);
     m_service->noteLabel()->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
     m_keyArea = new QWidget(this);
@@ -724,22 +609,8 @@ QWidget *SettingsPage::lookPage()
     m_preview = new LookPreview;
     m_preview->setRows(m_settings->soundView() == QLatin1String("rows"));
 
-    // Two lines of one length. Left to the width of the window, the last of the
-    // dark ones used to stand in a line all by itself.
-    auto *themes = new Flow(6);
-    const QList<Look> &looks = Theme::looks();
-    for (qsizetype i = 0; i < looks.size(); ++i) {
-        if (i == (looks.size() + 1) / 2) {
-            themes->breakLine();
-        }
-        const Look &look = looks.at(i);
-        auto *swatch = new ThemeSwatch(look, themes);
-        swatch->setChecked(Theme::currentId() == QLatin1String(look.id));
-        connect(swatch, &QAbstractButton::clicked, this, [this, swatch, id = QString::fromLatin1(look.id)] {
-            Q_EMIT themeChosen(id, swatch->mapToGlobal(QPoint(32, 32)));
-        });
-        themes->add(swatch);
-    }
+    auto *themes = new ThemeRow;
+    connect(themes, &ThemeRow::chosen, this, &SettingsPage::themeChosen);
 
     auto *accent = new ColourRow(tr("Accent colour"), tr("The one of the theme"), &Theme::chosen);
     accent->setChosen(Theme::chosenAccent());
@@ -804,13 +675,37 @@ QWidget *SettingsPage::programPage()
     });
     m_version = new SettingRow(tr("Version %1").arg(UpdateChecker::currentVersion()), {},
                                {m_progress, m_aboutIt, m_update}, this);
+    auto *support = new Button(tr("Support"));
+    support->setIcon(Icon::Heart);
+    support->setHeight(38);
+    connect(support, &QAbstractButton::clicked, this, [support] {
+        const QList<Support::Place> &places = Support::places();
+        if (places.size() == 1) {
+            QDesktopServices::openUrl(places.first().url);
+            return;
+        }
+        QMenu menu(support);
+        for (const Support::Place &place : places) {
+            menu.addAction(place.name, [url = place.url] { QDesktopServices::openUrl(url); });
+        }
+        menu.exec(support->mapToGlobal(QPoint(0, support->height() + 4)));
+    });
+    auto *thanks = new SettingRow(tr("Say thank you"), tr("Pipecast is free, and its author is glad of any support"),
+                                  {support}, this);
+    thanks->setVisible(!Support::places().isEmpty());
+
+    auto *welcome = new Button(tr("Show"));
+    welcome->setHeight(38);
+    connect(welcome, &QAbstractButton::clicked, this, &SettingsPage::welcomeRequested);
     return sheetOf({new SettingRow(tr("Language"), {}, {language}, this),
                     new SettingRow(tr("Start together with the system"),
                                    tr("Without a window, in the tray. The keys work at once"), {m_autostart}, this),
                     new SettingRow(tr("Keep running when the window is closed"),
                                    tr("The keys go on working; the icon in the tray brings the window back"),
                                    {tray}, this),
-                    m_version});
+                    new SettingRow(tr("The first steps"), tr("The look, the microphone, the keys and the first sounds"),
+                                   {welcome}, this),
+                    m_version, thanks});
 }
 
 void SettingsPage::followUpdates(UpdateChecker *checker, Updater *updater)
@@ -939,6 +834,9 @@ void SettingsPage::refreshMicrophone()
 {
     const VirtualMic::Status status = m_mic->lastStatus();
     m_way->setStatus(status);
+    m_way->setListeners(m_mic->listeners());
+    m_repair->setText(status == VirtualMic::Status::Missing ? tr("Set it up") : tr("Repair"));
+    m_repair->setEnabled(!m_mic->isInstalling());
     // Said only when something is wrong, and the button is there only when it
     // can help. While everything works, the drawing says so.
     m_broken->setTitle(VirtualMic::describe(status));
@@ -985,39 +883,45 @@ void SettingsPage::refreshSources()
 
 void SettingsPage::changeSource()
 {
-    const QString name = m_source->currentData().toString();
-    const QString before = VirtualMic::configuredSource();
     const QString title = m_source->currentText();
     m_confirm->hide();
     QString error;
-    if (VirtualMic::setConfiguredSource(name, &error) && VirtualMic::restartBridge(&error)) {
+    if (VirtualMic::changeSource(m_source->currentData().toString(), &error)) {
         Q_EMIT message(tr("The voice now comes from \"%1\"").arg(title));
     } else {
-        // The voice goes on coming from where it did, and that is what has to
-        // be written down and shown.
-        VirtualMic::setConfiguredSource(before, nullptr);
         QMessageBox::warning(this, tr("It did not work"), error);
     }
     refreshSources();
     Q_EMIT microphoneChanged();
 }
 
+bool SettingsPage::chooseFolder()
+{
+    const QString dir = QFileDialog::getExistingDirectory(window(), tr("The sounds folder"),
+                                                          m_settings->soundFolder());
+    if (dir.isEmpty()) {
+        return false;
+    }
+    if (dir != m_settings->soundFolder()) {
+        m_settings->setSoundFolder(dir);
+        m_folder->setNote(dir);
+        Q_EMIT folderChanged(dir);
+    }
+    return true;
+}
+
 void SettingsPage::repair()
 {
-    const auto answer = QMessageBox::question(this, tr("Repair the microphone"),
-        tr("Install the services of the virtual microphone again?\n\n"
-           "The sound will not be interrupted: PipeWire is not restarted."),
-        QMessageBox::Yes | QMessageBox::No);
-    if (answer != QMessageBox::Yes) {
+    // Where there is none yet, there is nothing that could be cut off.
+    if (m_mic->lastStatus() != VirtualMic::Status::Missing
+        && QMessageBox::question(this, tr("Repair the microphone"),
+               tr("Install the services of the virtual microphone again?\n\n"
+                  "The sound will not be interrupted: PipeWire is not restarted."),
+               QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
         return;
     }
-    QString error;
-    if (m_mic->install(VirtualMic::defaultSource(), &error)) {
-        Q_EMIT message(tr("Done. Choose \"Pipecast Microphone\" in Discord or in a game"));
-        Q_EMIT microphoneChanged();
-    } else {
-        QMessageBox::warning(this, tr("It did not work"), error);
-    }
+    m_repairing = true;
+    m_mic->install(VirtualMic::sourceToUse(VirtualMic::inputSources()));
     refreshMicrophone();
 }
 
@@ -1032,15 +936,22 @@ void SettingsPage::refreshKeys()
     // While it works there is nothing to say about it.
     m_service->setVisible(!live);
     if (!live) {
-        m_service->setTitle(installed ? tr("The key service does not answer")
-                                      : tr("The keys need a small service"));
-        m_service->setNote(installed ? HotkeyClient::statusCommand() : HotkeyClient::installCommand());
+        // Where there is nobody to ask for the password, a terminal is left.
+        const bool button = !installed && m_keyService->canInstall() && m_keyService->trouble().isEmpty();
+        m_service->setTitle(!m_keyService->trouble().isEmpty() ? m_keyService->trouble()
+                            : m_keyService->isBusy()           ? tr("Waiting for the password")
+                            : installed                        ? tr("The key service does not answer")
+                                                               : tr("The keys need a small service"));
+        m_service->setNote(button      ? tr("It reports the chosen keys and no others. The system asks for the password")
+                           : installed ? HotkeyClient::statusCommand() : HotkeyClient::installCommand());
+        m_serve->setVisible(!installed && m_keyService->canInstall());
+        m_serve->setEnabled(!m_keyService->isBusy());
     }
     m_keyArea->setEnabled(live);
 
     const QHash<QString, QString> bindings = m_settings->hotkeyBindings();
     for (auto it = m_actionKeys.constBegin(); it != m_actionKeys.constEnd(); ++it) {
-        it.value()->setKey(keyText(bindings.value(it.key())));
+        it.value()->setKey(comboText(bindings.value(it.key())));
         m_actionClear.value(it.key())->setVisible(bindings.contains(it.key()));
     }
 
@@ -1065,12 +976,12 @@ void SettingsPage::refreshKeys()
         }
     }
     std::sort(bound.begin(), bound.end(), [](const Bound &a, const Bound &b) {
-        return keyText(a.combo).localeAwareCompare(keyText(b.combo)) < 0;
+        return comboText(a.combo).localeAwareCompare(comboText(b.combo)) < 0;
     });
     m_noSoundKeys->setVisible(bound.isEmpty());
     for (const Bound &b : std::as_const(bound)) {
         auto *key = new KeyButton;
-        key->setKey(keyText(b.combo));
+        key->setKey(comboText(b.combo));
         connect(key, &QAbstractButton::clicked, this,
                 [this, id = b.id, name = b.name] { Q_EMIT keyRequested(id, name); });
         auto *clear = new Button(Icon::Close, tr("Take the key away"));

@@ -19,7 +19,9 @@ class Flow : public QWidget {
 public:
     explicit Flow(int gap, QWidget *parent = nullptr);
     void add(QWidget *cell);
-    /// The next one begins a new line whether or not there is room.
+    /// The next one begins a new line, if the window is wide enough for whole
+    /// lines. Where it is not, they simply follow one another: broken twice, three
+    /// lines used to become four, two of them nearly empty.
     void breakLine();
 
 protected:

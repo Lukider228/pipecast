@@ -31,7 +31,10 @@ flowchart LR
 | `pipecast-hotkeyd` | root, systemd | `src/hotkeyd/main.cpp` | Global keys stop. Everything inside the window works. |
 
 A package installs `pipecast-hotkeyd@.service`, switched on per user;
-`scripts/install-hotkeyd.sh` installs the same unit with the user written in.
+`scripts/install-hotkeyd.sh` installs the same unit with the user written in, and
+`scripts/install.sh` leaves that script and the service itself in
+`~/.local/share/pipecast`. Either way it is the program that puts the service in
+its place, through `pkexec`, when its button is pressed.
 
 This split is the main design decision of the project: closing, crashing or
 rebuilding the window must never take the microphone away.
@@ -67,13 +70,14 @@ and the one link between sibling modules is `BroadcastRouter` → `Settings`.
 | | `Sidebar`, `MasterVolume` | The categories, their order, names and colours; the four places; the overall volume at the foot |
 | | `SoundGrid`, `SoundTile` | Tile layout, dragging, both styles |
 | | `SoundPanel` | Everything about the selected sound, beside the grid in a wide window; the bar gives its volume up to it |
-| | `Timeline`, `PlayerBar` | The wave with its marks; the buttons, the name, the own volume, the list of what is sounding |
+| | `Timeline`, `PlayerBar` | The wave with its marks; the buttons, the name, the own volume, the equaliser |
 | | `HazardTape`, `Glow` | What the window does under the overdrive; the colours come from `Theme::setNuclear` |
 | | `CatalogPage`, `SpeechPage`, `AirPage` | One place each |
 | | `Equalizer` | A sound by pitch: the wall on the page of the relay is what the others hear from the programs, the strip in the bar is what Pipecast plays |
+| | `Welcome` | The first steps, over the whole window: the look, the microphone, the keys, the first sounds. Everything on them is as it is at that moment. Made when it is shown, and gone afterwards |
 | | `KeyPrompt` | "Press a key", for every key there is; holds the keyboard until the press that ended it has passed |
 | | `Blast`, `Flight` | One look giving way to another, one wave at a time, with what moves by itself drawn anew under it; a sound on its way into a category |
-| | `SettingsPage`, `ColourPicker` | The settings, over the whole window but the bar; choosing a colour |
+| | `SettingsPage`, `SettingRow`, `ThemeRow`, `ColourPicker` | The settings, over the whole window but the bar; one line of them; the themes to choose from; choosing a colour |
 | | `VoiceWay` | The way of the voice, drawn, and where it is broken |
 | | `Controls` | Everything one presses: button, switch, slider, list, key, toast |
 | | `Theme`, `Icons`, `Motion`, `PageStack` | Colours and fonts; icons and the program's mark; animation; the change of pages |
@@ -86,7 +90,8 @@ and the one link between sibling modules is `BroadcastRouter` → `Settings`.
 | | `BroadcastRouter` | Who is allowed on the air |
 | | `BroadcastMixer`, `PipeWireGraph` | The filter node, which also remembers its last 8192 samples while somebody looks; the live mirror of the PipeWire graph |
 | | `Spectrum` | From samples to the height of the columns of the equaliser |
-| | `VirtualMic` | Status, source choice and installation of the microphone |
+| | `VirtualMic` | Status, source choice and installation of the microphone; who is listening to it, out of the links of the graph |
+| | `MicListener` | Hears what the others get, for the lamps of the first steps, and only while they are looked at |
 | | `Speech` | Finds a synthesiser and produces a WAV |
 | | `WaveCache`, `LoudnessMeter` | The small wave and the loudness of every file, kept on disk |
 | | `CoverCache` | The picture that lies inside a sound file |
@@ -96,6 +101,7 @@ and the one link between sibling modules is `BroadcastRouter` → `Settings`.
 | | `SingleInstance` | A second start asks the first copy for its window |
 | | `Autostart` | The entry in `~/.config/autostart`, which is also where its state is kept |
 | `input/` | `HotkeyClient`, `KeyNames` | The socket to `hotkeyd`; key names |
+| | `KeyService` | Puts `hotkeyd` in its place, with the system's own question for the password |
 | `net/` | `SoundCatalog` | The Myinstants client |
 | | `UpdateChecker` | Asks GitHub for the latest release, only when told to |
 | | `Updater` | Fetches the source of a release, and has the script that comes with it build and install it |
@@ -104,7 +110,7 @@ and the one link between sibling modules is `BroadcastRouter` → `Settings`.
 `main.cpp` creates `Settings`, `SoundLibrary`, `DecodeManager`, `VirtualMic`,
 `AudioEngine` and the one `PipeWireGraph`, which the relay and the microphone
 status share. `MainWindow` creates the rest: `Player`, `WaveCache`,
-`BroadcastRouter`, `Speech` and `HotkeyClient`.
+`BroadcastRouter`, `Speech`, `HotkeyClient` and `KeyService`.
 
 ## Threads
 
@@ -113,6 +119,7 @@ status share. `MainWindow` creates the rest: `Player`, `WaveCache`,
 | Interface | Widgets, files, settings, socket, network replies | Block |
 | Realtime, engine | `AudioEngine::processStream` | Allocate, lock, free, touch the disk |
 | Realtime, mixer | `BroadcastMixer` process callback | The same |
+| Realtime, lamps | `MicListener::onProcess`, while the first steps show the microphone | The same |
 | `pipecast-graph` | Registry events, queued to the interface thread | Touch widgets |
 | One per decoding file | `Decoder::run` | Reallocate a published buffer |
 | One, lowest priority | `WaveCache`, while files are being measured | Outlive its queue |
@@ -246,6 +253,8 @@ valid only until the next `libraryChanged`.
 | A new global action | `kActions` in `ui/SettingsPage.cpp` + `MainWindow::onShortcutActivated` |
 | A new voice engine | `audio/Speech.cpp`: `buildVoiceList`, `binaryForVoice`, `say` |
 | Another sound catalog | `net/SoundCatalog` |
+| The first steps | `ui/Welcome.cpp`; who gets to see them, `Settings::isWelcomed` |
+| Where the author can be thanked | `core/Support.h`, both READMEs and `.github/FUNDING.yml` |
 | Any interface string | English in the code, then the `update_translations` target |
 
 ## Tests
@@ -261,8 +270,10 @@ really were in the program.
 | `tests/monkey.cpp` | Presses everything in no order at all; `MONKEY_SEED`, `MONKEY_SECONDS` |
 
 `tests/with-private-pipewire.sh` gives them a PipeWire, a trash and settings of
-their own, so nothing reaches the real microphone. The key service and the
-catalog are played by stand-ins from `tests/support.h`. The build has
+their own, so nothing reaches the real microphone. The key service, the
+virtual microphone and the catalog are played by stand-ins from `tests/support.h`.
+`systemctl` and `pkexec` are out of bounds: a test that needs them brings its own,
+and `pactl` lists the microphones a test has named. The build has
 AddressSanitizer on. `tests/pictures.cpp` is not a test but a camera: it
 photographs every page.
 
@@ -275,7 +286,5 @@ its two services belong to a user, and the program sets them up when asked.
 
 ## What is still open
 
-- There is no first-run screen: a new user gets a folder in their Music and an
-  empty window that says what to do with it.
 - The catalog depends on the layout of somebody else's pages.
 - `pactl` in `VirtualMic::inputSources` and `defaultSource` rules out Flatpak.

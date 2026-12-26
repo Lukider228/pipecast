@@ -91,6 +91,9 @@ public:
     /// Whether at least one link leaves this node.
     bool hasLinksFrom(quint32 nodeId) const;
 
+    /// The nodes this one is linked to, each of them once.
+    QList<Node> fedBy(quint32 nodeId) const;
+
     /// Connect and disconnect. Both go through the library, synchronously
     /// from the caller's point of view but without waiting for an
     /// answer.

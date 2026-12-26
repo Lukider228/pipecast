@@ -1,6 +1,6 @@
 # Maintainer: Lukider <https://github.com/Lukider228>
 pkgname=pipecast
-pkgver=1.0.1
+pkgver=1.1.0
 pkgrel=1
 pkgdesc='Soundboard and system audio relay for PipeWire'
 arch=('x86_64' 'aarch64')
@@ -30,7 +30,7 @@ optdepends=(
 )
 install=pipecast.install
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('f151d200949d565cb34f64f3c5f714b8d63b7d05ecccca9e0291ab2234eed4b5')
+sha256sums=('SKIP')
 
 build() {
   cmake -S "$pkgname-$pkgver" -B build -G Ninja -Wno-dev \

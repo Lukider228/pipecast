@@ -172,11 +172,9 @@ void KeyPrompt::paintEvent(QPaintEvent *)
     // The key itself, large, breathing while it waits and going down when it has
     // been pressed.
     const QString caption = m_pressed.isEmpty() ? (m_now.isEmpty() ? QStringLiteral("?") : m_now) : m_pressed;
-    const QFont big = Theme::title(caption.size() > 6 ? 26 : 34, 700);
-    const int wide = std::clamp(QFontMetrics(big).horizontalAdvance(caption) + 44, 84, box.width() - 60);
+    const int wide = Draw::bigKeyWidth(caption, box.width() - 60);
     const qreal breath = m_asking ? 0.5 - 0.5 * std::cos(m_breath->currentValue().toReal() * 2 * std::numbers::pi) : 0;
-    const qreal down = m_down.value() * 5;
-    const QRectF key(box.center().x() - wide / 2.0, box.top() + 30 + down, wide, 76);
+    const QRectF key(box.center().x() - wide / 2.0, box.top() + 30, wide, 76);
     const bool done = !m_pressed.isEmpty();
     if (m_asking) {
         for (int ring = 3; ring >= 1; --ring) {
@@ -185,13 +183,8 @@ void KeyPrompt::paintEvent(QPaintEvent *)
                         Theme::faded(l.accent, 0.10 * (0.4 + breath)));
         }
     }
-    Draw::round(painter, key.adjusted(0, 6 - down, 0, 7 - down), 12,
-                Theme::mix(done ? l.accent : l.tile, l.well, 0.55));
-    Draw::round(painter, key, 12, done ? Theme::accentFill(key) : QBrush(l.tile));
-    Draw::outline(painter, key, 12, done ? l.accent : Theme::mix(l.line, l.accent, m_asking ? 0.35 + 0.65 * breath : 0), 2);
-    painter.setFont(big);
-    painter.setPen(done ? l.ink : m_now.isEmpty() ? l.text : l.mute);
-    painter.drawText(key, Qt::AlignCenter, caption);
+    Draw::bigKey(painter, key, caption, m_down.value(), done ? 1 : 0,
+                 Theme::mix(l.line, l.accent, m_asking ? 0.35 + 0.65 * breath : 0), m_now.isEmpty() ? l.text : l.mute);
 
     painter.setFont(Theme::title(22));
     painter.setPen(l.text);

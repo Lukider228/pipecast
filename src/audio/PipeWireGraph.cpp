@@ -322,6 +322,24 @@ bool PipeWireGraph::hasLinksFrom(quint32 nodeId) const
     return false;
 }
 
+QList<PipeWireGraph::Node> PipeWireGraph::fedBy(quint32 nodeId) const
+{
+    const std::lock_guard lock(m_mutex);
+    QSet<quint32> seen;
+    QList<Node> result;
+    for (const auto &[from, to] : m_linkSet) {
+        if (m_ports.value(from).nodeId != nodeId || nodeId == 0) {
+            continue;
+        }
+        const quint32 other = m_ports.value(to).nodeId;
+        if (other != 0 && !seen.contains(other)) {
+            seen.insert(other);
+            result.append(m_nodes.value(other));
+        }
+    }
+    return result;
+}
+
 bool PipeWireGraph::isLinked(quint32 outputPort, quint32 inputPort) const
 {
     const std::lock_guard lock(m_mutex);

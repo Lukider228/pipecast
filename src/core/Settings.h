@@ -168,6 +168,11 @@ public:
     bool trayNoticeShown() const;
     void setTrayNoticeShown(bool shown);
 
+    /// Whether the first steps have been gone through, or put aside. Those who had
+    /// the program before there were any count as having done so.
+    bool isWelcomed() const;
+    void setWelcomed(bool done);
+
     /// The interface language: "en", "ru", or an empty string for "as in
     /// the system". Empty by default: the program should open in the
     /// system's language rather than ask about it on first start.
@@ -204,6 +209,7 @@ private:
     KSharedConfig::Ptr m_config;
     QTimer             m_storeTimer;
     bool               m_nuclear = false;
+    bool m_newcomer = false; ///< there were no settings when the program started
 };
 
 } // namespace sp
