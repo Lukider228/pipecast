@@ -97,6 +97,7 @@ private:
     QPixmap      m_done;
 
     qint64 m_position = -1;
+    qint64 m_drawn = 0; ///< where the playhead was when it was last drawn
     QList<qint64> m_echoes;
     qreal  m_hoverX = -1;
     int    m_hoverMark = -1;

@@ -108,18 +108,25 @@ void Timeline::setPosition(qint64 ms)
 {
     const bool was = m_position >= 0;
     const bool is = ms >= 0;
-    const qreal from = was ? xFor(m_position) : 0;
     m_position = ms;
     if (was != is) {
         m_live.to(is ? 1 : 0);
+        m_drawn = ms;
         update();
         return;
     }
     if (is) {
         // Only the stretch the playhead has crossed. This comes at every frame,
-        // and the rest of the strip has not changed.
+        // and the rest of the strip has not changed. Crossed since it was last
+        // drawn, and not since the last word about it: on a monitor of a hundred
+        // frames a song moves by an eighth of a point from one to the next. None of
+        // these steps was worth drawing by itself: the playhead stood still until the
+        // mouse came over the timeline, and when a frame was late, a new line was
+        // drawn further on while the old one stayed where it was.
+        const qreal from = xFor(m_drawn);
         const qreal to = xFor(ms);
         if (std::abs(to - from) >= 0.2) {
+            m_drawn = ms;
             const int left = int(std::floor(std::min(from, to))) - 3;
             const int right = int(std::ceil(std::max(from, to))) + 3;
             update(left, 0, right - left, waveHeight());

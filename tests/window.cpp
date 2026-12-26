@@ -44,6 +44,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QScopeGuard>
+#include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSignalSpy>
@@ -68,6 +69,15 @@ struct Desktop : QObject {
         return false;
     }
 };
+
+/// What is on the screen where this widget is, painted piece by piece as it has
+/// been. A picture taken of a widget paints all of it anew: it shows what ought to be
+/// there, and makes it so.
+static QImage onScreen(const App &app, const QWidget *widget)
+{
+    const QRect where(widget->mapTo(app.window.get(), QPoint(0, 0)), widget->size());
+    return app.window->screen()->grabWindow(app.window->winId(), where.x(), where.y(), where.width(), where.height()).toImage();
+}
 
 /// Where links go that would be opened outside.
 class Opened : public QObject {
@@ -115,6 +125,83 @@ private Q_SLOTS:
         QPixmap picture(app.timeline()->size());
         app.timeline()->render(&picture);
         QTRY_COMPARE(app.timeline()->durationMs(), 300);
+    }
+
+    /// Where the playhead is to be seen: above the wave there is nothing else. −1: nowhere.
+    static int headOnScreen(const App &app)
+    {
+        const QImage strip = onScreen(app, app.timeline());
+        int best = 0;
+        for (int x = 1; x < strip.width(); ++x) {
+            best = qGray(strip.pixel(x, 3)) > qGray(strip.pixel(best, 3)) ? x : best;
+        }
+        return qGray(strip.pixel(best, 3)) > 150 ? best : -1;
+    }
+
+    /// How many points of the timeline are not what they ought to be. The edge of a line
+    /// may be a fifth of a point late.
+    static int wrongOnScreen(const App &app)
+    {
+        const QImage there = onScreen(app, app.timeline());
+        const QImage wanted = app.timeline()->grab().toImage();
+        int wrong = 0;
+        for (int y = 0; y < there.height(); ++y) {
+            for (int x = 0; x < there.width(); ++x) {
+                wrong += std::abs(qGray(there.pixel(x, y)) - qGray(wanted.pixel(x, y))) > 60;
+            }
+        }
+        return wrong;
+    }
+
+    /// A minute of sound on the timeline, the playhead lit and at the beginning.
+    static void showAMinute(App &app)
+    {
+        writeWav(app.file("song.wav"), 60000, {}, 8000);
+        app.library.rescan();
+        app.grid()->setSelectedPath(app.file("song.wav"));
+        Q_EMIT app.grid()->selectionChanged(app.file("song.wav"));
+        QTRY_COMPARE(app.timeline()->durationMs(), 60000);
+        QTRY_VERIFY(!app.find<WaveCache>()->isBusy()); // it would say that nothing plays
+        QTest::qWait(400);
+        app.timeline()->setPosition(0);
+        QTRY_COMPARE(headOnScreen(app), 0);
+        QTest::qWait(300); // it has lit up altogether, and the wave has grown
+    }
+
+    /// On a monitor of a hundred frames a minute of sound moves by a seventh of a point
+    /// from one to the next. No step was ever worth drawing, and the playhead stood still
+    /// until the mouse came.
+    void playheadMovesHoweverLongTheSound()
+    {
+        App app;
+        showAMinute(app);
+        Timeline *line = app.timeline();
+        for (int ms = 0; ms <= 5000; ms += 10) {
+            line->setPosition(ms);
+            QCoreApplication::processEvents();
+            if (ms % 500 == 0) {
+                const double wanted = double(ms) / 60000 * line->width();
+                QVERIFY2(std::abs(headOnScreen(app) - wanted) < 2,
+                         qPrintable(QStringLiteral("at %1 ms it stands at %2 and not at %3")
+                                        .arg(ms).arg(headOnScreen(app)).arg(wanted)));
+            }
+        }
+        QCOMPARE(wrongOnScreen(app), 0);
+    }
+
+    /// Now and then a frame is late, and its step is long enough. It was drawn from the
+    /// step before it and not from where the line still stood, and that line stayed on
+    /// the wave for good: a whole fence of them after a minute.
+    void playheadLeavesNoTrace()
+    {
+        App app;
+        showAMinute(app);
+        for (int frame = 1, ms = 0; ms < 6000; ++frame) {
+            ms += frame % 50 ? 10 : 40;
+            app.timeline()->setPosition(ms);
+            QCoreApplication::processEvents();
+        }
+        QCOMPARE(wrongOnScreen(app), 0);
     }
 
     void timelineLetsGoOfADeletedFile()
